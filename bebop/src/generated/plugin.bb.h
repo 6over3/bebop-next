@@ -45,16 +45,16 @@ typedef enum : uint8_t {
     BEBOP_DIAGNOSTIC_SEVERITY_HINT = 3,
 } Bebop_DiagnosticSeverity;
 
-#ifndef BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_DEFINED_
+#define BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_DEFINED_
 typedef struct { Bebop_SchemaDescriptor* data; size_t length; size_t capacity; } Bebop_SchemaDescriptor_Array;
 #endif
-#ifndef BEBOP_BEBOP_GENERATEDFILE_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_GENERATEDFILE_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_GENERATEDFILE_ARRAY_DEFINED_
+#define BEBOP_BEBOP_GENERATEDFILE_ARRAY_DEFINED_
 typedef struct { Bebop_GeneratedFile* data; size_t length; size_t capacity; } Bebop_GeneratedFile_Array;
 #endif
-#ifndef BEBOP_BEBOP_DIAGNOSTIC_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_DIAGNOSTIC_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_DIAGNOSTIC_ARRAY_DEFINED_
+#define BEBOP_BEBOP_DIAGNOSTIC_ARRAY_DEFINED_
 typedef struct { Bebop_Diagnostic* data; size_t length; size_t capacity; } Bebop_Diagnostic_Array;
 #endif
 /** Compiler version.

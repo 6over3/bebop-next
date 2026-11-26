@@ -66,12 +66,12 @@ typedef enum : uint8_t {
     REFLECTION_STATUS_PENDING = 3,
 } Reflection_Status;
 
-#ifndef BEBOP_REFLECTION_POINT_ARRAY_VIEW_DEFINED_
-#define BEBOP_REFLECTION_POINT_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_REFLECTION_POINT_ARRAY_DEFINED_
+#define BEBOP_REFLECTION_POINT_ARRAY_DEFINED_
 typedef struct { Reflection_Point* data; size_t length; size_t capacity; } Reflection_Point_Array;
 #endif
-#ifndef BEBOP_BEBOP_ANY_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_ANY_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_ANY_ARRAY_DEFINED_
+#define BEBOP_BEBOP_ANY_ARRAY_DEFINED_
 typedef struct { Bebop_Any* data; size_t length; size_t capacity; } Bebop_Any_Array;
 #endif
 /** Point with two coordinates */

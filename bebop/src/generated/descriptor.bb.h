@@ -193,48 +193,48 @@ typedef enum : int32_t {
     BEBOP_EDITION_MAX = 2147483647,
 } Bebop_Edition;
 
-#ifndef BEBOP_BEBOP_DECORATORARG_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_DECORATORARG_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_DECORATORARG_ARRAY_DEFINED_
+#define BEBOP_BEBOP_DECORATORARG_ARRAY_DEFINED_
 typedef struct { Bebop_DecoratorArg* data; size_t length; size_t capacity; } Bebop_DecoratorArg_Array;
 #endif
-#ifndef BEBOP_BEBOP_DECORATORUSAGE_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_DECORATORUSAGE_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_DECORATORUSAGE_ARRAY_DEFINED_
+#define BEBOP_BEBOP_DECORATORUSAGE_ARRAY_DEFINED_
 typedef struct { Bebop_DecoratorUsage* data; size_t length; size_t capacity; } Bebop_DecoratorUsage_Array;
 #endif
-#ifndef BEBOP_BEBOP_ENUMMEMBERDESCRIPTOR_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_ENUMMEMBERDESCRIPTOR_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_ENUMMEMBERDESCRIPTOR_ARRAY_DEFINED_
+#define BEBOP_BEBOP_ENUMMEMBERDESCRIPTOR_ARRAY_DEFINED_
 typedef struct { Bebop_EnumMemberDescriptor* data; size_t length; size_t capacity; } Bebop_EnumMemberDescriptor_Array;
 #endif
-#ifndef BEBOP_BEBOP_FIELDDESCRIPTOR_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_FIELDDESCRIPTOR_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_FIELDDESCRIPTOR_ARRAY_DEFINED_
+#define BEBOP_BEBOP_FIELDDESCRIPTOR_ARRAY_DEFINED_
 typedef struct { Bebop_FieldDescriptor* data; size_t length; size_t capacity; } Bebop_FieldDescriptor_Array;
 #endif
-#ifndef BEBOP_BEBOP_UNIONBRANCHDESCRIPTOR_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_UNIONBRANCHDESCRIPTOR_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_UNIONBRANCHDESCRIPTOR_ARRAY_DEFINED_
+#define BEBOP_BEBOP_UNIONBRANCHDESCRIPTOR_ARRAY_DEFINED_
 typedef struct { Bebop_UnionBranchDescriptor* data; size_t length; size_t capacity; } Bebop_UnionBranchDescriptor_Array;
 #endif
-#ifndef BEBOP_BEBOP_METHODDESCRIPTOR_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_METHODDESCRIPTOR_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_METHODDESCRIPTOR_ARRAY_DEFINED_
+#define BEBOP_BEBOP_METHODDESCRIPTOR_ARRAY_DEFINED_
 typedef struct { Bebop_MethodDescriptor* data; size_t length; size_t capacity; } Bebop_MethodDescriptor_Array;
 #endif
-#ifndef BEBOP_BEBOP_LITERALVALUE_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_LITERALVALUE_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_LITERALVALUE_ARRAY_DEFINED_
+#define BEBOP_BEBOP_LITERALVALUE_ARRAY_DEFINED_
 typedef struct { Bebop_LiteralValue* data; size_t length; size_t capacity; } Bebop_LiteralValue_Array;
 #endif
-#ifndef BEBOP_BEBOP_DECORATORPARAMDEF_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_DECORATORPARAMDEF_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_DECORATORPARAMDEF_ARRAY_DEFINED_
+#define BEBOP_BEBOP_DECORATORPARAMDEF_ARRAY_DEFINED_
 typedef struct { Bebop_DecoratorParamDef* data; size_t length; size_t capacity; } Bebop_DecoratorParamDef_Array;
 #endif
-#ifndef BEBOP_BEBOP_DEFINITIONDESCRIPTOR_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_DEFINITIONDESCRIPTOR_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_DEFINITIONDESCRIPTOR_ARRAY_DEFINED_
+#define BEBOP_BEBOP_DEFINITIONDESCRIPTOR_ARRAY_DEFINED_
 typedef struct { Bebop_DefinitionDescriptor* data; size_t length; size_t capacity; } Bebop_DefinitionDescriptor_Array;
 #endif
-#ifndef BEBOP_BEBOP_LOCATION_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_LOCATION_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_LOCATION_ARRAY_DEFINED_
+#define BEBOP_BEBOP_LOCATION_ARRAY_DEFINED_
 typedef struct { Bebop_Location* data; size_t length; size_t capacity; } Bebop_Location_Array;
 #endif
-#ifndef BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_DEFINED_
+#define BEBOP_BEBOP_SCHEMADESCRIPTOR_ARRAY_DEFINED_
 typedef struct { Bebop_SchemaDescriptor* data; size_t length; size_t capacity; } Bebop_SchemaDescriptor_Array;
 #endif
 typedef enum : uint8_t {

@@ -44,8 +44,8 @@ typedef struct Bebop_Object_View Bebop_Object_View;
 typedef struct Bebop_List Bebop_List;
 typedef struct Bebop_List_View Bebop_List_View;
 
-#ifndef BEBOP_BEBOP_VALUE_ARRAY_VIEW_DEFINED_
-#define BEBOP_BEBOP_VALUE_ARRAY_VIEW_DEFINED_
+#ifndef BEBOP_BEBOP_VALUE_ARRAY_DEFINED_
+#define BEBOP_BEBOP_VALUE_ARRAY_DEFINED_
 typedef struct { Bebop_Value* data; size_t length; size_t capacity; } Bebop_Value_Array;
 #endif
 /** JSON null. Empty struct, zero bytes on wire. */
