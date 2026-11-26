@@ -4672,6 +4672,9 @@ static void gen_decode_message(gen_ctx_t* ctx, const bebop_descriptor_def_t* def
        "(uint32_t)index.directory[2] << 16 | (uint32_t)index.directory[3] << 24;");
   uint32_t known_mask = 0;
   for (uint32_t i = 0; i < sorted_count; i++) {
+    if (field_is_deprecated(sorted[i].field)) {
+      continue;
+    }
     const uint32_t tag = bebop_descriptor_field_index(sorted[i].field);
     if (tag <= 32) {
       known_mask |= UINT32_C(1) << (tag - 1u);
@@ -4690,6 +4693,9 @@ static void gen_decode_message(gen_ctx_t* ctx, const bebop_descriptor_def_t* def
   emit(ctx, "rd = &payload_reader;");
   for (uint32_t i = 0; i < sorted_count; i++) {
     const bebop_descriptor_field_t* field = sorted[i].field;
+    if (field_is_deprecated(field)) {
+      continue;
+    }
     const uint32_t tag = bebop_descriptor_field_index(field);
     if (tag > 32) {
       continue;
@@ -4715,6 +4721,9 @@ static void gen_decode_message(gen_ctx_t* ctx, const bebop_descriptor_def_t* def
 
   uint32_t known_blocks[8] = {0};
   for (uint32_t i = 0; i < sorted_count; i++) {
+    if (field_is_deprecated(sorted[i].field)) {
+      continue;
+    }
     const uint32_t tag = bebop_descriptor_field_index(sorted[i].field);
     known_blocks[(tag - 1u) >> 5] |= UINT32_C(1) << ((tag - 1u) & 31u);
   }
@@ -4737,6 +4746,9 @@ static void gen_decode_message(gen_ctx_t* ctx, const bebop_descriptor_def_t* def
   emit(ctx, "rd = &payload_reader;");
   for (uint32_t i = 0; i < sorted_count; i++) {
     const bebop_descriptor_field_t* field = sorted[i].field;
+    if (field_is_deprecated(field)) {
+      continue;
+    }
     const uint32_t tag = bebop_descriptor_field_index(field);
     const uint32_t block = (tag - 1u) >> 5;
     const uint32_t bit = UINT32_C(1) << ((tag - 1u) & 31u);
@@ -4778,6 +4790,9 @@ static void gen_decode_message(gen_ctx_t* ctx, const bebop_descriptor_def_t* def
   ctx->indent++;
   for (uint32_t i = 0; i < sorted_count; i++) {
     const bebop_descriptor_field_t* f = sorted[i].field;
+    if (field_is_deprecated(f)) {
+      continue;
+    }
     emit(ctx, "case %u: {", bebop_descriptor_field_index(f));
     ctx->indent++;
     gen_decode_message_field_value(ctx, f);
@@ -5045,6 +5060,9 @@ static void gen_view_read(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     const uint32_t field_count = bebop_descriptor_def_field_count(def);
     for (uint32_t i = 0; i < field_count; i++) {
       const bebop_descriptor_field_t* field = bebop_descriptor_def_field_at(def, i);
+      if (field_is_deprecated(field)) {
+        continue;
+      }
       emit(ctx, "Bebop_View field%u;", i);
       emit(ctx, "bool present%u;", i);
       emit(
@@ -5209,6 +5227,24 @@ static void gen_message_view_getter(
     char has_name[GEN_PATH_SIZE];
     snprintf(has_name, sizeof(has_name), "%s_has_%s", owner, member);
     emit(ctx, "BEBOP_WIRE_HOT bool %s(%s_View view);", has_name, owner);
+    return;
+  }
+  if (field_is_deprecated(field)) {
+    ctx->indent++;
+    emit(ctx, "BEBOP_WIRE_UNUSED(view);");
+    emit(ctx, "return (%s) {0};", out_type);
+    ctx->indent--;
+    emit(ctx, "}");
+    emit_nl(ctx);
+    snprintf(fn_name, sizeof(fn_name), "%s_has_%s", owner, member);
+    if (emit_fn_start_ex(ctx, "BEBOP_WIRE_HOT", "bool", fn_name, sig)) {
+      ctx->indent++;
+      emit(ctx, "BEBOP_WIRE_UNUSED(view);");
+      emit(ctx, "return false;");
+      ctx->indent--;
+      emit(ctx, "}");
+      emit_nl(ctx);
+    }
     return;
   }
   ctx->indent++;

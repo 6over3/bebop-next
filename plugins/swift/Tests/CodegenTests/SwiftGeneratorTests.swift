@@ -594,6 +594,9 @@ struct SwiftGeneratorTests {
                 ])
             ))
         #expect(code.contains("@available(*, deprecated)"))
+        #expect(!code.contains("try withField(1)"))
+        #expect(!code.contains("if let _v = oldField"))
+        #expect(code.contains("oldField: nil, newField: newField"))
     }
 
     @Test func messageQualifiedDeprecatedField() throws {

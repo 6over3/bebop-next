@@ -10,6 +10,9 @@ import { BebopUUID } from "./uuid.js";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "./view.js";
 import { BebopReader, utf8ByteLength, type BebopReaderOptions, type BebopWriter } from "./wire.js";
 
+/**
+ * Codes 0-16 align with gRPC. 17-255 are application-defined.
+ */
 export const StatusCode = {
   OK: 0,
   CANCELLED: 1,
@@ -24,6 +27,9 @@ export const StatusCode = {
   UNAVAILABLE: 14,
   UNAUTHENTICATED: 16,
 } as const;
+/**
+ * Codes 0-16 align with gRPC. 17-255 are application-defined.
+ */
 export type StatusCode = (typeof StatusCode)[keyof typeof StatusCode];
 
 export const StatusCodeReflection = {
@@ -49,14 +55,35 @@ export const StatusCodeReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Combine with bitwise OR. ERROR and TRAILER each require END_STREAM.
+ */
 export const FrameFlags = {
   NONE: 0,
+  /**
+   * Last frame in this direction.
+   */
   END_STREAM: 1,
+  /**
+   * Payload is an RpcError.
+   */
   ERROR: 2,
+  /**
+   * Payload is compressed. Algorithm negotiated via metadata.
+   */
   COMPRESSED: 4,
+  /**
+   * Payload is a TrailingMetadata.
+   */
   TRAILER: 8,
+  /**
+   * 8-byte LE uint64 cursor follows the payload.
+   */
   CURSOR: 16,
 } as const;
+/**
+ * Combine with bitwise OR. ERROR and TRAILER each require END_STREAM.
+ */
 export type FrameFlags = number;
 
 export const FrameFlagsReflection = {
@@ -99,9 +126,18 @@ export const MethodTypeReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * 9 bytes, fixed layout, no tags. Precedes every payload on the wire.
+ */
 export type FrameHeader = {
+  /**
+   * Payload byte count.
+   */
   readonly length: number;
   readonly flags: FrameFlags;
+  /**
+   * 0 when the transport already isolates calls (HTTP/2, separate connections).
+   */
   readonly streamId: number;
 };
 
@@ -137,6 +173,9 @@ export class FrameHeaderView {
   }
 }
 
+/**
+ * 9 bytes, fixed layout, no tags. Precedes every payload on the wire.
+ */
 export const FrameHeader = {
   encode(value: BebopInput<FrameHeader>): Uint8Array {
     return encode(FrameHeader, value);
@@ -186,10 +225,27 @@ export const FrameHeader = {
   },
 } satisfies BebopGeneratedCodec<FrameHeader, FrameHeaderView>;
 
+/**
+ * Sent once at the start of a binary transport call. On HTTP, these
+ * fields map to URL path, headers, and the bebop-deadline header.
+ */
 export type CallHeader = {
+  /**
+   * MurmurHash3 of /ServiceName/MethodName.
+   */
   methodId?: number | undefined;
+  /**
+   * Absolute timestamp. Omit for no deadline.
+   */
   deadline?: BebopTimestamp | undefined;
+  /**
+   * Keys: ASCII lowercase, digits, hyphens, underscores.
+   * Keys starting with "bebop-" are reserved.
+   */
   metadata?: Map<string, string> | undefined;
+  /**
+   * Stream resume position. 0 = start from beginning.
+   */
   cursor?: bigint | undefined;
 };
 
@@ -231,6 +287,10 @@ export class CallHeaderView {
   }
 }
 
+/**
+ * Sent once at the start of a binary transport call. On HTTP, these
+ * fields map to URL path, headers, and the bebop-deadline header.
+ */
 export const CallHeader = {
   encode(value: BebopInput<CallHeader>): Uint8Array {
     return encode(CallHeader, value);
@@ -329,6 +389,10 @@ export const CallHeader = {
   },
 } satisfies BebopGeneratedCodec<CallHeader, CallHeaderView>;
 
+/**
+ * Payload of an ERROR frame. On error, response metadata goes here
+ * instead of in a separate TrailingMetadata frame.
+ */
 export type RpcError = {
   code?: StatusCode | undefined;
   detail?: string | undefined;
@@ -369,6 +433,10 @@ export class RpcErrorView {
   }
 }
 
+/**
+ * Payload of an ERROR frame. On error, response metadata goes here
+ * instead of in a separate TrailingMetadata frame.
+ */
 export const RpcError = {
   encode(value: BebopInput<RpcError>): Uint8Array {
     return encode(RpcError, value);
@@ -455,6 +523,9 @@ export const RpcError = {
   },
 } satisfies BebopGeneratedCodec<RpcError, RpcErrorView>;
 
+/**
+ * Payload of a TRAILER frame. Sent after the last response data frame.
+ */
 export type TrailingMetadata = {
   metadata?: Map<string, string> | undefined;
 };
@@ -485,6 +556,9 @@ export class TrailingMetadataView {
   }
 }
 
+/**
+ * Payload of a TRAILER frame. Sent after the last response data frame.
+ */
 export const TrailingMetadata = {
   encode(value: BebopInput<TrailingMetadata>): Uint8Array {
     return encode(TrailingMetadata, value);
@@ -551,7 +625,13 @@ export type MethodInfo = {
   readonly name: string;
   readonly methodId: number;
   readonly methodType: MethodType;
+  /**
+   * e.g. "type.bebop.sh/myapp.HelloRequest"
+   */
   readonly requestTypeUrl: string;
+  /**
+   * e.g. "type.bebop.sh/myapp.HelloResponse"
+   */
   readonly responseTypeUrl: string;
 };
 
@@ -736,6 +816,10 @@ export const ServiceInfo = {
   },
 } satisfies BebopGeneratedCodec<ServiceInfo, ServiceInfoView>;
 
+/**
+ * Method ID 0. Request: bebop.Empty. Servers that don't support
+ * discovery return UNIMPLEMENTED.
+ */
 export type DiscoveryResponse = {
   readonly services: ReadonlyArray<ServiceInfo>;
 };
@@ -764,6 +848,10 @@ export class DiscoveryResponseView {
   }
 }
 
+/**
+ * Method ID 0. Request: bebop.Empty. Servers that don't support
+ * discovery return UNIMPLEMENTED.
+ */
 export const DiscoveryResponse = {
   encode(value: BebopInput<DiscoveryResponse>): Uint8Array {
     return encode(DiscoveryResponse, value);
@@ -811,10 +899,27 @@ export const DiscoveryResponse = {
   },
 } satisfies BebopGeneratedCodec<DiscoveryResponse, DiscoveryResponseView>;
 
+/**
+ * When input_from >= 0, the server pipes the first payload from the
+ * referenced call's result as this call's request bytes (payload field
+ * is ignored). When input_from is -1, payload is used directly.
+ */
 export type BatchCall = {
+  /**
+   * Zero-indexed, unique within the batch.
+   */
   readonly callId: number;
+  /**
+   * MurmurHash3 of /ServiceName/MethodName.
+   */
   readonly methodId: number;
+  /**
+   * Wire-encoded request. Ignored when input_from >= 0.
+   */
   readonly payload: Uint8Array;
+  /**
+   * Forward result of this call_id as input. -1 = use payload.
+   */
   readonly inputFrom: number;
 };
 
@@ -854,6 +959,11 @@ export class BatchCallView {
   }
 }
 
+/**
+ * When input_from >= 0, the server pipes the first payload from the
+ * referenced call's result as this call's request bytes (payload field
+ * is ignored). When input_from is -1, payload is used directly.
+ */
 export const BatchCall = {
   encode(value: BebopInput<BatchCall>): Uint8Array {
     return encode(BatchCall, value);
@@ -907,8 +1017,16 @@ export const BatchCall = {
   },
 } satisfies BebopGeneratedCodec<BatchCall, BatchCallView>;
 
+/**
+ * Method ID 1. The server parallelizes independent calls and resolves
+ * input_from dependencies between layers. Only unary and server-stream
+ * methods are supported; client-stream and duplex return INVALID_ARGUMENT.
+ */
 export type BatchRequest = {
   readonly calls: ReadonlyArray<BatchCall>;
+  /**
+   * Applied to every call in the batch.
+   */
   readonly metadata: ReadonlyMap<string, string>;
 };
 
@@ -940,6 +1058,11 @@ export class BatchRequestView {
   }
 }
 
+/**
+ * Method ID 1. The server parallelizes independent calls and resolves
+ * input_from dependencies between layers. Only unary and server-stream
+ * methods are supported; client-stream and duplex return INVALID_ARGUMENT.
+ */
 export const BatchRequest = {
   encode(value: BebopInput<BatchRequest>): Uint8Array {
     return encode(BatchRequest, value);
@@ -998,6 +1121,9 @@ export const BatchRequest = {
   },
 } satisfies BebopGeneratedCodec<BatchRequest, BatchRequestView>;
 
+/**
+ * One element per unary response. All buffered elements for server-stream.
+ */
 export type BatchSuccess = {
   readonly payloads: ReadonlyArray<Uint8Array>;
   readonly metadata: ReadonlyMap<string, string>;
@@ -1031,6 +1157,9 @@ export class BatchSuccessView {
   }
 }
 
+/**
+ * One element per unary response. All buffered elements for server-stream.
+ */
 export const BatchSuccess = {
   encode(value: BebopInput<BatchSuccess>): Uint8Array {
     return encode(BatchSuccess, value);
@@ -1091,8 +1220,14 @@ export const BatchSuccess = {
 
 export type BatchOutcome =
   | { readonly kind: "unknown"; readonly discriminator: number; readonly data: Uint8Array }
-  | { readonly kind: "success"; readonly value: BatchSuccess }
-  | { readonly kind: "error"; readonly value: RpcError };
+  | {
+    readonly kind: "success";
+    readonly value: BatchSuccess;
+  }
+  | {
+    readonly kind: "error";
+    readonly value: RpcError;
+  };
 
 export type BatchOutcomeView =
   | {
@@ -1202,6 +1337,9 @@ export const BatchOutcome = {
   },
 } satisfies BebopGeneratedCodec<BatchOutcome, BatchOutcomeView>;
 
+/**
+ * Results in the same order as calls in the request.
+ */
 export type BatchResult = {
   readonly callId: number;
   readonly outcome: BatchOutcome;
@@ -1235,6 +1373,9 @@ export class BatchResultView {
   }
 }
 
+/**
+ * Results in the same order as calls in the request.
+ */
 export const BatchResult = {
   encode(value: BebopInput<BatchResult>): Uint8Array {
     return encode(BatchResult, value);
@@ -1280,6 +1421,9 @@ export const BatchResult = {
   },
 } satisfies BebopGeneratedCodec<BatchResult, BatchResultView>;
 
+/**
+ * If a call fails, dependent calls (via input_from) also fail.
+ */
 export type BatchResponse = {
   readonly results: ReadonlyArray<BatchResult>;
 };
@@ -1308,6 +1452,9 @@ export class BatchResponseView {
   }
 }
 
+/**
+ * If a call fails, dependent calls (via input_from) also fail.
+ */
 export const BatchResponse = {
   encode(value: BebopInput<BatchResponse>): Uint8Array {
     return encode(BatchResponse, value);
@@ -1355,12 +1502,39 @@ export const BatchResponse = {
   },
 } satisfies BebopGeneratedCodec<BatchResponse, BatchResponseView>;
 
+/**
+ * Method ID 2 request. Wraps any unary or batch call for async execution.
+ * The server runs the inner call in the background and returns a handle
+ * immediately. Use FutureResolveRequest (method 3) to receive results.
+ */
 export type FutureDispatchRequest = {
+  /**
+   * MurmurHash3 of /ServiceName/MethodName for the inner call.
+   */
   methodId?: number | undefined;
+  /**
+   * Wire-encoded request for the inner call.
+   */
   payload?: Uint8Array | undefined;
+  /**
+   * Client-assigned dedup key. If a pending or completed future with the
+   * same key exists, the server returns its handle instead of dispatching
+   * again. Omit for no deduplication.
+   */
   idempotencyKey?: BebopUUID | undefined;
+  /**
+   * Metadata forwarded to the inner call's RpcContext.
+   */
   metadata?: Map<string, string> | undefined;
+  /**
+   * Absolute deadline for the inner call. Omit for no deadline.
+   */
   deadline?: BebopTimestamp | undefined;
+  /**
+   * When true, the server discards the result after delivering it to
+   * active resolve streams. Rehydration is unavailable. Omit or false
+   * for default retention.
+   */
   discardResult?: boolean | undefined;
 };
 
@@ -1410,6 +1584,11 @@ export class FutureDispatchRequestView {
   }
 }
 
+/**
+ * Method ID 2 request. Wraps any unary or batch call for async execution.
+ * The server runs the inner call in the background and returns a handle
+ * immediately. Use FutureResolveRequest (method 3) to receive results.
+ */
 export const FutureDispatchRequest = {
   encode(value: BebopInput<FutureDispatchRequest>): Uint8Array {
     return encode(FutureDispatchRequest, value);
@@ -1532,7 +1711,13 @@ export const FutureDispatchRequest = {
   },
 } satisfies BebopGeneratedCodec<FutureDispatchRequest, FutureDispatchRequestView>;
 
+/**
+ * Method ID 2 response. Returned immediately after dispatch.
+ */
 export type FutureHandle = {
+  /**
+   * Server-generated, unguessable identifier for the dispatched future.
+   */
   readonly id: BebopUUID;
 };
 
@@ -1560,6 +1745,9 @@ export class FutureHandleView {
   }
 }
 
+/**
+ * Method ID 2 response. Returned immediately after dispatch.
+ */
 export const FutureHandle = {
   encode(value: BebopInput<FutureHandle>): Uint8Array {
     return encode(FutureHandle, value);
@@ -1601,7 +1789,16 @@ export const FutureHandle = {
   },
 } satisfies BebopGeneratedCodec<FutureHandle, FutureHandleView>;
 
+/**
+ * Method ID 3 request. Opens a server-stream that pushes FutureResult
+ * as futures complete. On reconnection, pass IDs of still-pending futures;
+ * the server pushes any already-completed results first, then continues
+ * pushing as remaining futures finish.
+ */
 export type FutureResolveRequest = {
+  /**
+   * Future IDs to subscribe to. Omit to receive all futures for this session.
+   */
   ids?: Array<BebopUUID> | undefined;
 };
 
@@ -1631,6 +1828,12 @@ export class FutureResolveRequestView {
   }
 }
 
+/**
+ * Method ID 3 request. Opens a server-stream that pushes FutureResult
+ * as futures complete. On reconnection, pass IDs of still-pending futures;
+ * the server pushes any already-completed results first, then continues
+ * pushing as remaining futures finish.
+ */
 export const FutureResolveRequest = {
   encode(value: BebopInput<FutureResolveRequest>): Uint8Array {
     return encode(FutureResolveRequest, value);
@@ -1688,8 +1891,17 @@ export const FutureResolveRequest = {
   },
 } satisfies BebopGeneratedCodec<FutureResolveRequest, FutureResolveRequestView>;
 
+/**
+ * Payload of a successfully completed future.
+ */
 export type FutureSuccess = {
+  /**
+   * Wire-encoded response from the inner call.
+   */
   readonly payload: Uint8Array;
+  /**
+   * Response metadata set by the inner call's handler.
+   */
   readonly metadata: ReadonlyMap<string, string>;
 };
 
@@ -1721,6 +1933,9 @@ export class FutureSuccessView {
   }
 }
 
+/**
+ * Payload of a successfully completed future.
+ */
 export const FutureSuccess = {
   encode(value: BebopInput<FutureSuccess>): Uint8Array {
     return encode(FutureSuccess, value);
@@ -1773,10 +1988,19 @@ export const FutureSuccess = {
   },
 } satisfies BebopGeneratedCodec<FutureSuccess, FutureSuccessView>;
 
+/**
+ * Terminal state of a dispatched future.
+ */
 export type FutureOutcome =
   | { readonly kind: "unknown"; readonly discriminator: number; readonly data: Uint8Array }
-  | { readonly kind: "success"; readonly value: FutureSuccess }
-  | { readonly kind: "error"; readonly value: RpcError };
+  | {
+    readonly kind: "success";
+    readonly value: FutureSuccess;
+  }
+  | {
+    readonly kind: "error";
+    readonly value: RpcError;
+  };
 
 export type FutureOutcomeView =
   | {
@@ -1822,6 +2046,9 @@ export const FutureOutcomeView = {
   },
 } as const;
 
+/**
+ * Terminal state of a dispatched future.
+ */
 export const FutureOutcome = {
   encode(value: BebopInput<FutureOutcome>): Uint8Array {
     return encode(FutureOutcome, value);
@@ -1886,8 +2113,17 @@ export const FutureOutcome = {
   },
 } satisfies BebopGeneratedCodec<FutureOutcome, FutureOutcomeView>;
 
+/**
+ * Pushed on the Resolve stream (method 3) as each future completes.
+ */
 export type FutureResult = {
+  /**
+   * The future this result belongs to.
+   */
   readonly id: BebopUUID;
+  /**
+   * Terminal outcome — success with payload or error.
+   */
   readonly outcome: FutureOutcome;
 };
 
@@ -1919,6 +2155,9 @@ export class FutureResultView {
   }
 }
 
+/**
+ * Pushed on the Resolve stream (method 3) as each future completes.
+ */
 export const FutureResult = {
   encode(value: BebopInput<FutureResult>): Uint8Array {
     return encode(FutureResult, value);
@@ -1964,7 +2203,16 @@ export const FutureResult = {
   },
 } satisfies BebopGeneratedCodec<FutureResult, FutureResultView>;
 
+/**
+ * Method ID 4 request. Best-effort cancellation of a dispatched future.
+ * Cancellation is advisory: the inner call may have already completed.
+ * Returns bebop.Empty on success. Returns NOT_FOUND if the future ID
+ * is unknown.
+ */
 export type FutureCancelRequest = {
+  /**
+   * The future to cancel.
+   */
   readonly id: BebopUUID;
 };
 
@@ -1992,6 +2240,12 @@ export class FutureCancelRequestView {
   }
 }
 
+/**
+ * Method ID 4 request. Best-effort cancellation of a dispatched future.
+ * Cancellation is advisory: the inner call may have already completed.
+ * Returns bebop.Empty on success. Returns NOT_FOUND if the future ID
+ * is unknown.
+ */
 export const FutureCancelRequest = {
   encode(value: BebopInput<FutureCancelRequest>): Uint8Array {
     return encode(FutureCancelRequest, value);

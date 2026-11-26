@@ -10,10 +10,18 @@ import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView
 import { utf8ByteLength, type BebopReader, type BebopReaderOptions, type BebopWriter } from "@bebop/runtime/wire";
 import { SchemaDescriptor, SchemaDescriptorView, SourceCodeInfo, SourceCodeInfoView } from "./descriptor.bb.js";
 
+/**
+ * Compiler version.
+ * Follows semantic versioning. The `suffix` field distinguishes pre-release
+ * versions (`alpha.1`, `beta.2`, `rc.1`). Empty suffix is a stable release.
+ */
 export type Version = {
   readonly major: number;
   readonly minor: number;
   readonly patch: number;
+  /**
+   * Pre-release suffix (`alpha.1`, `rc.2`). Empty for stable releases.
+   */
   readonly suffix: string;
 };
 
@@ -53,6 +61,11 @@ export class VersionView {
   }
 }
 
+/**
+ * Compiler version.
+ * Follows semantic versioning. The `suffix` field distinguishes pre-release
+ * versions (`alpha.1`, `beta.2`, `rc.1`). Empty suffix is a stable release.
+ */
 export const Version = {
   encode(value: BebopInput<Version>): Uint8Array {
     return encode(Version, value);
@@ -106,11 +119,40 @@ export const Version = {
   },
 } satisfies BebopGeneratedCodec<Version, VersionView>;
 
+/**
+ * Input to a code generator plugin.
+ * The compiler writes an encoded CodeGeneratorRequest to the plugin's stdin.
+ * Generate code only for files in `files_to_generate`, using the full
+ * `schemas` array for type resolution.
+ */
 export type CodeGeneratorRequest = {
+  /**
+   * The .bop files to generate code for (explicitly listed on command line).
+   * Each file's descriptor is included in `schemas`.
+   */
   filesToGenerate?: Array<string> | undefined;
+  /**
+   * Generator-specific parameter from `--${NAME}_opt=PARAM` or embedded
+   * in the output path. Format is plugin-defined (commonly key=value pairs).
+   */
   parameter?: string | undefined;
+  /**
+   * Version of the compiler invoking the plugin. Use to detect
+   * incompatibilities or enable version-specific behavior.
+   */
   compilerVersion?: Version | undefined;
+  /**
+   * SchemaDescriptors for all files in `files_to_generate` plus their
+   * imports. Schemas appear in topological order: dependencies before
+   * dependents. Type FQNs are fully resolved.
+   * Iterate schemas, check if `schema.path` is in `files_to_generate`,
+   * and generate code only for those files. The rest are for type resolution.
+   */
   schemas?: Array<SchemaDescriptor> | undefined;
+  /**
+   * Host compiler options passed to bebopc. Use to adjust output based
+   * on global settings.
+   */
   hostOptions?: Map<string, string> | undefined;
 };
 
@@ -156,6 +198,12 @@ export class CodeGeneratorRequestView {
   }
 }
 
+/**
+ * Input to a code generator plugin.
+ * The compiler writes an encoded CodeGeneratorRequest to the plugin's stdin.
+ * Generate code only for files in `files_to_generate`, using the full
+ * `schemas` array for type resolution.
+ */
 export const CodeGeneratorRequest = {
   encode(value: BebopInput<CodeGeneratorRequest>): Uint8Array {
     return encode(CodeGeneratorRequest, value);
@@ -278,12 +326,18 @@ export const CodeGeneratorRequest = {
   },
 } satisfies BebopGeneratedCodec<CodeGeneratorRequest, CodeGeneratorRequestView>;
 
+/**
+ * Severity level for plugin diagnostics.
+ */
 export const DiagnosticSeverity = {
   ERROR: 0,
   WARNING: 1,
   INFO: 2,
   HINT: 3,
 } as const;
+/**
+ * Severity level for plugin diagnostics.
+ */
 export type DiagnosticSeverity = (typeof DiagnosticSeverity)[keyof typeof DiagnosticSeverity];
 
 export const DiagnosticSeverityReflection = {
@@ -301,11 +355,29 @@ export const DiagnosticSeverityReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Diagnostic message from a plugin.
+ * Report errors, warnings, and info about schemas being processed.
+ * Displayed to the user alongside the plugin's name.
+ */
 export type Diagnostic = {
   severity?: DiagnosticSeverity | undefined;
+  /**
+   * Human-readable diagnostic text.
+   */
   text?: string | undefined;
+  /**
+   * Optional hint for fixing the issue.
+   */
   hint?: string | undefined;
+  /**
+   * Source file path this diagnostic relates to.
+   */
   file?: string | undefined;
+  /**
+   * Source location as `[start_line, start_col, end_line, end_col]`.
+   * 1-based. Absent if not applicable.
+   */
   span?: Int32Array | undefined;
 };
 
@@ -351,6 +423,11 @@ export class DiagnosticView {
   }
 }
 
+/**
+ * Diagnostic message from a plugin.
+ * Report errors, warnings, and info about schemas being processed.
+ * Displayed to the user alongside the plugin's name.
+ */
 export const Diagnostic = {
   encode(value: BebopInput<Diagnostic>): Uint8Array {
     return encode(Diagnostic, value);
@@ -455,10 +532,41 @@ export const Diagnostic = {
   },
 } satisfies BebopGeneratedCodec<Diagnostic, DiagnosticView>;
 
+/**
+ * A generated file.
+ * Either a complete new file or an insertion into an existing file at a
+ * marked insertion point.
+ */
 export type GeneratedFile = {
+  /**
+   * Output path relative to output directory. No `..` components or
+   * leading `/`. Use `/` as separator on all platforms.
+   * When `insertion_point` is set, names the file to insert into (must
+   * be generated by a prior plugin in the same invocation).
+   * When omitted, content appends to the previous file. Allows generators
+   * to stream large files in chunks.
+   */
   name?: string | undefined;
+  /**
+   * Insertion point name for extending another plugin's output.
+   * Target file must contain:
+   * ```
+   * // @@bebopc_insertion_point(NAME)
+   * ```
+   * Content inserts above this marker. Multiple insertions to the same
+   * point appear in plugin execution order.
+   * When set, `name` must also be set to identify the target file.
+   */
   insertionPoint?: string | undefined;
+  /**
+   * File contents (complete file or insertion fragment).
+   * For insertions, typically includes a trailing newline.
+   */
   content?: string | undefined;
+  /**
+   * Source mapping connecting generated code to source schemas.
+   * Optional; enables IDE features like go-to-definition.
+   */
   generatedCodeInfo?: SourceCodeInfo | undefined;
 };
 
@@ -500,6 +608,11 @@ export class GeneratedFileView {
   }
 }
 
+/**
+ * A generated file.
+ * Either a complete new file or an insertion into an existing file at a
+ * marked insertion point.
+ */
 export const GeneratedFile = {
   encode(value: BebopInput<GeneratedFile>): Uint8Array {
     return encode(GeneratedFile, value);
@@ -591,9 +704,36 @@ export const GeneratedFile = {
   },
 } satisfies BebopGeneratedCodec<GeneratedFile, GeneratedFileView>;
 
+/**
+ * Output from a code generator plugin.
+ * Write an encoded CodeGeneratorResponse to stdout. The compiler reads it
+ * and writes generated files to the output directory.
+ * Error handling:
+ * - Fatal plugin errors: write to stderr, exit non-zero
+ * - Schema problems: set `error` field, exit zero
+ * - Success: populate `files`, exit zero
+ * The distinction matters: stderr + non-zero indicates a plugin bug or
+ * environment problem. The `error` field indicates problems in .bop files
+ * that prevent correct code generation.
+ */
 export type CodeGeneratorResponse = {
+  /**
+   * Error message. If non-empty, code generation failed.
+   * Set for schema problems that prevent generating correct code. Exit
+   * with status zero.
+   * For plugin bugs or environment problems (can't read input, out of
+   * memory), write to stderr and exit non-zero instead.
+   */
   error?: string | undefined;
+  /**
+   * Generated files to write to the output directory.
+   * Written in array order. Later files with `insertion_point` can
+   * extend earlier files in the same response.
+   */
   files?: Array<GeneratedFile> | undefined;
+  /**
+   * Diagnostics to report. Displayed even on success (for warnings/info).
+   */
   diagnostics?: Array<Diagnostic> | undefined;
 };
 
@@ -631,6 +771,18 @@ export class CodeGeneratorResponseView {
   }
 }
 
+/**
+ * Output from a code generator plugin.
+ * Write an encoded CodeGeneratorResponse to stdout. The compiler reads it
+ * and writes generated files to the output directory.
+ * Error handling:
+ * - Fatal plugin errors: write to stderr, exit non-zero
+ * - Schema problems: set `error` field, exit zero
+ * - Success: populate `files`, exit zero
+ * The distinction matters: stderr + non-zero indicates a plugin bug or
+ * environment problem. The `error` field indicates problems in .bop files
+ * that prevent correct code generation.
+ */
 export const CodeGeneratorResponse = {
   encode(value: BebopInput<CodeGeneratorResponse>): Uint8Array {
     return encode(CodeGeneratorResponse, value);

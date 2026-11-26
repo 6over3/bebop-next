@@ -5,6 +5,7 @@ import {
   MethodType as DescriptorMethodType,
   TypeKind,
   type DefinitionDescriptor,
+  type DecoratorUsage,
   type FieldDescriptor,
   type GeneratedFile,
   type LiteralValue,
@@ -24,6 +25,7 @@ type DefinitionInfo = {
 };
 
 type FieldInfo = {
+  readonly source: FieldDescriptor;
   readonly originalName: string;
   readonly name: string;
   readonly variable: string;
@@ -329,6 +331,33 @@ function generateDefinition(
   return result;
 }
 
+function deprecatedReason(decorators: readonly DecoratorUsage[] | undefined): string | undefined {
+  const usage = decorators?.find(({ fqn }) => fqn === "deprecated" || fqn === "bebop.deprecated");
+  if (usage === undefined) {
+    return undefined;
+  }
+  return usage.args?.find(({ name }) => name === "reason")?.value.stringValue ?? "";
+}
+
+function writeDocComment(
+  out: IndentedStringBuilder,
+  source: { readonly documentation?: string | undefined; readonly decorators?: readonly DecoratorUsage[] | undefined },
+): void {
+  const lines = source.documentation?.split(/\r?\n/) ?? [];
+  const reason = deprecatedReason(source.decorators);
+  if (reason !== undefined) {
+    lines.push(...`@deprecated ${reason}`.trimEnd().split(/\r?\n/));
+  }
+  if (lines.length === 0) {
+    return;
+  }
+  out.line("/**");
+  for (const line of lines) {
+    out.line(` * ${line.replace(/\*\//g, "*\\/")}`);
+  }
+  out.line(" */");
+}
+
 function generateEnum(def: DefinitionDescriptor, schema: SchemaDescriptor, imports: ImportState): string {
   const name = exportedTypeName(def, schema);
   const enumDef = required(def.enumDef, `enum ${name} missing body`);
@@ -337,11 +366,14 @@ function generateEnum(def: DefinitionDescriptor, schema: SchemaDescriptor, impor
   imports.runtimeTypes.add("BebopTypeReflection");
 
   const out = new IndentedStringBuilder();
+  writeDocComment(out, def);
   out.block(`export const ${name} =`, (b) => {
     for (const member of members) {
+      writeDocComment(b, member);
       b.line(`${propertyKey(required(member.name, `enum ${name} member missing name`))}: ${enumMemberLiteral(required(member.value, `enum ${name} member missing value`), baseType)},`);
     }
   }, "} as const;");
+  writeDocComment(out, def);
   out.line(`export type ${name} = ${enumTypeExpression(name, baseType, enumDef.isFlags === true)};`);
   out.line();
   out.block(`export const ${name}Reflection =`, (reflection) => {
@@ -387,8 +419,10 @@ function generateRecord(
   }
   requireUniqueNames(fields.map((field) => field.name), `${kind} ${name} field`);
   const out = new IndentedStringBuilder();
+  writeDocComment(out, def);
   out.block(`export type ${name} =`, (type) => {
     for (const field of fields) {
+      writeDocComment(type, field.source);
       const optional = kind === "message" ? "?" : "";
       const undefinedType = kind === "message" ? " | undefined" : "";
       let modifier = "readonly ";
@@ -401,6 +435,7 @@ function generateRecord(
   out.line();
   writeRecordView(out, name, fields, kind, imports);
   out.line();
+  writeDocComment(out, def);
   out.block(`export const ${name} =`, (codec) => {
     writeGeneratedCodecConvenience(codec, name, `${name}View`);
     if (kind === "struct") {
@@ -409,8 +444,9 @@ function generateRecord(
       writeStructSize(codec, name, fields, imports);
     } else {
       writeMessageRead(codec, name, fields, imports);
-      writeMessageWrite(codec, name, fields, imports);
-      writeMessageSize(codec, name, fields, imports);
+      const wireFields = fields.filter((field) => deprecatedReason(field.source.decorators) === undefined);
+      writeMessageWrite(codec, name, wireFields, imports);
+      writeMessageSize(codec, name, wireFields, imports);
     }
     writeReflection(codec, def, name, kind, fields);
   }, `} satisfies BebopGeneratedCodec<${name}, ${name}View>;`);
@@ -473,6 +509,10 @@ function writeRecordView(
       for (const field of fields) {
         view.line();
         view.block(`get ${propertyKey(field.name)}(): ${viewTypeName(field.type, imports)} | undefined`, (getter) => {
+          if (deprecatedReason(field.source.decorators) !== undefined) {
+            getter.line("return undefined;");
+            return;
+          }
           getter.line(`return readMessageField(this.message, ${field.index}, (_r) => ${viewReadExpression(field.type, "_r", imports)});`);
         });
       }
@@ -588,6 +628,10 @@ function writeMessageRead(
     body.line("return {");
     body.indented((object) => {
       for (const field of fields) {
+        if (deprecatedReason(field.source.decorators) !== undefined) {
+          object.line(`${propertyKey(field.name)}: undefined,`);
+          continue;
+        }
         object.line(`${propertyKey(field.name)}: message.read(${field.index}, (_r) => ${readExpression(field.type, "_r", imports)}),`);
       }
     });
@@ -675,16 +719,23 @@ function generateUnion(
   const branchInfos = branches.map((branch) => unionBranchInfo(branch, name, state, imports));
   requireUniqueNames(branchInfos.map((branch) => branch.caseName), `union ${name} branch`);
   const out = new IndentedStringBuilder();
+  writeDocComment(out, def);
   out.line(`export type ${name} =`);
   out.indented((type) => {
-    const variants = [
-      '{ readonly kind: "unknown"; readonly discriminator: number; readonly data: Uint8Array }',
-      ...branchInfos.map(
-        (branch) => `{ readonly kind: ${stringLiteral(branch.caseName)}; readonly value: ${branch.typeName} }`,
-      ),
-    ];
-    for (let index = 0; index < variants.length; index++) {
-      type.line(`| ${variants[index]!}${index === variants.length - 1 ? ";" : ""}`);
+    type.line('| { readonly kind: "unknown"; readonly discriminator: number; readonly data: Uint8Array }');
+    for (let index = 0; index < branchInfos.length; index++) {
+      const branch = branchInfos[index]!;
+      type.line("| {");
+      type.indented((variant) => {
+        writeDocComment(variant, branches[index]!);
+        variant.line(`readonly kind: ${stringLiteral(branch.caseName)};`);
+        variant.line(`readonly value: ${branch.typeName};`);
+      });
+      let suffix = "}";
+      if (index === branchInfos.length - 1) {
+        suffix += ";";
+      }
+      type.line(suffix);
     }
   });
   out.line();
@@ -704,6 +755,7 @@ function generateUnion(
       type.line("| {");
       type.indented((variant) => {
         variant.line("readonly encoded: Uint8Array;");
+        writeDocComment(variant, branches[index]!);
         variant.line(`readonly kind: ${stringLiteral(branch.caseName)};`);
         variant.line(`readonly value: ${viewTypeName({ kind: TypeKind.DEFINED, definedFqn: branch.fqn }, imports)};`);
         variant.line(`decoded(options?: BebopReaderOptions): ${name};`);
@@ -741,6 +793,7 @@ function generateUnion(
     }, "},");
   }, "} as const;");
   out.line();
+  writeDocComment(out, def);
   out.block(`export const ${name} =`, (codec) => {
     writeGeneratedCodecConvenience(codec, name, `${name}View`);
     codec.block(`readFrom(reader: BebopReader): ${name}`, (body) => {
@@ -807,7 +860,10 @@ function generateConst(def: DefinitionDescriptor, state: GeneratorState, imports
   const body = required(def.constDef, `const ${name} missing body`);
   const type = required(body.type, `const ${name} missing type`);
   const value = required(body.value, `const ${name} missing value`);
-  return `export const ${name}: ${typeName(type, state, imports)} = ${literalExpression(value, type)};`;
+  const out = new IndentedStringBuilder();
+  writeDocComment(out, def);
+  out.line(`export const ${name}: ${typeName(type, state, imports)} = ${literalExpression(value, type)};`);
+  return out.trimEnd().toString();
 }
 
 function generateService(
@@ -1084,6 +1140,7 @@ function fieldInfo(
   const name = fieldName(originalName);
   const type = required(field.type, `field ${originalName} missing type`);
   return {
+    source: field,
     originalName,
     name,
     variable: `${identifier(name)}Value`,

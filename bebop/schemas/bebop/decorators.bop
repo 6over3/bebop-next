@@ -15,7 +15,8 @@ package bebop
 ///
 /// Cannot be applied to struct fields. Struct fields are positionally
 /// encoded, so removing a deprecated struct field breaks wire compatibility.
-/// Message fields, which are tagged, can be removed safely.
+/// Message fields, which are tagged, can be removed safely. Deprecated message
+/// fields are omitted during encoding and ignored during decoding.
 #decorator(deprecated) {
     targets = ALL
     param reason?: string

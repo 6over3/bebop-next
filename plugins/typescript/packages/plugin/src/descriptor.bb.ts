@@ -11,6 +11,17 @@ import { BebopUUID } from "@bebop/runtime/uuid";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "@bebop/runtime/view";
 import { utf8ByteLength, type BebopReader, type BebopReaderOptions, type BebopWriter } from "@bebop/runtime/wire";
 
+/**
+ * Scalar and compound type kinds.
+ * Scalars (1-18) encode as fixed-size little-endian bytes. `BOOL` is 1 byte
+ * (0x00 = false, nonzero = true). `INT16` is 2 bytes. `UUID` is 16 bytes.
+ * Compound types (19-23) use additional TypeDescriptor fields:
+ * - `ARRAY`: element type in `array_element`
+ * - `FIXED_ARRAY`: element type + size in `fixed_array_element`, `fixed_array_size`
+ * - `MAP`: key and value types in `map_key`, `map_value`
+ * - `DEFINED`: referenced type FQN in `defined_fqn`
+ * Value 0 is a sentinel. A valid TypeDescriptor never has `kind == UNKNOWN`.
+ */
 export const TypeKind = {
   UNKNOWN: 0,
   BOOL: 1,
@@ -37,6 +48,17 @@ export const TypeKind = {
   MAP: 22,
   DEFINED: 23,
 } as const;
+/**
+ * Scalar and compound type kinds.
+ * Scalars (1-18) encode as fixed-size little-endian bytes. `BOOL` is 1 byte
+ * (0x00 = false, nonzero = true). `INT16` is 2 bytes. `UUID` is 16 bytes.
+ * Compound types (19-23) use additional TypeDescriptor fields:
+ * - `ARRAY`: element type in `array_element`
+ * - `FIXED_ARRAY`: element type + size in `fixed_array_element`, `fixed_array_size`
+ * - `MAP`: key and value types in `map_key`, `map_value`
+ * - `DEFINED`: referenced type FQN in `defined_fqn`
+ * Value 0 is a sentinel. A valid TypeDescriptor never has `kind == UNKNOWN`.
+ */
 export type TypeKind = (typeof TypeKind)[keyof typeof TypeKind];
 
 export const TypeKindReflection = {
@@ -74,6 +96,12 @@ export const TypeKindReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Named definition kinds.
+ * Each DefinitionDescriptor has one kind, which determines which body field
+ * is populated. A definition with `kind == STRUCT` has `struct_def` set;
+ * other body fields are absent.
+ */
 export const DefinitionKind = {
   UNKNOWN: 0,
   ENUM: 1,
@@ -84,6 +112,12 @@ export const DefinitionKind = {
   CONST: 6,
   DECORATOR: 7,
 } as const;
+/**
+ * Named definition kinds.
+ * Each DefinitionDescriptor has one kind, which determines which body field
+ * is populated. A definition with `kind == STRUCT` has `struct_def` set;
+ * other body fields are absent.
+ */
 export type DefinitionKind = (typeof DefinitionKind)[keyof typeof DefinitionKind];
 
 export const DefinitionKindReflection = {
@@ -105,6 +139,16 @@ export const DefinitionKindReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Service method streaming modes.
+ * Corresponds to `stream` keyword placement in method declarations:
+ * ```bebop
+ * Ping(Req): Res;               // UNARY
+ * Watch(Req): stream Res;       // SERVER_STREAM
+ * Upload(stream Chunk): Res;    // CLIENT_STREAM
+ * Chat(stream Msg): stream Msg; // DUPLEX_STREAM
+ * ```
+ */
 export const MethodType = {
   UNKNOWN: 0,
   UNARY: 1,
@@ -112,6 +156,16 @@ export const MethodType = {
   CLIENT_STREAM: 3,
   DUPLEX_STREAM: 4,
 } as const;
+/**
+ * Service method streaming modes.
+ * Corresponds to `stream` keyword placement in method declarations:
+ * ```bebop
+ * Ping(Req): Res;               // UNARY
+ * Watch(Req): stream Res;       // SERVER_STREAM
+ * Upload(stream Chunk): Res;    // CLIENT_STREAM
+ * Chat(stream Msg): stream Msg; // DUPLEX_STREAM
+ * ```
+ */
 export type MethodType = (typeof MethodType)[keyof typeof MethodType];
 
 export const MethodTypeReflection = {
@@ -130,11 +184,29 @@ export const MethodTypeReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Definition visibility.
+ * Controls whether a definition is accessible from importing schemas.
+ * Top-level definitions default to `EXPORT`. Nested definitions default
+ * to `LOCAL` (visible only within the parent scope).
+ * The `export` keyword on a nested definition makes it reachable as
+ * `Parent.Child` from other schemas. Local definitions still appear in
+ * descriptors because exported types may reference them.
+ */
 export const Visibility = {
   DEFAULT: 0,
   EXPORT: 1,
   LOCAL: 2,
 } as const;
+/**
+ * Definition visibility.
+ * Controls whether a definition is accessible from importing schemas.
+ * Top-level definitions default to `EXPORT`. Nested definitions default
+ * to `LOCAL` (visible only within the parent scope).
+ * The `export` keyword on a nested definition makes it reachable as
+ * `Parent.Child` from other schemas. Local definitions still appear in
+ * descriptors because exported types may reference them.
+ */
 export type Visibility = (typeof Visibility)[keyof typeof Visibility];
 
 export const VisibilityReflection = {
@@ -151,6 +223,10 @@ export const VisibilityReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Literal value kinds.
+ * Discriminates which value field of LiteralValue is set.
+ */
 export const LiteralKind = {
   UNKNOWN: 0,
   BOOL: 1,
@@ -162,6 +238,10 @@ export const LiteralKind = {
   TIMESTAMP: 7,
   DURATION: 8,
 } as const;
+/**
+ * Literal value kinds.
+ * Discriminates which value field of LiteralValue is set.
+ */
 export type LiteralKind = (typeof LiteralKind)[keyof typeof LiteralKind];
 
 export const LiteralKindReflection = {
@@ -184,6 +264,15 @@ export const LiteralKindReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Decorator target bitmask.
+ * A decorator definition declares which element kinds it can decorate.
+ * Multiple targets combine with bitwise OR:
+ * ```
+ * targets = STRUCT | MESSAGE  // applies to structs and messages
+ * ```
+ * `ALL` (0xFF) means the decorator can decorate any element kind.
+ */
 export const DecoratorTarget = {
   NONE: 0,
   ENUM: 1,
@@ -196,6 +285,15 @@ export const DecoratorTarget = {
   BRANCH: 128,
   ALL: 255,
 } as const;
+/**
+ * Decorator target bitmask.
+ * A decorator definition declares which element kinds it can decorate.
+ * Multiple targets combine with bitwise OR:
+ * ```
+ * targets = STRUCT | MESSAGE  // applies to structs and messages
+ * ```
+ * `ALL` (0xFF) means the decorator can decorate any element kind.
+ */
 export type DecoratorTarget = number;
 
 export const DecoratorTargetReflection = {
@@ -219,11 +317,21 @@ export const DecoratorTargetReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Schema edition markers.
+ * Edition values are ordered for comparison. Higher values are later editions.
+ * A compiler rejects source files declaring an edition it does not support.
+ */
 export const Edition = {
   UNKNOWN: 0,
   EDITION_2026: 1000,
   MAX: 2147483647,
 } as const;
+/**
+ * Schema edition markers.
+ * Edition values are ordered for comparison. Higher values are later editions.
+ * A compiler rejects source files declaring an edition it does not support.
+ */
 export type Edition = (typeof Edition)[keyof typeof Edition];
 
 export const EditionReflection = {
@@ -240,13 +348,53 @@ export const EditionReflection = {
   },
 } as const satisfies BebopTypeReflection;
 
+/**
+ * Type reference.
+ * Every field type, const type, method parameter, array element, map key,
+ * and map value in a descriptor is a TypeDescriptor. The `kind` field
+ * determines which other fields are present:
+ * - Scalars (`BOOL`..`DURATION`): no additional fields
+ * - `ARRAY`: `array_element` is the element type
+ * - `FIXED_ARRAY`: `fixed_array_element` + `fixed_array_size`
+ * - `MAP`: `map_key` + `map_value`
+ * - `DEFINED`: `defined_fqn` names the referenced type
+ * TypeDescriptor is recursive. An array of maps:
+ * ```
+ * kind=ARRAY
+ * array_element.kind=MAP
+ * array_element.map_key.kind=STRING
+ * array_element.map_value.kind=DEFINED
+ * array_element.map_value.defined_fqn="mypackage.Item"
+ * ```
+ */
 export type TypeDescriptor = {
+  /**
+   * Discriminates which fields below are populated.
+   */
   kind?: TypeKind | undefined;
+  /**
+   * Element type when `kind == ARRAY`.
+   */
   arrayElement?: TypeDescriptor | undefined;
+  /**
+   * Element type when `kind == FIXED_ARRAY`.
+   */
   fixedArrayElement?: TypeDescriptor | undefined;
+  /**
+   * Element count when `kind == FIXED_ARRAY`. Range 1-65535.
+   */
   fixedArraySize?: number | undefined;
+  /**
+   * Key type when `kind == MAP`. Must be hashable (bool, integers, string, uuid).
+   */
   mapKey?: TypeDescriptor | undefined;
+  /**
+   * Value type when `kind == MAP`.
+   */
   mapValue?: TypeDescriptor | undefined;
+  /**
+   * FQN when `kind == DEFINED`. Always fully qualified after linking.
+   */
   definedFqn?: string | undefined;
 };
 
@@ -300,6 +448,25 @@ export class TypeDescriptorView {
   }
 }
 
+/**
+ * Type reference.
+ * Every field type, const type, method parameter, array element, map key,
+ * and map value in a descriptor is a TypeDescriptor. The `kind` field
+ * determines which other fields are present:
+ * - Scalars (`BOOL`..`DURATION`): no additional fields
+ * - `ARRAY`: `array_element` is the element type
+ * - `FIXED_ARRAY`: `fixed_array_element` + `fixed_array_size`
+ * - `MAP`: `map_key` + `map_value`
+ * - `DEFINED`: `defined_fqn` names the referenced type
+ * TypeDescriptor is recursive. An array of maps:
+ * ```
+ * kind=ARRAY
+ * array_element.kind=MAP
+ * array_element.map_key.kind=STRING
+ * array_element.map_value.kind=DEFINED
+ * array_element.map_value.defined_fqn="mypackage.Item"
+ * ```
+ */
 export const TypeDescriptor = {
   encode(value: BebopInput<TypeDescriptor>): Uint8Array {
     return encode(TypeDescriptor, value);
@@ -427,6 +594,9 @@ export const TypeDescriptor = {
   },
 } satisfies BebopGeneratedCodec<TypeDescriptor, TypeDescriptorView>;
 
+/**
+ * Magnitude and sign of an integer outside the int64 range.
+ */
 export type IntegerValue = {
   readonly magnitude: bigint;
   readonly negative: boolean;
@@ -460,6 +630,9 @@ export class IntegerValueView {
   }
 }
 
+/**
+ * Magnitude and sign of an integer outside the int64 range.
+ */
 export const IntegerValue = {
   encode(value: BebopInput<IntegerValue>): Uint8Array {
     return encode(IntegerValue, value);
@@ -505,6 +678,13 @@ export const IntegerValue = {
   },
 } satisfies BebopGeneratedCodec<IntegerValue, IntegerValueView>;
 
+/**
+ * Concrete value.
+ * Used in const definitions, decorator arguments, and decorator parameter
+ * defaults/constraints. One typed value field is set, determined by `kind`.
+ * The `raw_value` field preserves pre-expansion text for constants using
+ * environment variable substitution (`$(...)`).
+ */
 export type LiteralValue = {
   kind?: LiteralKind | undefined;
   boolValue?: boolean | undefined;
@@ -512,10 +692,26 @@ export type LiteralValue = {
   floatValue?: number | undefined;
   stringValue?: string | undefined;
   uuidValue?: BebopUUID | undefined;
+  /**
+   * Original source text before `$(...)` expansion. Only set for string
+   * literals that contained environment variable references.
+   */
   rawValue?: string | undefined;
+  /**
+   * When `kind == BYTES`.
+   */
   bytesValue?: Uint8Array | undefined;
+  /**
+   * When `kind == TIMESTAMP`.
+   */
   timestampValue?: BebopTimestamp | undefined;
+  /**
+   * When `kind == DURATION`.
+   */
   durationValue?: BebopDuration | undefined;
+  /**
+   * When an integer does not fit int64.
+   */
   integerValue?: IntegerValue | undefined;
 };
 
@@ -585,6 +781,13 @@ export class LiteralValueView {
   }
 }
 
+/**
+ * Concrete value.
+ * Used in const definitions, decorator arguments, and decorator parameter
+ * defaults/constraints. One typed value field is set, determined by `kind`.
+ * The `raw_value` field preserves pre-expansion text for constants using
+ * environment variable substitution (`$(...)`).
+ */
 export const LiteralValue = {
   encode(value: BebopInput<LiteralValue>): Uint8Array {
     return encode(LiteralValue, value);
@@ -760,6 +963,10 @@ export const LiteralValue = {
   },
 } satisfies BebopGeneratedCodec<LiteralValue, LiteralValueView>;
 
+/**
+ * Named or positional argument in a decorator usage.
+ * Positional arguments have an empty string for `name`.
+ */
 export type DecoratorArg = {
   readonly name: string;
   readonly value: LiteralValue;
@@ -793,6 +1000,10 @@ export class DecoratorArgView {
   }
 }
 
+/**
+ * Named or positional argument in a decorator usage.
+ * Positional arguments have an empty string for `name`.
+ */
 export const DecoratorArg = {
   encode(value: BebopInput<DecoratorArg>): Uint8Array {
     return encode(DecoratorArg, value);
@@ -838,9 +1049,26 @@ export const DecoratorArg = {
   },
 } satisfies BebopGeneratedCodec<DecoratorArg, DecoratorArgView>;
 
+/**
+ * Decorator applied to a definition, field, enum member, branch, or method.
+ * The `fqn` identifies which decorator definition this usage corresponds to.
+ * Always fully qualified after linking.
+ * The `export_data` map holds key-value pairs from executing the decorator's
+ * Lua export block. Generators read these to access decorator-computed
+ * metadata without re-running Lua.
+ */
 export type DecoratorUsage = {
+  /**
+   * FQN of the decorator definition (e.g., `validators.range`).
+   */
   fqn?: string | undefined;
+  /**
+   * Arguments passed at the usage site, in declaration order.
+   */
   args?: Array<DecoratorArg> | undefined;
+  /**
+   * Results from the decorator's export block.
+   */
   exportData?: Map<string, LiteralValue> | undefined;
 };
 
@@ -878,6 +1106,14 @@ export class DecoratorUsageView {
   }
 }
 
+/**
+ * Decorator applied to a definition, field, enum member, branch, or method.
+ * The `fqn` identifies which decorator definition this usage corresponds to.
+ * Always fully qualified after linking.
+ * The `export_data` map holds key-value pairs from executing the decorator's
+ * Lua export block. Generators read these to access decorator-computed
+ * metadata without re-running Lua.
+ */
 export const DecoratorUsage = {
   encode(value: BebopInput<DecoratorUsage>): Uint8Array {
     return encode(DecoratorUsage, value);
@@ -970,10 +1206,24 @@ export const DecoratorUsage = {
   },
 } satisfies BebopGeneratedCodec<DecoratorUsage, DecoratorUsageView>;
 
+/**
+ * Field in a struct or message.
+ * Struct and message fields share this type, distinguished by `index`:
+ * - Struct fields: `index == 0` (positional encoding, no tag byte)
+ * - Message fields: `index` 1-255 (wire tag from source)
+ * Struct fields encode in declaration order with no separators. Message
+ * fields encode as (tag, value) pairs in any order, terminated by 0.
+ */
 export type FieldDescriptor = {
   name?: string | undefined;
+  /**
+   * Text from preceding `///` comments in source.
+   */
   documentation?: string | undefined;
   type?: TypeDescriptor | undefined;
+  /**
+   * Wire tag: 0 for struct fields, 1-255 for message fields.
+   */
   index?: number | undefined;
   decorators?: Array<DecoratorUsage> | undefined;
 };
@@ -1020,6 +1270,14 @@ export class FieldDescriptorView {
   }
 }
 
+/**
+ * Field in a struct or message.
+ * Struct and message fields share this type, distinguished by `index`:
+ * - Struct fields: `index == 0` (positional encoding, no tag byte)
+ * - Message fields: `index` 1-255 (wire tag from source)
+ * Struct fields encode in declaration order with no separators. Message
+ * fields encode as (tag, value) pairs in any order, terminated by 0.
+ */
 export const FieldDescriptor = {
   encode(value: BebopInput<FieldDescriptor>): Uint8Array {
     return encode(FieldDescriptor, value);
@@ -1129,11 +1387,23 @@ export const FieldDescriptor = {
   },
 } satisfies BebopGeneratedCodec<FieldDescriptor, FieldDescriptorView>;
 
+/**
+ * Enum member (name + integer value).
+ * The `value` is stored as uint64 regardless of the enum's base type.
+ * For signed base types, sign-extend from the base type's bit width.
+ * A member with value 0xFFFFFFFFFFFFFFFF in an int8-based enum is -1.
+ */
 export type EnumMemberDescriptor = {
   name?: string | undefined;
   documentation?: string | undefined;
+  /**
+   * Stored unsigned. Reinterpret per the parent enum's `base_type`.
+   */
   value?: bigint | undefined;
   decorators?: Array<DecoratorUsage> | undefined;
+  /**
+   * Original expression text (e.g., `1 << 3`). Absent for simple literals.
+   */
   valueExpr?: string | undefined;
 };
 
@@ -1179,6 +1449,12 @@ export class EnumMemberDescriptorView {
   }
 }
 
+/**
+ * Enum member (name + integer value).
+ * The `value` is stored as uint64 regardless of the enum's base type.
+ * For signed base types, sign-extend from the base type's bit width.
+ * A member with value 0xFFFFFFFFFFFFFFFF in an int8-based enum is -1.
+ */
 export const EnumMemberDescriptor = {
   encode(value: BebopInput<EnumMemberDescriptor>): Uint8Array {
     return encode(EnumMemberDescriptor, value);
@@ -1288,11 +1564,39 @@ export const EnumMemberDescriptor = {
   },
 } satisfies BebopGeneratedCodec<EnumMemberDescriptor, EnumMemberDescriptorView>;
 
+/**
+ * Union branch.
+ * Each branch has a discriminator byte (1-255) written before the payload.
+ * Two modes:
+ * **Inline branch**: body declared in the union.
+ * ```bebop
+ * union Shape { Circle(1): { radius: float32; } }
+ * ```
+ * Sets `inline_fqn = "mypackage.Shape.Circle"`. The inline definition
+ * lives in the parent's `nested` array.
+ * **Type-reference branch**: references an existing type.
+ * ```bebop
+ * union Shape { rect(2): Rect }
+ * ```
+ * Sets `type_ref_fqn = "mypackage.Rect"` and `name = "rect"`.
+ */
 export type UnionBranchDescriptor = {
+  /**
+   * Wire discriminator byte. Range 1-255.
+   */
   discriminator?: number | undefined;
   documentation?: string | undefined;
+  /**
+   * FQN of inline definition. Mutually exclusive with `type_ref_fqn`.
+   */
   inlineFqn?: string | undefined;
+  /**
+   * FQN of referenced type. Mutually exclusive with `inline_fqn`.
+   */
   typeRefFqn?: string | undefined;
+  /**
+   * Branch name for type-reference branches.
+   */
   name?: string | undefined;
   decorators?: Array<DecoratorUsage> | undefined;
 };
@@ -1343,6 +1647,22 @@ export class UnionBranchDescriptorView {
   }
 }
 
+/**
+ * Union branch.
+ * Each branch has a discriminator byte (1-255) written before the payload.
+ * Two modes:
+ * **Inline branch**: body declared in the union.
+ * ```bebop
+ * union Shape { Circle(1): { radius: float32; } }
+ * ```
+ * Sets `inline_fqn = "mypackage.Shape.Circle"`. The inline definition
+ * lives in the parent's `nested` array.
+ * **Type-reference branch**: references an existing type.
+ * ```bebop
+ * union Shape { rect(2): Rect }
+ * ```
+ * Sets `type_ref_fqn = "mypackage.Rect"` and `name = "rect"`.
+ */
 export const UnionBranchDescriptor = {
   encode(value: BebopInput<UnionBranchDescriptor>): Uint8Array {
     return encode(UnionBranchDescriptor, value);
@@ -1464,12 +1784,20 @@ export const UnionBranchDescriptor = {
   },
 } satisfies BebopGeneratedCodec<UnionBranchDescriptor, UnionBranchDescriptorView>;
 
+/**
+ * Service method.
+ * The `id` is MurmurHash3 of `/ServiceName/MethodName`, computed at compile
+ * time. Gives a stable 32-bit routing key without transmitting the full name.
+ */
 export type MethodDescriptor = {
   name?: string | undefined;
   documentation?: string | undefined;
   requestType?: TypeDescriptor | undefined;
   responseType?: TypeDescriptor | undefined;
   methodType?: MethodType | undefined;
+  /**
+   * MurmurHash3 of `/ServiceName/MethodName`.
+   */
   id?: number | undefined;
   decorators?: Array<DecoratorUsage> | undefined;
 };
@@ -1524,6 +1852,11 @@ export class MethodDescriptorView {
   }
 }
 
+/**
+ * Service method.
+ * The `id` is MurmurHash3 of `/ServiceName/MethodName`, computed at compile
+ * time. Gives a stable 32-bit routing key without transmitting the full name.
+ */
 export const MethodDescriptor = {
   encode(value: BebopInput<MethodDescriptor>): Uint8Array {
     return encode(MethodDescriptor, value);
@@ -1657,9 +1990,19 @@ export const MethodDescriptor = {
   },
 } satisfies BebopGeneratedCodec<MethodDescriptor, MethodDescriptorView>;
 
+/**
+ * Enum definition body.
+ * The `base_type` indicates the declared integer width (e.g., `: uint8`).
+ * Defaults to `UINT32` when no suffix is specified. Valid base types:
+ * `BYTE`, `INT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64`.
+ * Member values are stored as uint64 and reinterpreted per `base_type`.
+ */
 export type EnumDef = {
   baseType?: TypeKind | undefined;
   members?: Array<EnumMemberDescriptor> | undefined;
+  /**
+   * True when `@flags` is applied. Members are bit positions for OR.
+   */
   isFlags?: boolean | undefined;
 };
 
@@ -1697,6 +2040,13 @@ export class EnumDefView {
   }
 }
 
+/**
+ * Enum definition body.
+ * The `base_type` indicates the declared integer width (e.g., `: uint8`).
+ * Defaults to `UINT32` when no suffix is specified. Valid base types:
+ * `BYTE`, `INT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64`.
+ * Member values are stored as uint64 and reinterpreted per `base_type`.
+ */
 export const EnumDef = {
   encode(value: BebopInput<EnumDef>): Uint8Array {
     return encode(EnumDef, value);
@@ -1782,9 +2132,22 @@ export const EnumDef = {
   },
 } satisfies BebopGeneratedCodec<EnumDef, EnumDefView>;
 
+/**
+ * Struct definition body.
+ * Fields encode positionally: bytes concatenated in declaration order,
+ * no tags, no length prefix (for fixed-size structs). Variable-size structs
+ * get a u32 byte-length prefix.
+ */
 export type StructDef = {
   fields?: Array<FieldDescriptor> | undefined;
+  /**
+   * True when declared with `mut`. Mutable structs allow field reassignment.
+   */
   isMutable?: boolean | undefined;
+  /**
+   * Total wire bytes when all fields are fixed-size. Zero when any field
+   * is variable-size. Generators use this to pre-allocate buffers.
+   */
   fixedSize?: number | undefined;
 };
 
@@ -1822,6 +2185,12 @@ export class StructDefView {
   }
 }
 
+/**
+ * Struct definition body.
+ * Fields encode positionally: bytes concatenated in declaration order,
+ * no tags, no length prefix (for fixed-size structs). Variable-size structs
+ * get a u32 byte-length prefix.
+ */
 export const StructDef = {
   encode(value: BebopInput<StructDef>): Uint8Array {
     return encode(StructDef, value);
@@ -1907,6 +2276,11 @@ export const StructDef = {
   },
 } satisfies BebopGeneratedCodec<StructDef, StructDefView>;
 
+/**
+ * Message definition body.
+ * Fields encode as tagged pairs (index, value), terminated by zero byte.
+ * Fields can be added or removed without breaking existing decoders.
+ */
 export type MessageDef = {
   fields?: Array<FieldDescriptor> | undefined;
 };
@@ -1937,6 +2311,11 @@ export class MessageDefView {
   }
 }
 
+/**
+ * Message definition body.
+ * Fields encode as tagged pairs (index, value), terminated by zero byte.
+ * Fields can be added or removed without breaking existing decoders.
+ */
 export const MessageDef = {
   encode(value: BebopInput<MessageDef>): Uint8Array {
     return encode(MessageDef, value);
@@ -1998,6 +2377,11 @@ export const MessageDef = {
   },
 } satisfies BebopGeneratedCodec<MessageDef, MessageDefView>;
 
+/**
+ * Union definition body.
+ * Wire encoding: u32 byte_length, discriminator byte, branch payload.
+ * Decoders read the length to skip unknown discriminators.
+ */
 export type UnionDef = {
   branches?: Array<UnionBranchDescriptor> | undefined;
 };
@@ -2028,6 +2412,11 @@ export class UnionDefView {
   }
 }
 
+/**
+ * Union definition body.
+ * Wire encoding: u32 byte_length, discriminator byte, branch payload.
+ * Decoders read the length to skip unknown discriminators.
+ */
 export const UnionDef = {
   encode(value: BebopInput<UnionDef>): Uint8Array {
     return encode(UnionDef, value);
@@ -2089,6 +2478,9 @@ export const UnionDef = {
   },
 } satisfies BebopGeneratedCodec<UnionDef, UnionDefView>;
 
+/**
+ * Service definition body.
+ */
 export type ServiceDef = {
   methods?: Array<MethodDescriptor> | undefined;
 };
@@ -2119,6 +2511,9 @@ export class ServiceDefView {
   }
 }
 
+/**
+ * Service definition body.
+ */
 export const ServiceDef = {
   encode(value: BebopInput<ServiceDef>): Uint8Array {
     return encode(ServiceDef, value);
@@ -2180,6 +2575,16 @@ export const ServiceDef = {
   },
 } satisfies BebopGeneratedCodec<ServiceDef, ServiceDefView>;
 
+/**
+ * Const definition body.
+ * Constants are evaluated at parse time. String constants support
+ * environment variable substitution:
+ * ```bebop
+ * const API_KEY : string = $(API_KEY);
+ * ```
+ * The LiteralValue's `raw_value` preserves `$(API_KEY)` while `string_value`
+ * holds the expanded result.
+ */
 export type ConstDef = {
   type?: TypeDescriptor | undefined;
   value?: LiteralValue | undefined;
@@ -2215,6 +2620,16 @@ export class ConstDefView {
   }
 }
 
+/**
+ * Const definition body.
+ * Constants are evaluated at parse time. String constants support
+ * environment variable substitution:
+ * ```bebop
+ * const API_KEY : string = $(API_KEY);
+ * ```
+ * The LiteralValue's `raw_value` preserves `$(API_KEY)` while `string_value`
+ * holds the expanded result.
+ */
 export const ConstDef = {
   encode(value: BebopInput<ConstDef>): Uint8Array {
     return encode(ConstDef, value);
@@ -2282,12 +2697,39 @@ export const ConstDef = {
   },
 } satisfies BebopGeneratedCodec<ConstDef, ConstDefView>;
 
+/**
+ * Decorator parameter definition.
+ * Defines the schema for one argument a decorator accepts:
+ * ```bebop
+ * #decorator(validate) {
+ *   param min!: float64       // required, no default
+ *   param max?: float64 = 100 // optional, default 100
+ *   param mode?: string in ["strict", "lenient"]
+ * }
+ * ```
+ */
 export type DecoratorParamDef = {
   name?: string | undefined;
+  /**
+   * Description from the `///` comment preceding this param.
+   */
   description?: string | undefined;
+  /**
+   * Must be a scalar TypeKind.
+   */
   type?: TypeKind | undefined;
+  /**
+   * True for required (`!`) params, false for optional (`?`).
+   */
   required?: boolean | undefined;
+  /**
+   * Default value for optional params. Absent for required params.
+   */
   defaultValue?: LiteralValue | undefined;
+  /**
+   * Allowed-value constraint from `in [...]`. When non-empty, arguments
+   * must match one of these values.
+   */
   allowedValues?: Array<LiteralValue> | undefined;
 };
 
@@ -2337,6 +2779,17 @@ export class DecoratorParamDefView {
   }
 }
 
+/**
+ * Decorator parameter definition.
+ * Defines the schema for one argument a decorator accepts:
+ * ```bebop
+ * #decorator(validate) {
+ *   param min!: float64       // required, no default
+ *   param max?: float64 = 100 // optional, default 100
+ *   param mode?: string in ["strict", "lenient"]
+ * }
+ * ```
+ */
 export const DecoratorParamDef = {
   encode(value: BebopInput<DecoratorParamDef>): Uint8Array {
     return encode(DecoratorParamDef, value);
@@ -2458,11 +2911,30 @@ export const DecoratorParamDef = {
   },
 } satisfies BebopGeneratedCodec<DecoratorParamDef, DecoratorParamDefView>;
 
+/**
+ * Decorator definition body.
+ * Describes the decorator contract: which elements it can target, what
+ * parameters it accepts, and optional Lua source for validate/export.
+ */
 export type DecoratorDef = {
+  /**
+   * Bitmask of DecoratorTarget values this decorator may apply to.
+   */
   targets?: DecoratorTarget | undefined;
+  /**
+   * When true, the decorator can appear multiple times on the same target.
+   */
   allowMultiple?: boolean | undefined;
   params?: Array<DecoratorParamDef> | undefined;
+  /**
+   * Lua source for validate block. Runs at compile time to reject invalid
+   * usages. Absent when the decorator has no validate block.
+   */
   validateSource?: string | undefined;
+  /**
+   * Lua source for export block. Produces key-value metadata stored in
+   * DecoratorUsage.export_data. Absent when no export block.
+   */
   exportSource?: string | undefined;
 };
 
@@ -2508,6 +2980,11 @@ export class DecoratorDefView {
   }
 }
 
+/**
+ * Decorator definition body.
+ * Describes the decorator contract: which elements it can target, what
+ * parameters it accepts, and optional Lua source for validate/export.
+ */
 export const DecoratorDef = {
   encode(value: BebopInput<DecoratorDef>): Uint8Array {
     return encode(DecoratorDef, value);
@@ -2617,13 +3094,35 @@ export const DecoratorDef = {
   },
 } satisfies BebopGeneratedCodec<DecoratorDef, DecoratorDefView>;
 
+/**
+ * Named definition.
+ * Container for all definition kinds. The `kind` field selects which body
+ * field is populated. Exactly one body is present per definition.
+ * The `name` field is the simple identifier from source (`ChatMessage`).
+ * The `fqn` includes package and parent scopes (`myapp.Outer.ChatMessage`).
+ * Nested definitions (types declared inside struct/message/union bodies)
+ * live in the `nested` array. Inline union branch definitions also appear
+ * there. Each nested definition has its own FQN encoding the full path.
+ */
 export type DefinitionDescriptor = {
   kind?: DefinitionKind | undefined;
+  /**
+   * Simple name as declared in source.
+   */
   name?: string | undefined;
+  /**
+   * Fully-qualified name including package and parent scopes.
+   */
   fqn?: string | undefined;
+  /**
+   * Text from preceding `///` comments in source.
+   */
   documentation?: string | undefined;
   visibility?: Visibility | undefined;
   decorators?: Array<DecoratorUsage> | undefined;
+  /**
+   * Types declared inside this definition's body.
+   */
   nested?: Array<DefinitionDescriptor> | undefined;
   enumDef?: EnumDef | undefined;
   structDef?: StructDef | undefined;
@@ -2712,6 +3211,16 @@ export class DefinitionDescriptorView {
   }
 }
 
+/**
+ * Named definition.
+ * Container for all definition kinds. The `kind` field selects which body
+ * field is populated. Exactly one body is present per definition.
+ * The `name` field is the simple identifier from source (`ChatMessage`).
+ * The `fqn` includes package and parent scopes (`myapp.Outer.ChatMessage`).
+ * Nested definitions (types declared inside struct/message/union bodies)
+ * live in the `nested` array. Inline union branch definitions also appear
+ * there. Each nested definition has its own FQN encoding the full path.
+ */
 export const DefinitionDescriptor = {
   encode(value: BebopInput<DefinitionDescriptor>): Uint8Array {
     return encode(DefinitionDescriptor, value);
@@ -2935,11 +3444,40 @@ export const DefinitionDescriptor = {
   },
 } satisfies BebopGeneratedCodec<DefinitionDescriptor, DefinitionDescriptorView>;
 
+/**
+ * Source location for a descriptor element.
+ * Maps descriptor elements to source positions and comments. Used for
+ * error reporting, documentation extraction, and IDE features.
+ */
 export type Location = {
+  /**
+   * Path into the descriptor tree. Encoded as pairs of (field_tag, index):
+   * ```
+   * [5, 0]       -> schema.definitions[0]
+   * [5, 0, 1, 2] -> schema.definitions[0].fields[2]
+   * [5, 1, 2, 0] -> schema.definitions[1].members[0]
+   * ```
+   * Field tags correspond to definition body field indices
+   * (StructDef.fields = 1, EnumDef.members = 2, etc.).
+   */
   path?: Int32Array | undefined;
+  /**
+   * Source span as `[start_line, start_col, end_line, end_col]`.
+   * All values 1-based. Columns count characters, tabs advance to
+   * next multiple of 4.
+   */
   span?: Int32Array | undefined;
+  /**
+   * Comments on adjacent preceding lines with no blank line separation.
+   */
   leadingComments?: string | undefined;
+  /**
+   * Comment on the same line after the element or after an opening brace.
+   */
   trailingComments?: string | undefined;
+  /**
+   * Comment groups separated from the element by blank lines.
+   */
   detachedComments?: Array<string> | undefined;
 };
 
@@ -2985,6 +3523,11 @@ export class LocationView {
   }
 }
 
+/**
+ * Source location for a descriptor element.
+ * Maps descriptor elements to source positions and comments. Used for
+ * error reporting, documentation extraction, and IDE features.
+ */
 export const Location = {
   encode(value: BebopInput<Location>): Uint8Array {
     return encode(Location, value);
@@ -3095,6 +3638,12 @@ export const Location = {
   },
 } satisfies BebopGeneratedCodec<Location, LocationView>;
 
+/**
+ * Source code info for a schema.
+ * One Location entry per locatable element. Includes definitions, fields,
+ * enum members, union branches, and service methods. Not every element
+ * has a location.
+ */
 export type SourceCodeInfo = {
   locations?: Array<Location> | undefined;
 };
@@ -3125,6 +3674,12 @@ export class SourceCodeInfoView {
   }
 }
 
+/**
+ * Source code info for a schema.
+ * One Location entry per locatable element. Includes definitions, fields,
+ * enum members, union branches, and service methods. Not every element
+ * has a location.
+ */
 export const SourceCodeInfo = {
   encode(value: BebopInput<SourceCodeInfo>): Uint8Array {
     return encode(SourceCodeInfo, value);
@@ -3186,12 +3741,33 @@ export const SourceCodeInfo = {
   },
 } satisfies BebopGeneratedCodec<SourceCodeInfo, SourceCodeInfoView>;
 
+/**
+ * Descriptor for a single .bop source file.
+ * Each source file produces one SchemaDescriptor. Definitions are
+ * topologically sorted: every type appears after the types it depends on.
+ * Generators can emit types in array order without forward declarations.
+ */
 export type SchemaDescriptor = {
+  /**
+   * File path as provided to the compiler.
+   */
   path?: string | undefined;
+  /**
+   * Package declaration from source. Absent when no package is declared.
+   */
   package?: string | undefined;
   edition?: Edition | undefined;
+  /**
+   * Import paths in source declaration order.
+   */
   imports?: Array<string> | undefined;
+  /**
+   * All definitions in topological dependency order.
+   */
   definitions?: Array<DefinitionDescriptor> | undefined;
+  /**
+   * Source code info. Only present when requested during compilation.
+   */
   sourceCodeInfo?: SourceCodeInfo | undefined;
 };
 
@@ -3241,6 +3817,12 @@ export class SchemaDescriptorView {
   }
 }
 
+/**
+ * Descriptor for a single .bop source file.
+ * Each source file produces one SchemaDescriptor. Definitions are
+ * topologically sorted: every type appears after the types it depends on.
+ * Generators can emit types in array order without forward declarations.
+ */
 export const SchemaDescriptor = {
   encode(value: BebopInput<SchemaDescriptor>): Uint8Array {
     return encode(SchemaDescriptor, value);
@@ -3368,6 +3950,13 @@ export const SchemaDescriptor = {
   },
 } satisfies BebopGeneratedCodec<SchemaDescriptor, SchemaDescriptorView>;
 
+/**
+ * Root container for compiled schemas.
+ * Written to .bop.bin files or passed to code generators. Schemas are
+ * ordered so imported schemas appear before schemas that import them.
+ * Processing schemas[0..N] in order encounters dependencies before
+ * they are referenced.
+ */
 export type DescriptorSet = {
   schemas?: Array<SchemaDescriptor> | undefined;
 };
@@ -3398,6 +3987,13 @@ export class DescriptorSetView {
   }
 }
 
+/**
+ * Root container for compiled schemas.
+ * Written to .bop.bin files or passed to code generators. Schemas are
+ * ordered so imported schemas appear before schemas that import them.
+ * Processing schemas[0..N] in order encounters dependencies before
+ * they are referenced.
+ */
 export const DescriptorSet = {
   encode(value: BebopInput<DescriptorSet>): Uint8Array {
     return encode(DescriptorSet, value);

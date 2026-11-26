@@ -8,6 +8,9 @@ import type { BebopGeneratedCodec } from "./reflection.js";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "./view.js";
 import { BebopReader, utf8ByteLength, type BebopReaderOptions, type BebopWriter } from "./wire.js";
 
+/**
+ * JSON null. Empty struct, zero bytes on wire.
+ */
 export type Null = {
 };
 
@@ -31,6 +34,9 @@ export class NullView {
   }
 }
 
+/**
+ * JSON null. Empty struct, zero bytes on wire.
+ */
 export const Null = {
   encode(value: BebopInput<Null>): Uint8Array {
     return encode(Null, value);
@@ -66,6 +72,9 @@ export const Null = {
   },
 } satisfies BebopGeneratedCodec<Null, NullView>;
 
+/**
+ * JSON boolean.
+ */
 export type Value_Bool = {
   value?: boolean | undefined;
 };
@@ -96,6 +105,9 @@ export class Value_BoolView {
   }
 }
 
+/**
+ * JSON boolean.
+ */
 export const Value_Bool = {
   encode(value: BebopInput<Value_Bool>): Uint8Array {
     return encode(Value_Bool, value);
@@ -151,6 +163,10 @@ export const Value_Bool = {
   },
 } satisfies BebopGeneratedCodec<Value_Bool, Value_BoolView>;
 
+/**
+ * JSON number. Stored as float64 (IEEE 754 double).
+ * Integers up to 2^53 are exact. Larger integers lose precision.
+ */
 export type Value_Number = {
   value?: number | undefined;
 };
@@ -181,6 +197,10 @@ export class Value_NumberView {
   }
 }
 
+/**
+ * JSON number. Stored as float64 (IEEE 754 double).
+ * Integers up to 2^53 are exact. Larger integers lose precision.
+ */
 export const Value_Number = {
   encode(value: BebopInput<Value_Number>): Uint8Array {
     return encode(Value_Number, value);
@@ -236,6 +256,9 @@ export const Value_Number = {
   },
 } satisfies BebopGeneratedCodec<Value_Number, Value_NumberView>;
 
+/**
+ * JSON string. UTF-8 encoded.
+ */
 export type Value_String = {
   value?: string | undefined;
 };
@@ -266,6 +289,9 @@ export class Value_StringView {
   }
 }
 
+/**
+ * JSON string. UTF-8 encoded.
+ */
 export const Value_String = {
   encode(value: BebopInput<Value_String>): Uint8Array {
     return encode(Value_String, value);
@@ -321,6 +347,9 @@ export const Value_String = {
   },
 } satisfies BebopGeneratedCodec<Value_String, Value_StringView>;
 
+/**
+ * JSON array. Ordered list of values.
+ */
 export type Value_List = {
   values?: Array<Value> | undefined;
 };
@@ -351,6 +380,9 @@ export class Value_ListView {
   }
 }
 
+/**
+ * JSON array. Ordered list of values.
+ */
 export const Value_List = {
   encode(value: BebopInput<Value_List>): Uint8Array {
     return encode(Value_List, value);
@@ -412,6 +444,9 @@ export const Value_List = {
   },
 } satisfies BebopGeneratedCodec<Value_List, Value_ListView>;
 
+/**
+ * JSON object. Unordered string-keyed map.
+ */
 export type Value_Map = {
   fields?: Map<string, Value> | undefined;
 };
@@ -442,6 +477,9 @@ export class Value_MapView {
   }
 }
 
+/**
+ * JSON object. Unordered string-keyed map.
+ */
 export const Value_Map = {
   encode(value: BebopInput<Value_Map>): Uint8Array {
     return encode(Value_Map, value);
@@ -504,14 +542,62 @@ export const Value_Map = {
   },
 } satisfies BebopGeneratedCodec<Value_Map, Value_MapView>;
 
+/**
+ * Dynamic JSON value.
+ * Represents any JSON value: null, boolean, number, string, array, or object.
+ * Use for dynamic data when the schema is unknown at compile time.
+ * ```bebop
+ * message Event {
+ *   type(1): string;
+ *   payload(2): bebop.Value;  // arbitrary JSON
+ * }
+ * ```
+ */
 export type Value =
   | { readonly kind: "unknown"; readonly discriminator: number; readonly data: Uint8Array }
-  | { readonly kind: "null"; readonly value: Null }
-  | { readonly kind: "bool"; readonly value: Value_Bool }
-  | { readonly kind: "number"; readonly value: Value_Number }
-  | { readonly kind: "string"; readonly value: Value_String }
-  | { readonly kind: "list"; readonly value: Value_List }
-  | { readonly kind: "map"; readonly value: Value_Map };
+  | {
+    /**
+     * JSON null.
+     */
+    readonly kind: "null";
+    readonly value: Null;
+  }
+  | {
+    /**
+     * JSON boolean.
+     */
+    readonly kind: "bool";
+    readonly value: Value_Bool;
+  }
+  | {
+    /**
+     * JSON number. Stored as float64 (IEEE 754 double).
+     * Integers up to 2^53 are exact. Larger integers lose precision.
+     */
+    readonly kind: "number";
+    readonly value: Value_Number;
+  }
+  | {
+    /**
+     * JSON string. UTF-8 encoded.
+     */
+    readonly kind: "string";
+    readonly value: Value_String;
+  }
+  | {
+    /**
+     * JSON array. Ordered list of values.
+     */
+    readonly kind: "list";
+    readonly value: Value_List;
+  }
+  | {
+    /**
+     * JSON object. Unordered string-keyed map.
+     */
+    readonly kind: "map";
+    readonly value: Value_Map;
+  };
 
 export type ValueView =
   | {
@@ -523,36 +609,55 @@ export type ValueView =
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * JSON null.
+     */
     readonly kind: "null";
     readonly value: NullView;
     decoded(options?: BebopReaderOptions): Value;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * JSON boolean.
+     */
     readonly kind: "bool";
     readonly value: Value_BoolView;
     decoded(options?: BebopReaderOptions): Value;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * JSON number. Stored as float64 (IEEE 754 double).
+     * Integers up to 2^53 are exact. Larger integers lose precision.
+     */
     readonly kind: "number";
     readonly value: Value_NumberView;
     decoded(options?: BebopReaderOptions): Value;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * JSON string. UTF-8 encoded.
+     */
     readonly kind: "string";
     readonly value: Value_StringView;
     decoded(options?: BebopReaderOptions): Value;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * JSON array. Ordered list of values.
+     */
     readonly kind: "list";
     readonly value: Value_ListView;
     decoded(options?: BebopReaderOptions): Value;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * JSON object. Unordered string-keyed map.
+     */
     readonly kind: "map";
     readonly value: Value_MapView;
     decoded(options?: BebopReaderOptions): Value;
@@ -585,6 +690,17 @@ export const ValueView = {
   },
 } as const;
 
+/**
+ * Dynamic JSON value.
+ * Represents any JSON value: null, boolean, number, string, array, or object.
+ * Use for dynamic data when the schema is unknown at compile time.
+ * ```bebop
+ * message Event {
+ *   type(1): string;
+ *   payload(2): bebop.Value;  // arbitrary JSON
+ * }
+ * ```
+ */
 export const Value = {
   encode(value: BebopInput<Value>): Uint8Array {
     return encode(Value, value);
@@ -677,6 +793,16 @@ export const Value = {
   },
 } satisfies BebopGeneratedCodec<Value, ValueView>;
 
+/**
+ * JSON object. Unordered map of string keys to dynamic values.
+ * Equivalent to `Value.Map` but as a standalone type. Use when you know
+ * the value is an object (not null, bool, number, string, or list).
+ * ```bebop
+ * message Request {
+ *   headers(1): bebop.Object;  // {"Content-Type": "application/json", ...}
+ * }
+ * ```
+ */
 export type Object = {
   fields?: Map<string, Value> | undefined;
 };
@@ -707,6 +833,16 @@ export class ObjectView {
   }
 }
 
+/**
+ * JSON object. Unordered map of string keys to dynamic values.
+ * Equivalent to `Value.Map` but as a standalone type. Use when you know
+ * the value is an object (not null, bool, number, string, or list).
+ * ```bebop
+ * message Request {
+ *   headers(1): bebop.Object;  // {"Content-Type": "application/json", ...}
+ * }
+ * ```
+ */
 export const Object = {
   encode(value: BebopInput<Object>): Uint8Array {
     return encode(Object, value);
@@ -769,6 +905,11 @@ export const Object = {
   },
 } satisfies BebopGeneratedCodec<Object, ObjectView>;
 
+/**
+ * JSON array. Ordered list of dynamic values.
+ * Equivalent to `Value.List` but as a standalone type. Use when you know
+ * the value is an array.
+ */
 export type List = {
   values?: Array<Value> | undefined;
 };
@@ -799,6 +940,11 @@ export class ListView {
   }
 }
 
+/**
+ * JSON array. Ordered list of dynamic values.
+ * Equivalent to `Value.List` but as a standalone type. Use when you know
+ * the value is an array.
+ */
 export const List = {
   encode(value: BebopInput<List>): Uint8Array {
     return encode(List, value);

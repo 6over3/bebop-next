@@ -160,8 +160,7 @@ func deprecatedAttribute(_ decorators: [DecoratorUsage]?) -> String? {
     if let arg = dep.args?.first, arg.value.kind == .string,
        let msg = arg.value.stringValue, !msg.isEmpty
     {
-        let escaped = msg.replacingOccurrences(of: "\"", with: "\\\"")
-        return "@available(*, deprecated, message: \"\(escaped)\")"
+        return "@available(*, deprecated, message: \(quoted(msg)))"
     }
     return "@available(*, deprecated)"
 }
@@ -175,11 +174,20 @@ func declPrefix(doc: String?, decorators: [DecoratorUsage]?) -> String {
 }
 
 func quoted(_ s: String) -> String {
-    let escaped =
-        s
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-    return "\"\(escaped)\""
+    var result = "\""
+    for scalar in s.unicodeScalars {
+        switch scalar.value {
+        case 0: result += "\\0"
+        case 9: result += "\\t"
+        case 10: result += "\\n"
+        case 13: result += "\\r"
+        case 34: result += "\\\""
+        case 92: result += "\\\\"
+        case 1...31, 127: result += "\\u{\(String(scalar.value, radix: 16))}"
+        default: result.unicodeScalars.append(scalar)
+        }
+    }
+    return result + "\""
 }
 
 func effectiveVisibility(for def: DefinitionDescriptor, options: GeneratorOptions) -> String {

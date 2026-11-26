@@ -21,7 +21,7 @@ enum GenerateMessage {
         let fieldDecls = try fields.map {
             field -> (
                 name: String, swiftName: String, type: TypeDescriptor, swiftType: String, index: UInt32,
-                prefix: String
+                prefix: String, deprecated: Bool
             ) in
             guard let fName = field.name else {
                 throw CodegenError.malformedDefinition("message '\(defName)' field missing name")
@@ -39,7 +39,8 @@ enum GenerateMessage {
                 type: fType,
                 swiftType: TypeMapper.swiftType(for: fType),
                 index: fIndex,
-                prefix: declPrefix(doc: field.documentation, decorators: field.decorators)
+                prefix: declPrefix(doc: field.documentation, decorators: field.decorators),
+                deprecated: field.isDeprecated
             )
         }.sorted { $0.index < $1.index }
         try validateUniqueGeneratedNames(
@@ -60,6 +61,7 @@ enum GenerateMessage {
             }
         }
 
+        let wireFields = fieldDecls.filter { !$0.deprecated }
         var body: [String] = []
 
         let initParams = fieldDecls.map { "\($0.swiftName): \($0.swiftType)? = nil" }.joined(
@@ -146,17 +148,22 @@ enum GenerateMessage {
         var decodeBody: [String] = [
             "// @@bebop_insertion_point(decode_start:\(defName))",
         ]
-        for f in fieldDecls {
+        for f in wireFields {
             decodeBody.append("var \(f.swiftName): \(f.swiftType)? = nil")
         }
-        for f in fieldDecls {
+        for f in wireFields {
             let readExpr = try TypeMapper.readExpression(for: f.type, reader: "fieldReader")
             decodeBody.append("try withField(\(f.index)) { fieldReader in")
             decodeBody.append(indent("\(f.swiftName) = \(readExpr)"))
             decodeBody.append("}")
         }
         decodeBody.append("// @@bebop_insertion_point(decode_end:\(defName))")
-        let args = fieldDecls.map { "\($0.swiftName): \($0.swiftName)" }.joined(separator: ", ")
+        let args = fieldDecls.map { field in
+            if field.deprecated {
+                return "\(field.swiftName): nil"
+            }
+            return "\(field.swiftName): \(field.swiftName)"
+        }.joined(separator: ", ")
         decodeBody.append("return \(name)(\(args))")
         let messageDecodeBody = decodeBody.map { indent($0) }.joined(separator: "\n")
         let decodeBodyStr = indent(
@@ -171,18 +178,18 @@ enum GenerateMessage {
             "// @@bebop_insertion_point(encode_start:\(defName))",
             "let payloadStart = writer.beginMessage()",
         ]
-        if !fieldDecls.isEmpty {
-            encodeBody.append("var tags = InlineArray<\(fieldDecls.count), UInt8> { _ in 0 }")
-            encodeBody.append("var offsets = InlineArray<\(fieldDecls.count), UInt32> { _ in 0 }")
+        if !wireFields.isEmpty {
+            encodeBody.append("var tags = InlineArray<\(wireFields.count), UInt8> { _ in 0 }")
+            encodeBody.append("var offsets = InlineArray<\(wireFields.count), UInt32> { _ in 0 }")
             encodeBody.append("var fieldCount = 0")
         }
-        for f in fieldDecls {
+        for f in wireFields {
             let writeExpr = try TypeMapper.writeExpression(for: f.type, value: "_v")
             encodeBody.append(
                 "if let _v = \(f.swiftName) {\n    tags[fieldCount] = \(String(f.index))\n    offsets[fieldCount] = UInt32(writer.position - payloadStart)\n    fieldCount += 1\n\(indent(writeExpr))\n}"
             )
         }
-        if fieldDecls.isEmpty {
+        if wireFields.isEmpty {
             encodeBody.append("writer.endMessage(payloadStart: payloadStart)")
         } else {
             encodeBody.append(
@@ -194,15 +201,15 @@ enum GenerateMessage {
         body.append("\(vis)func encode(to writer: inout BebopWriter) {\n\(encodeBodyStr)\n}")
 
         // encodedSize
-        if fieldDecls.isEmpty {
+        if wireFields.isEmpty {
             body.append("\(vis)var encodedSize: Int { 5 }")
         } else {
             var sizeBody = [
-                "var tags = InlineArray<\(fieldDecls.count), UInt8> { _ in 0 }",
+                "var tags = InlineArray<\(wireFields.count), UInt8> { _ in 0 }",
                 "var fieldCount = 0",
                 "var payloadSize = 0",
             ]
-            for f in fieldDecls {
+            for f in wireFields {
                 let sizeExpr = try TypeMapper.sizeExpression(for: f.type, value: "_v")
                 let needsValue = sizeExpr.contains("_v")
                 if needsValue {
@@ -278,6 +285,10 @@ enum GenerateMessage {
         var viewBody: [String] = ["private let message: BebopMessageView"]
         for f in fieldDecls {
             let viewType = try TypeMapper.viewType(for: f.type)
+            if f.deprecated {
+                viewBody.append("\(f.prefix)\(vis)var \(f.swiftName): \(viewType)? { nil }")
+                continue
+            }
             let readExpr = try TypeMapper.viewReadExpression(for: f.type, reader: "fieldReader")
             viewBody.append(
                 """
@@ -350,7 +361,7 @@ enum GenerateMessage {
     private static func reflectionFields(
         _ fields: [(
             name: String, swiftName: String, type: TypeDescriptor, swiftType: String, index: UInt32,
-            prefix: String
+            prefix: String, deprecated: Bool
         )]
     ) -> String {
         fields.map { f in
