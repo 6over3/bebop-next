@@ -139,6 +139,8 @@ struct Bebop_Value {
         Bebop_Value_String string;
         Bebop_Value_List list;
         Bebop_Value_Map map;
+        // Raw payload for an unrecognized discriminator; borrows input bytes.
+        Bebop_Bytes unknown_payload;
     };
     // @@bebop_insertion_point(struct_scope:Bebop_Value)
 };

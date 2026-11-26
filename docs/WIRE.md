@@ -444,7 +444,7 @@ Messages are designed for schema evolution:
 Union branches are identified by discriminator:
 
 - Adding new branches is backward compatible
-- Removing branches may cause decode failures for old data
+- Decoders preserve unrecognized discriminators and their payload bytes for re-encoding
 - Changing a branch's type breaks compatibility
 
 ## Size limits

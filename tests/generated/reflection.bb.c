@@ -2818,7 +2818,9 @@ BEBOP_WIRE_PURE size_t Reflection_Shape_encoded_size(const Reflection_Shape *v) 
     case REFLECTION_SHAPE_TRIANGLE:
         size += Reflection_Shape_Triangle_encoded_size(&v->triangle);
         break;
-    default: break;
+    default:
+        size += v->unknown_payload.length;
+        break;
     }
     return size;
 }
@@ -2843,7 +2845,12 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_encode(Bebop_Writer *w, const Refle
         if (BEBOP_WIRE_UNLIKELY((r = Reflection_Shape_Triangle_encode(w, &v->triangle)) != BEBOP_RESULT_OK)) return r;
         break;
     // @@bebop_insertion_point(encode_switch:Reflection_Shape)
-    default: return BEBOP_RESULT_INVALID;
+    default:
+        if (v->unknown_payload.length > UINT32_MAX - 1u) return BEBOP_RESULT_OVERFLOW;
+        if (v->unknown_payload.length != 0) {
+            if (BEBOP_WIRE_UNLIKELY((r = bebop_writer_write_fixed_bytes(w, v->unknown_payload)) != BEBOP_RESULT_OK)) return r;
+        }
+        break;
     }
 
     // @@bebop_insertion_point(encode_end:Reflection_Shape)
@@ -2875,14 +2882,13 @@ static Bebop_Result Reflection_Shape_decode_body(Bebop_Context *ctx, Bebop_Reade
         break;
     // @@bebop_insertion_point(decode_switch:Reflection_Shape)
     default:
-        // Unknown discriminator: reset to 0 so callers never switch on
-        // a stored discriminator whose payload was left uninitialized.
-        v->discriminator = (Reflection_Shape_Disc)0;
+        v->unknown_payload = bebop_bytes(bebop_reader_data(rd), bebop_reader_remaining(rd));
         bebop_reader_seek(rd, end);
         break;
     }
 
     // @@bebop_insertion_point(decode_end:Reflection_Shape)
+    if (rd->current != end) return BEBOP_RESULT_MALFORMED;
     bebop_reader_pop_limit(rd, _outer_end);
     return BEBOP_RESULT_OK;
 }

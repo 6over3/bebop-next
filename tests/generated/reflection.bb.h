@@ -211,6 +211,8 @@ struct Reflection_Shape {
         Reflection_Shape_Circle circle;
         Reflection_Shape_Rectangle rectangle;
         Reflection_Shape_Triangle triangle;
+        // Raw payload for an unrecognized discriminator; borrows input bytes.
+        Bebop_Bytes unknown_payload;
     };
     // @@bebop_insertion_point(struct_scope:Reflection_Shape)
 };

@@ -1717,6 +1717,27 @@ static const char* branch_lower(const bebop_descriptor_branch_t* b)
   return buf;
 }
 
+static const char* union_unknown_member(const bebop_descriptor_def_t* def)
+{
+  static char name[GEN_PATH_SIZE];
+  strcpy(name, "unknown_payload");
+  for (;;) {
+    bool collision = false;
+    const uint32_t count = bebop_descriptor_def_branch_count(def);
+    for (uint32_t i = 0; i < count; ++i) {
+      const char* member = branch_lower(bebop_descriptor_def_branch_at(def, i));
+      if (member && strcmp(name, member) == 0) {
+        collision = true;
+        break;
+      }
+    }
+    if (!collision) {
+      return name;
+    }
+    strcat(name, "_");
+  }
+}
+
 static const char* branch_accessor_name(const bebop_descriptor_branch_t* branch)
 {
   static char name[256];
@@ -2476,6 +2497,8 @@ static void gen_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     sb_puts(&ctx->out, branch_lower(b));
     sb_puts(&ctx->out, ";\n");
   }
+  emit(ctx, "// Raw payload for an unrecognized discriminator; borrows input bytes.");
+  emit(ctx, "Bebop_Bytes %s;", union_unknown_member(def));
   ctx->indent--;
   emit(ctx, "};");
   emit(ctx, "// @@bebop_insertion_point(struct_scope:%s)", name);
@@ -3553,7 +3576,11 @@ static void gen_size_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     emit(ctx, "break;");
     ctx->indent--;
   }
-  emit(ctx, "default: break;");
+  emit(ctx, "default:");
+  ctx->indent++;
+  emit(ctx, "size += v->%s.length;", union_unknown_member(def));
+  emit(ctx, "break;");
+  ctx->indent--;
   emit(ctx, "}");
 
   emit(ctx, "return size;");
@@ -3954,7 +3981,19 @@ static void gen_encode_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     ctx->indent--;
   }
   emit(ctx, "// @@bebop_insertion_point(encode_switch:%s)", name);
-  emit(ctx, "default: return BEBOP_RESULT_INVALID;");
+  emit(ctx, "default:");
+  ctx->indent++;
+  const char* unknown = union_unknown_member(def);
+  emit(ctx, "if (v->%s.length > UINT32_MAX - 1u) return BEBOP_RESULT_OVERFLOW;", unknown);
+  emit(ctx, "if (v->%s.length != 0) {", unknown);
+  ctx->indent++;
+  emit(ctx,
+       "if (BEBOP_WIRE_UNLIKELY((r = bebop_writer_write_fixed_bytes(w, v->%s)) != "
+       "BEBOP_RESULT_OK)) return r;", unknown);
+  ctx->indent--;
+  emit(ctx, "}");
+  emit(ctx, "break;");
+  ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);
   emit(ctx, "// @@bebop_insertion_point(encode_end:%s)", name);
@@ -4914,15 +4953,15 @@ static void gen_decode_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   emit(ctx, "// @@bebop_insertion_point(decode_switch:%s)", name);
   emit(ctx, "default:");
   ctx->indent++;
-  emit(ctx, "// Unknown discriminator: reset to 0 so callers never switch on");
-  emit(ctx, "// a stored discriminator whose payload was left uninitialized.");
-  emit(ctx, "v->discriminator = (%s_Disc)0;", name);
+  emit(ctx, "v->%s = bebop_bytes(bebop_reader_data(rd), bebop_reader_remaining(rd));",
+       union_unknown_member(def));
   emit(ctx, "bebop_reader_seek(rd, end);");
   emit(ctx, "break;");
   ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);
   emit(ctx, "// @@bebop_insertion_point(decode_end:%s)", name);
+  emit(ctx, "if (rd->current != end) return BEBOP_RESULT_MALFORMED;");
   emit(ctx, "bebop_reader_pop_limit(rd, _outer_end);");
   emit(ctx, "return BEBOP_RESULT_OK;");
 

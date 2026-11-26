@@ -1,0 +1,13 @@
+mut struct KnownValue {
+    value: uint32;
+}
+
+union UnknownUnion {
+    Known(1): KnownValue;
+    unknown_payload(2): KnownValue;
+}
+
+message UnknownEnvelope {
+    value(1): UnknownUnion;
+    sequence(2): uint32;
+}

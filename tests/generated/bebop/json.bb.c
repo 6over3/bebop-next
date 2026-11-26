@@ -1373,7 +1373,9 @@ BEBOP_WIRE_PURE size_t Bebop_Value_encoded_size(const Bebop_Value *v) {
     case BEBOP_VALUE_MAP:
         size += Bebop_Value_Map_encoded_size(&v->map);
         break;
-    default: break;
+    default:
+        size += v->unknown_payload.length;
+        break;
     }
     return size;
 }
@@ -1407,7 +1409,12 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_encode(Bebop_Writer *w, const Bebop_Valu
         if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_Map_encode(w, &v->map)) != BEBOP_RESULT_OK)) return r;
         break;
     // @@bebop_insertion_point(encode_switch:Bebop_Value)
-    default: return BEBOP_RESULT_INVALID;
+    default:
+        if (v->unknown_payload.length > UINT32_MAX - 1u) return BEBOP_RESULT_OVERFLOW;
+        if (v->unknown_payload.length != 0) {
+            if (BEBOP_WIRE_UNLIKELY((r = bebop_writer_write_fixed_bytes(w, v->unknown_payload)) != BEBOP_RESULT_OK)) return r;
+        }
+        break;
     }
 
     // @@bebop_insertion_point(encode_end:Bebop_Value)
@@ -1448,14 +1455,13 @@ static Bebop_Result Bebop_Value_decode_body(Bebop_Context *ctx, Bebop_Reader *rd
         break;
     // @@bebop_insertion_point(decode_switch:Bebop_Value)
     default:
-        // Unknown discriminator: reset to 0 so callers never switch on
-        // a stored discriminator whose payload was left uninitialized.
-        v->discriminator = (Bebop_Value_Disc)0;
+        v->unknown_payload = bebop_bytes(bebop_reader_data(rd), bebop_reader_remaining(rd));
         bebop_reader_seek(rd, end);
         break;
     }
 
     // @@bebop_insertion_point(decode_end:Bebop_Value)
+    if (rd->current != end) return BEBOP_RESULT_MALFORMED;
     bebop_reader_pop_limit(rd, _outer_end);
     return BEBOP_RESULT_OK;
 }
