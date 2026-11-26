@@ -1,4 +1,4 @@
-import { decode, encode } from "../codec.js";
+import { decode, encode, type BebopInput } from "../codec.js";
 import { BebopEmpty } from "../empty.js";
 import { resolveBebopReaderOptions, type BebopReaderOptions } from "../wire.js";
 import {
@@ -434,13 +434,13 @@ class DefaultBebopRouter implements BebopRouter {
       throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "batch call IDs must be unique");
     }
     const executionOrder = orderBatchDependencies(calls);
-    const results = new Map<number, Promise<BatchResult>>();
+    const results = new Map<number, Promise<BebopInput<BatchResult>>>();
     for (const callId of executionOrder) {
       const call = calls.get(callId);
       if (call === undefined) {
         throw new BebopRpcError(StatusCode.INTERNAL, `batch call ${callId} was not found`);
       }
-      const pending = (async (): Promise<BatchResult> => {
+      const pending = (async (): Promise<BebopInput<BatchResult>> => {
         try {
           let callPayload = call.payload;
           let upstreamMetadata: ReadonlyMap<string, string> | undefined;
@@ -495,7 +495,7 @@ class DefaultBebopRouter implements BebopRouter {
       })();
       results.set(callId, pending);
     }
-    const pendingResults: Promise<BatchResult>[] = [];
+    const pendingResults: Promise<BebopInput<BatchResult>>[] = [];
     for (const call of request.calls) {
       const result = results.get(call.callId);
       if (result === undefined) {

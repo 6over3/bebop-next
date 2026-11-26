@@ -371,7 +371,8 @@ function generateRecord(
 ): string {
   const name = exportedTypeName(def, schema);
   requireGeneratedCodecImports(imports);
-  const fields = recordFields(def, kind).map((field) => fieldInfo(field, kind, state, imports));
+  const mutable = kind === "message" || def.structDef?.isMutable === true;
+  const fields = recordFields(def, kind).map((field) => fieldInfo(field, kind, state, imports, mutable));
   if (kind === "message") {
     fields.sort((left, right) => left.index - right.index);
     for (let index = 0; index < fields.length; index++) {
@@ -390,7 +391,11 @@ function generateRecord(
     for (const field of fields) {
       const optional = kind === "message" ? "?" : "";
       const undefinedType = kind === "message" ? " | undefined" : "";
-      type.line(`readonly ${propertyKey(field.name)}${optional}: ${field.typeName}${undefinedType};`);
+      let modifier = "readonly ";
+      if (mutable) {
+        modifier = "";
+      }
+      type.line(`${modifier}${propertyKey(field.name)}${optional}: ${field.typeName}${undefinedType};`);
     }
   }, "};");
   out.line();
@@ -417,7 +422,7 @@ function writeGeneratedCodecConvenience(
   name: string,
   viewName?: string,
 ): void {
-  codec.block(`encode(value: ${name}): Uint8Array`, (body) => {
+  codec.block(`encode(value: BebopInput<${name}>): Uint8Array`, (body) => {
     body.line(`return encode(${name}, value);`);
   }, "},");
   codec.block(`decode(bytes: Uint8Array, options?: BebopReaderOptions): ${name}`, (body) => {
@@ -440,6 +445,7 @@ function requireGeneratedCodecImports(imports: ImportState): void {
   imports.runtimeValues.add("decode");
   imports.runtimeValues.add("encode");
   imports.runtimeTypes.add("BebopGeneratedCodec");
+  imports.runtimeTypes.add("BebopInput");
   imports.runtimeTypes.add("BebopReaderOptions");
 }
 
@@ -543,7 +549,7 @@ function writeStructWrite(
 ): void {
   const writer = fields.length === 0 ? "_writer" : "writer";
   const value = fields.length === 0 ? "_value" : "value";
-  codec.block(`writeInto(${writer}: BebopWriter, ${value}: ${name}): void`, (body) => {
+  codec.block(`writeInto(${writer}: BebopWriter, ${value}: BebopInput<${name}>): void`, (body) => {
     for (const field of fields) {
       writeStatement(body, field.type, writer, memberAccess(value, field.name), imports);
     }
@@ -558,7 +564,7 @@ function writeStructSize(
 ): void {
   const usesValue = fields.some((field) => encodedSizeUsesValue(field.type, imports));
   const value = usesValue ? "value" : "_value";
-  codec.block(`encodedSize(${value}: ${name}): number`, (body) => {
+  codec.block(`encodedSize(${value}: BebopInput<${name}>): number`, (body) => {
     if (fields.length === 0) {
       body.line("return 0;");
       return;
@@ -595,7 +601,7 @@ function writeMessageWrite(
   fields: readonly FieldInfo[],
   imports: ImportState,
 ): void {
-  codec.block(`writeInto(writer: BebopWriter, value: ${name}): void`, (body) => {
+  codec.block(`writeInto(writer: BebopWriter, value: BebopInput<${name}>): void`, (body) => {
     body.line("const message = writer.beginMessage();");
     for (const field of fields) {
       const valueAccess = memberAccess("value", field.name);
@@ -614,7 +620,7 @@ function writeMessageSize(
   fields: readonly FieldInfo[],
   imports: ImportState,
 ): void {
-  codec.block(`encodedSize(value: ${name}): number`, (body) => {
+  codec.block(`encodedSize(value: BebopInput<${name}>): number`, (body) => {
     imports.runtimeValues.add("messageEncodedSize");
     body.line("let size = 0;");
     body.line("let fieldCount = 0;");
@@ -750,7 +756,7 @@ function generateUnion(
       });
       body.line("});");
     }, "},");
-    codec.block(`writeInto(writer: BebopWriter, value: ${name}): void`, (body) => {
+    codec.block(`writeInto(writer: BebopWriter, value: BebopInput<${name}>): void`, (body) => {
       body.line("const position = writer.beginLengthPrefixed();");
       body.block("switch (value.kind)", (sw) => {
         for (const branch of branchInfos) {
@@ -770,7 +776,7 @@ function generateUnion(
       });
       body.line("writer.endLengthPrefixed(position);");
     }, "},");
-    codec.block(`encodedSize(value: ${name}): number`, (body) => {
+    codec.block(`encodedSize(value: BebopInput<${name}>): number`, (body) => {
       body.block("switch (value.kind)", (sw) => {
         for (const branch of branchInfos) {
           sw.line(`case ${stringLiteral(branch.caseName)}: return 5 + ${branch.typeName}.encodedSize(value.value);`);
@@ -1072,6 +1078,7 @@ function fieldInfo(
   recordKind: "struct" | "message",
   state: GeneratorState,
   imports: ImportState,
+  mutable: boolean,
 ): FieldInfo {
   const originalName = required(field.name, "field missing name");
   const name = fieldName(originalName);
@@ -1081,7 +1088,7 @@ function fieldInfo(
     name,
     variable: `${identifier(name)}Value`,
     type,
-    typeName: typeName(type, state, imports),
+    typeName: typeName(type, state, imports, mutable),
     index: recordKind === "message"
       ? required(field.index, `message field ${originalName} missing index`)
       : 0,
@@ -1114,7 +1121,12 @@ function unionBranchInfo(
   };
 }
 
-function typeName(type: TypeDescriptor, state: GeneratorState, imports: ImportState): string {
+function typeName(
+  type: TypeDescriptor,
+  state: GeneratorState,
+  imports: ImportState,
+  mutable = false,
+): string {
   switch (type.kind) {
     case TypeKind.BOOL: return "boolean";
     case TypeKind.BYTE: return "number";
@@ -1147,11 +1159,18 @@ function typeName(type: TypeDescriptor, state: GeneratorState, imports: ImportSt
       imports.runtimeValues.add("BebopDuration");
       return "BebopDuration";
     case TypeKind.ARRAY:
-      return arrayType(required(type.arrayElement, "array missing element"), state, imports);
+      return arrayType(required(type.arrayElement, "array missing element"), state, imports, mutable);
     case TypeKind.FIXED_ARRAY:
-      return arrayType(required(type.fixedArrayElement, "fixed array missing element"), state, imports);
-    case TypeKind.MAP:
-      return `ReadonlyMap<${typeName(required(type.mapKey, "map missing key"), state, imports)}, ${typeName(required(type.mapValue, "map missing value"), state, imports)}>`;
+      return arrayType(required(type.fixedArrayElement, "fixed array missing element"), state, imports, mutable);
+    case TypeKind.MAP: {
+      let container = "ReadonlyMap";
+      if (mutable) {
+        container = "Map";
+      }
+      const key = typeName(required(type.mapKey, "map missing key"), state, imports, mutable);
+      const value = typeName(required(type.mapValue, "map missing value"), state, imports, mutable);
+      return `${container}<${key}, ${value}>`;
+    }
     case TypeKind.DEFINED:
       return definedTypeName(required(type.definedFqn, "defined type missing fqn"), state, imports);
     default:
@@ -1340,7 +1359,12 @@ function viewDefinedReadExpression(fqn: string, reader: string, imports: ImportS
   return `${reader}.readNestedView(${viewName})`;
 }
 
-function arrayType(element: TypeDescriptor, state: GeneratorState, imports: ImportState): string {
+function arrayType(
+  element: TypeDescriptor,
+  state: GeneratorState,
+  imports: ImportState,
+  mutable: boolean,
+): string {
   switch (element.kind) {
     case TypeKind.BYTE: return "Uint8Array";
     case TypeKind.INT8: return "Int8Array";
@@ -1357,10 +1381,11 @@ function arrayType(element: TypeDescriptor, state: GeneratorState, imports: Impo
       imports.runtimeValues.add("BFloat16Array");
       return "BFloat16Array";
     default: {
-      const elementType = typeName(element, state, imports);
-      return elementType.startsWith("readonly ")
-        ? `readonly (${elementType})[]`
-        : `readonly ${elementType}[]`;
+      const elementType = typeName(element, state, imports, mutable);
+      if (mutable) {
+        return `Array<${elementType}>`;
+      }
+      return `ReadonlyArray<${elementType}>`;
     }
   }
 }
@@ -1920,7 +1945,7 @@ function groupRuntimeImports(symbols: ReadonlySet<string>, runtimeImport: Runtim
 const runtimeModuleSymbols = {
   any: ["BEBOP_TYPE_URL_PREFIX", "BebopAny", "BebopAnyView"],
   bfloat16: ["BFloat16", "BFloat16Array"],
-  codec: ["decode", "encode"],
+  codec: ["BebopInput", "decode", "encode"],
   empty: ["BebopEmpty", "BebopEmptyView"],
   error: ["BebopRuntimeError"],
   message: ["BebopMessageView", "messageEncodedSize"],

@@ -1,13 +1,23 @@
 import { BebopRuntimeError } from "./error.js";
+import type { BFloat16, BFloat16Array } from "./bfloat16.js";
+import type { BebopDuration, BebopTimestamp } from "./temporal.js";
+import type { BebopTypedArray } from "./wire.js";
 import { BebopReader, BebopWriter, type BebopReaderOptions } from "./wire.js";
 
-export interface BebopCodec<T> {
+/** A record's encoding input, including readonly arrays and maps. */
+export type BebopInput<T> = T | (
+  T extends BebopTypedArray | BFloat16 | BFloat16Array | BebopTimestamp | BebopDuration ? T :
+  T extends ReadonlyMap<infer Key, infer Value> ? ReadonlyMap<Key, BebopInput<Value>> :
+  T extends readonly (infer Element)[] ? ReadonlyArray<BebopInput<Element>> :
+  T extends object ? { readonly [Key in keyof T]: BebopInput<T[Key]> } : T);
+
+export interface BebopCodec<T, Input = BebopInput<T>> {
   readFrom(reader: BebopReader): T;
-  writeInto(writer: BebopWriter, value: T): void;
-  encodedSize(value: T): number;
+  writeInto(writer: BebopWriter, value: Input): void;
+  encodedSize(value: Input): number;
 }
 
-export function encode<T>(codec: BebopCodec<T>, value: T): Uint8Array {
+export function encode<T, Input>(codec: BebopCodec<T, Input>, value: Input): Uint8Array {
   const encodedSize = codec.encodedSize(value);
   const writer = new BebopWriter(encodedSize);
   codec.writeInto(writer, value);
@@ -30,14 +40,14 @@ export function encode<T>(codec: BebopCodec<T>, value: T): Uint8Array {
  * (copy) or `writer.toArrayView()` (view, valid only until the next write,
  * reset, or pool reuse of the same writer).
  */
-export function encodeInto<T>(codec: BebopCodec<T>, value: T, writer: BebopWriter): number {
+export function encodeInto<T, Input>(codec: BebopCodec<T, Input>, value: Input, writer: BebopWriter): number {
   const start = writer.length;
   codec.writeInto(writer, value);
   return writer.length - start;
 }
 
-export function decode<T>(
-  codec: BebopCodec<T>,
+export function decode<T, Input>(
+  codec: BebopCodec<T, Input>,
   bytes: Uint8Array,
   options?: BebopReaderOptions,
 ): T {

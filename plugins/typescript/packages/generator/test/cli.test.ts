@@ -63,7 +63,7 @@ describe("bebopc-gen-typescript bootstrap", () => {
     expect(response.files?.[0]?.content).toContain("export type Color = (typeof Color)[keyof typeof Color];");
     expect(response.files?.[0]?.content).toContain("export const ColorReflection =");
     expect(response.files?.[0]?.content).toContain('kind: "enum",');
-    expect(response.files?.[0]?.content).toContain("encode(value: Point): Uint8Array");
+    expect(response.files?.[0]?.content).toContain("encode(value: BebopInput<Point>): Uint8Array");
     expect(response.files?.[0]?.content).toContain("decode(bytes: Uint8Array, options?: BebopReaderOptions): Point");
     expect(response.files?.[0]?.content).toContain("export class PointView");
     expect(response.files?.[0]?.content).toContain("view(bytes: Uint8Array, options?: BebopReaderOptions): PointView");

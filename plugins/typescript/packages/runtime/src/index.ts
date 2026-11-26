@@ -1,5 +1,5 @@
 export { BEBOP_TYPE_URL_PREFIX, BebopAny, BebopAnyView } from "./any.js";
-export type { BebopCodec } from "./codec.js";
+export type { BebopCodec, BebopInput } from "./codec.js";
 export type { BFloat16ArrayFromOptions } from "./bfloat16.js";
 export { BFloat16, BFloat16Array } from "./bfloat16.js";
 export { decode, encode, encodeInto } from "./codec.js";
