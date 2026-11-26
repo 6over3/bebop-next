@@ -130,6 +130,14 @@ add_test(NAME cpp_scaling COMMAND ${CMAKE_COMMAND}
 )
 set_tests_properties(cpp_scaling PROPERTIES TIMEOUT 15)
 
+add_test(NAME c_wide_union COMMAND ${CMAKE_COMMAND}
+    -Dcompiler=$<TARGET_FILE:bebopc>
+    -Dplugin=$<TARGET_FILE:bebopc-gen-c>
+    -Doutput_dir=${CMAKE_CURRENT_BINARY_DIR}/c_wide_union
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/c_wide_union_test.cmake
+)
+set_tests_properties(c_wide_union PROPERTIES TIMEOUT 60)
+
 
 add_executable(test_cpp_traversal ../plugins/cpp/tests/traversal_test.cc)
 target_link_libraries(test_cpp_traversal PRIVATE bebop::cpp)

@@ -65,6 +65,43 @@ static bool gen_stack_ok(int top, int need)
   return true;
 }
 
+typedef struct {
+  const bebop_descriptor_def_t* def;
+  uint32_t next_child;
+} gen_definition_frame_t;
+
+typedef struct {
+  gen_definition_frame_t frames[GEN_STACK_DEPTH];
+  int depth;
+} gen_definition_iterator_t;
+
+static void gen_definition_iterator_init(
+    gen_definition_iterator_t* iterator, const bebop_descriptor_def_t* root
+)
+{
+  iterator->frames[0] = (gen_definition_frame_t) {root, 0};
+  iterator->depth = 1;
+}
+
+static const bebop_descriptor_def_t* gen_definition_next(gen_definition_iterator_t* iterator)
+{
+  while (iterator->depth > 0) {
+    gen_definition_frame_t* frame = &iterator->frames[iterator->depth - 1];
+    const uint32_t count = bebop_descriptor_def_nested_count(frame->def);
+    if (frame->next_child < count) {
+      const bebop_descriptor_def_t* child =
+          bebop_descriptor_def_nested_at(frame->def, frame->next_child++);
+      if (gen_stack_ok(iterator->depth, 1)) {
+        iterator->frames[iterator->depth++] = (gen_definition_frame_t) {child, 0};
+      }
+      continue;
+    }
+    --iterator->depth;
+    return frame->def;
+  }
+  return NULL;
+}
+
 static void sb_grow(gen_sb_t* sb, size_t needed)
 {
   if (needed <= sb->cap) {
@@ -1888,31 +1925,10 @@ static void emit_source_header(gen_ctx_t* ctx, const bebop_descriptor_schema_t* 
 
 static void gen_forward_decls(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
-  typedef struct {
-    const bebop_descriptor_def_t* def;
-    bool children_pushed;
-  } frame_t;
-
-  frame_t stack[GEN_STACK_DEPTH];
-  int top = 0;
-  stack[top++] = (frame_t) {def, false};
-
-  while (top > 0) {
-    frame_t* f = &stack[top - 1];
-
-    if (!f->children_pushed) {
-      f->children_pushed = true;
-      uint32_t nested = bebop_descriptor_def_nested_count(f->def);
-      for (uint32_t i = nested; i > 0; i--) {
-        if (gen_stack_ok(top, 1)) {
-          stack[top++] = (frame_t) {bebop_descriptor_def_nested_at(f->def, i - 1), false};
-        }
-      }
-      continue;
-    }
-
-    top--;
-    const bebop_descriptor_def_t* d = f->def;
+  gen_definition_iterator_t iterator;
+  gen_definition_iterator_init(&iterator, def);
+  const bebop_descriptor_def_t* d;
+  while ((d = gen_definition_next(&iterator)) != NULL) {
     bebop_def_kind_t kind = bebop_descriptor_def_kind(d);
     if (kind == BEBOP_DEF_STRUCT || kind == BEBOP_DEF_MESSAGE || kind == BEBOP_DEF_UNION) {
       const char* name = type_name(ctx, bebop_descriptor_def_fqn(d));
@@ -2471,31 +2487,10 @@ static void gen_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 
 static void gen_typedef(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
-  typedef struct {
-    const bebop_descriptor_def_t* def;
-    bool children_pushed;
-  } frame_t;
-
-  frame_t stack[GEN_STACK_DEPTH];
-  int top = 0;
-  stack[top++] = (frame_t) {def, false};
-
-  while (top > 0) {
-    frame_t* f = &stack[top - 1];
-
-    if (!f->children_pushed) {
-      f->children_pushed = true;
-      uint32_t nested = bebop_descriptor_def_nested_count(f->def);
-      for (uint32_t i = nested; i > 0; i--) {
-        if (gen_stack_ok(top, 1)) {
-          stack[top++] = (frame_t) {bebop_descriptor_def_nested_at(f->def, i - 1), false};
-        }
-      }
-      continue;
-    }
-
-    top--;
-    const bebop_descriptor_def_t* d = f->def;
+  gen_definition_iterator_t iterator;
+  gen_definition_iterator_init(&iterator, def);
+  const bebop_descriptor_def_t* d;
+  while ((d = gen_definition_next(&iterator)) != NULL) {
     bebop_def_kind_t kind = bebop_descriptor_def_kind(d);
     switch (kind) {
       case BEBOP_DEF_ENUM:
@@ -2517,31 +2512,10 @@ static void gen_typedef(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 
 static void gen_enums_only(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
-  typedef struct {
-    const bebop_descriptor_def_t* def;
-    bool children_pushed;
-  } frame_t;
-
-  frame_t stack[GEN_STACK_DEPTH];
-  int top = 0;
-  stack[top++] = (frame_t) {def, false};
-
-  while (top > 0) {
-    frame_t* f = &stack[top - 1];
-
-    if (!f->children_pushed) {
-      f->children_pushed = true;
-      uint32_t nested = bebop_descriptor_def_nested_count(f->def);
-      for (uint32_t i = nested; i > 0; i--) {
-        if (gen_stack_ok(top, 1)) {
-          stack[top++] = (frame_t) {bebop_descriptor_def_nested_at(f->def, i - 1), false};
-        }
-      }
-      continue;
-    }
-
-    top--;
-    const bebop_descriptor_def_t* d = f->def;
+  gen_definition_iterator_t iterator;
+  gen_definition_iterator_init(&iterator, def);
+  const bebop_descriptor_def_t* d;
+  while ((d = gen_definition_next(&iterator)) != NULL) {
     bebop_def_kind_t kind = bebop_descriptor_def_kind(d);
     if (kind == BEBOP_DEF_ENUM) {
       gen_enum(ctx, d);
@@ -3141,31 +3115,10 @@ static void gen_refl_service(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 
 static void gen_reflection(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
-  typedef struct {
-    const bebop_descriptor_def_t* def;
-    bool children_pushed;
-  } frame_t;
-
-  frame_t stack[GEN_STACK_DEPTH];
-  int top = 0;
-  stack[top++] = (frame_t) {def, false};
-
-  while (top > 0) {
-    frame_t* f = &stack[top - 1];
-
-    if (!f->children_pushed) {
-      f->children_pushed = true;
-      uint32_t nested = bebop_descriptor_def_nested_count(f->def);
-      for (uint32_t i = nested; i > 0; i--) {
-        if (gen_stack_ok(top, 1)) {
-          stack[top++] = (frame_t) {bebop_descriptor_def_nested_at(f->def, i - 1), false};
-        }
-      }
-      continue;
-    }
-
-    top--;
-    const bebop_descriptor_def_t* d = f->def;
+  gen_definition_iterator_t iterator;
+  gen_definition_iterator_init(&iterator, def);
+  const bebop_descriptor_def_t* d;
+  while ((d = gen_definition_next(&iterator)) != NULL) {
     bebop_def_kind_t kind = bebop_descriptor_def_kind(d);
     switch (kind) {
       case BEBOP_DEF_ENUM:
@@ -3191,31 +3144,10 @@ static void gen_reflection(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 
 static void gen_reflection_decl(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
-  typedef struct {
-    const bebop_descriptor_def_t* def;
-    bool children_pushed;
-  } frame_t;
-
-  frame_t stack[GEN_STACK_DEPTH];
-  int top = 0;
-  stack[top++] = (frame_t) {def, false};
-
-  while (top > 0) {
-    frame_t* f = &stack[top - 1];
-
-    if (!f->children_pushed) {
-      f->children_pushed = true;
-      uint32_t nested = bebop_descriptor_def_nested_count(f->def);
-      for (uint32_t i = nested; i > 0; i--) {
-        if (gen_stack_ok(top, 1)) {
-          stack[top++] = (frame_t) {bebop_descriptor_def_nested_at(f->def, i - 1), false};
-        }
-      }
-      continue;
-    }
-
-    top--;
-    const bebop_descriptor_def_t* d = f->def;
+  gen_definition_iterator_t iterator;
+  gen_definition_iterator_init(&iterator, def);
+  const bebop_descriptor_def_t* d;
+  while ((d = gen_definition_next(&iterator)) != NULL) {
     bebop_def_kind_t kind = bebop_descriptor_def_kind(d);
     if (kind == BEBOP_DEF_CONST || kind == BEBOP_DEF_DECORATOR) {
       continue;
@@ -3251,31 +3183,10 @@ static void gen_type_info(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 
 static void gen_container_typedef(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
-  typedef struct {
-    const bebop_descriptor_def_t* def;
-    bool children_pushed;
-  } frame_t;
-
-  frame_t stack[GEN_STACK_DEPTH];
-  int top = 0;
-  stack[top++] = (frame_t) {def, false};
-
-  while (top > 0) {
-    frame_t* f = &stack[top - 1];
-
-    if (!f->children_pushed) {
-      f->children_pushed = true;
-      uint32_t nested = bebop_descriptor_def_nested_count(f->def);
-      for (uint32_t i = nested; i > 0; i--) {
-        if (gen_stack_ok(top, 1)) {
-          stack[top++] = (frame_t) {bebop_descriptor_def_nested_at(f->def, i - 1), false};
-        }
-      }
-      continue;
-    }
-
-    top--;
-    const bebop_descriptor_def_t* d = f->def;
+  gen_definition_iterator_t iterator;
+  gen_definition_iterator_init(&iterator, def);
+  const bebop_descriptor_def_t* d;
+  while ((d = gen_definition_next(&iterator)) != NULL) {
     emit_container_types_for_def(ctx, d);
   }
 }
@@ -6001,31 +5912,10 @@ static void gen_view(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 
 static void gen_functions(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
-  typedef struct {
-    const bebop_descriptor_def_t* def;
-    bool children_pushed;
-  } frame_t;
-
-  frame_t stack[GEN_STACK_DEPTH];
-  int top = 0;
-  stack[top++] = (frame_t) {def, false};
-
-  while (top > 0) {
-    frame_t* f = &stack[top - 1];
-
-    if (!f->children_pushed) {
-      f->children_pushed = true;
-      uint32_t nested = bebop_descriptor_def_nested_count(f->def);
-      for (uint32_t i = nested; i > 0; i--) {
-        if (gen_stack_ok(top, 1)) {
-          stack[top++] = (frame_t) {bebop_descriptor_def_nested_at(f->def, i - 1), false};
-        }
-      }
-      continue;
-    }
-
-    top--;
-    const bebop_descriptor_def_t* d = f->def;
+  gen_definition_iterator_t iterator;
+  gen_definition_iterator_init(&iterator, def);
+  const bebop_descriptor_def_t* d;
+  while ((d = gen_definition_next(&iterator)) != NULL) {
     bebop_def_kind_t kind = bebop_descriptor_def_kind(d);
     switch (kind) {
       case BEBOP_DEF_STRUCT:
