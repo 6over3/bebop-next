@@ -5,7 +5,7 @@
 import { decode, encode, type BebopInput } from "@bebop/runtime/codec";
 import { BebopRuntimeError } from "@bebop/runtime/error";
 import { messageEncodedSize, type BebopMessageView } from "@bebop/runtime/message";
-import type { BebopGeneratedCodec, BebopTypeReflection } from "@bebop/runtime/reflection";
+import type { BebopFieldVisitor, BebopPresentFieldVisitor, BebopRecordCodec, BebopTypeReflection } from "@bebop/runtime/reflection";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "@bebop/runtime/view";
 import { utf8ByteLength, type BebopReader, type BebopReaderOptions, type BebopWriter } from "@bebop/runtime/wire";
 import { SchemaDescriptor, SchemaDescriptorView, SourceCodeInfo, SourceCodeInfoView } from "./descriptor.bb.js";
@@ -104,20 +104,55 @@ export const Version = {
     size += 5 + utf8ByteLength(value.suffix);
     return size;
   },
+  visitFields(value: BebopInput<Version>, visitor: BebopFieldVisitor<BebopInput<Version>>): void {
+    visitor("major", value.major, Version.reflection.detail.fields[0]!);
+    visitor("minor", value.minor, Version.reflection.detail.fields[1]!);
+    visitor("patch", value.patch, Version.reflection.detail.fields[2]!);
+    visitor("suffix", value.suffix, Version.reflection.detail.fields[3]!);
+  },
+  visitPresentFields(value: BebopInput<Version>, visitor: BebopPresentFieldVisitor<BebopInput<Version>>): void {
+    visitor("major", value.major, Version.reflection.detail.fields[0]!);
+    visitor("minor", value.minor, Version.reflection.detail.fields[1]!);
+    visitor("patch", value.patch, Version.reflection.detail.fields[2]!);
+    visitor("suffix", value.suffix, Version.reflection.detail.fields[3]!);
+  },
   reflection: {
     name: "Version",
     fqn: "bebop.Version",
     kind: "struct",
+    documentation: "Compiler version.\nFollows semantic versioning. The `suffix` field distinguishes pre-release\nversions (`alpha.1`, `beta.2`, `rc.1`). Empty suffix is a stable release.",
     detail: {
       fields: [
-        { name: "major", index: 0, typeName: "number" },
-        { name: "minor", index: 0, typeName: "number" },
-        { name: "patch", index: 0, typeName: "number" },
-        { name: "suffix", index: 0, typeName: "string" },
+        {
+          name: "major",
+          index: 0,
+          typeName: "number",
+          type: { kind: "int32" },
+        },
+        {
+          name: "minor",
+          index: 0,
+          typeName: "number",
+          type: { kind: "int32" },
+        },
+        {
+          name: "patch",
+          index: 0,
+          typeName: "number",
+          type: { kind: "int32" },
+        },
+        {
+          name: "suffix",
+          index: 0,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Pre-release suffix (`alpha.1`, `rc.2`). Empty for stable releases.",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<Version, VersionView>;
+  } as const,
+} satisfies BebopRecordCodec<Version, VersionView>;
 
 /**
  * Input to a code generator plugin.
@@ -310,21 +345,86 @@ export const CodeGeneratorRequest = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<CodeGeneratorRequest>, visitor: BebopFieldVisitor<BebopInput<CodeGeneratorRequest>>): void {
+    visitor("filesToGenerate", value.filesToGenerate, CodeGeneratorRequest.reflection.detail.fields[0]!);
+    visitor("parameter", value.parameter, CodeGeneratorRequest.reflection.detail.fields[1]!);
+    visitor("compilerVersion", value.compilerVersion, CodeGeneratorRequest.reflection.detail.fields[2]!);
+    visitor("schemas", value.schemas, CodeGeneratorRequest.reflection.detail.fields[3]!);
+    visitor("hostOptions", value.hostOptions, CodeGeneratorRequest.reflection.detail.fields[4]!);
+  },
+  visitPresentFields(value: BebopInput<CodeGeneratorRequest>, visitor: BebopPresentFieldVisitor<BebopInput<CodeGeneratorRequest>>): void {
+    if (value.filesToGenerate !== undefined) {
+      visitor("filesToGenerate", value.filesToGenerate, CodeGeneratorRequest.reflection.detail.fields[0]!);
+    }
+    if (value.parameter !== undefined) {
+      visitor("parameter", value.parameter, CodeGeneratorRequest.reflection.detail.fields[1]!);
+    }
+    if (value.compilerVersion !== undefined) {
+      visitor("compilerVersion", value.compilerVersion, CodeGeneratorRequest.reflection.detail.fields[2]!);
+    }
+    if (value.schemas !== undefined) {
+      visitor("schemas", value.schemas, CodeGeneratorRequest.reflection.detail.fields[3]!);
+    }
+    if (value.hostOptions !== undefined) {
+      visitor("hostOptions", value.hostOptions, CodeGeneratorRequest.reflection.detail.fields[4]!);
+    }
+  },
   reflection: {
     name: "CodeGeneratorRequest",
     fqn: "bebop.CodeGeneratorRequest",
     kind: "message",
+    documentation: "Input to a code generator plugin.\nThe compiler writes an encoded CodeGeneratorRequest to the plugin's stdin.\nGenerate code only for files in `files_to_generate`, using the full\n`schemas` array for type resolution.",
     detail: {
       fields: [
-        { name: "files_to_generate", index: 1, typeName: "Array<string>" },
-        { name: "parameter", index: 2, typeName: "string" },
-        { name: "compiler_version", index: 3, typeName: "Version" },
-        { name: "schemas", index: 4, typeName: "Array<SchemaDescriptor>" },
-        { name: "host_options", index: 5, typeName: "Map<string, string>" },
+        {
+          name: "files_to_generate",
+          index: 1,
+          typeName: "Array<string>",
+          type: {
+            kind: "array",
+            element: { kind: "string" },
+          },
+          documentation: "The .bop files to generate code for (explicitly listed on command line).\nEach file's descriptor is included in `schemas`.",
+        },
+        {
+          name: "parameter",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Generator-specific parameter from `--${NAME}_opt=PARAM` or embedded\nin the output path. Format is plugin-defined (commonly key=value pairs).",
+        },
+        {
+          name: "compiler_version",
+          index: 3,
+          typeName: "Version",
+          type: { kind: "defined", fqn: "bebop.Version" },
+          documentation: "Version of the compiler invoking the plugin. Use to detect\nincompatibilities or enable version-specific behavior.",
+        },
+        {
+          name: "schemas",
+          index: 4,
+          typeName: "Array<SchemaDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.SchemaDescriptor" },
+          },
+          documentation: "SchemaDescriptors for all files in `files_to_generate` plus their\nimports. Schemas appear in topological order: dependencies before\ndependents. Type FQNs are fully resolved.\nIterate schemas, check if `schema.path` is in `files_to_generate`,\nand generate code only for those files. The rest are for type resolution.",
+        },
+        {
+          name: "host_options",
+          index: 5,
+          typeName: "Map<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+          documentation: "Host compiler options passed to bebopc. Use to adjust output based\non global settings.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<CodeGeneratorRequest, CodeGeneratorRequestView>;
+  } as const,
+} satisfies BebopRecordCodec<CodeGeneratorRequest, CodeGeneratorRequestView>;
 
 /**
  * Severity level for plugin diagnostics.
@@ -344,14 +444,28 @@ export const DiagnosticSeverityReflection = {
   name: "DiagnosticSeverity",
   fqn: "bebop.DiagnosticSeverity",
   kind: "enum",
+  documentation: "Severity level for plugin diagnostics.",
   detail: {
     members: [
-      { name: "ERROR", value: 0 },
-      { name: "WARNING", value: 1 },
-      { name: "INFO", value: 2 },
-      { name: "HINT", value: 3 },
+      {
+        name: "ERROR",
+        value: 0,
+      },
+      {
+        name: "WARNING",
+        value: 1,
+      },
+      {
+        name: "INFO",
+        value: 2,
+      },
+      {
+        name: "HINT",
+        value: 3,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -516,21 +630,79 @@ export const Diagnostic = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Diagnostic>, visitor: BebopFieldVisitor<BebopInput<Diagnostic>>): void {
+    visitor("severity", value.severity, Diagnostic.reflection.detail.fields[0]!);
+    visitor("text", value.text, Diagnostic.reflection.detail.fields[1]!);
+    visitor("hint", value.hint, Diagnostic.reflection.detail.fields[2]!);
+    visitor("file", value.file, Diagnostic.reflection.detail.fields[3]!);
+    visitor("span", value.span, Diagnostic.reflection.detail.fields[4]!);
+  },
+  visitPresentFields(value: BebopInput<Diagnostic>, visitor: BebopPresentFieldVisitor<BebopInput<Diagnostic>>): void {
+    if (value.severity !== undefined) {
+      visitor("severity", value.severity, Diagnostic.reflection.detail.fields[0]!);
+    }
+    if (value.text !== undefined) {
+      visitor("text", value.text, Diagnostic.reflection.detail.fields[1]!);
+    }
+    if (value.hint !== undefined) {
+      visitor("hint", value.hint, Diagnostic.reflection.detail.fields[2]!);
+    }
+    if (value.file !== undefined) {
+      visitor("file", value.file, Diagnostic.reflection.detail.fields[3]!);
+    }
+    if (value.span !== undefined) {
+      visitor("span", value.span, Diagnostic.reflection.detail.fields[4]!);
+    }
+  },
   reflection: {
     name: "Diagnostic",
     fqn: "bebop.Diagnostic",
     kind: "message",
+    documentation: "Diagnostic message from a plugin.\nReport errors, warnings, and info about schemas being processed.\nDisplayed to the user alongside the plugin's name.",
     detail: {
       fields: [
-        { name: "severity", index: 1, typeName: "DiagnosticSeverity" },
-        { name: "text", index: 2, typeName: "string" },
-        { name: "hint", index: 3, typeName: "string" },
-        { name: "file", index: 4, typeName: "string" },
-        { name: "span", index: 5, typeName: "Int32Array" },
+        {
+          name: "severity",
+          index: 1,
+          typeName: "DiagnosticSeverity",
+          type: { kind: "defined", fqn: "bebop.DiagnosticSeverity" },
+        },
+        {
+          name: "text",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Human-readable diagnostic text.",
+        },
+        {
+          name: "hint",
+          index: 3,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Optional hint for fixing the issue.",
+        },
+        {
+          name: "file",
+          index: 4,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Source file path this diagnostic relates to.",
+        },
+        {
+          name: "span",
+          index: 5,
+          typeName: "Int32Array",
+          type: {
+            kind: "fixed_array",
+            length: 4,
+            element: { kind: "int32" },
+          },
+          documentation: "Source location as `[start_line, start_col, end_line, end_col]`.\n1-based. Absent if not applicable.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Diagnostic, DiagnosticView>;
+  } as const,
+} satisfies BebopRecordCodec<Diagnostic, DiagnosticView>;
 
 /**
  * A generated file.
@@ -689,20 +861,65 @@ export const GeneratedFile = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<GeneratedFile>, visitor: BebopFieldVisitor<BebopInput<GeneratedFile>>): void {
+    visitor("name", value.name, GeneratedFile.reflection.detail.fields[0]!);
+    visitor("insertionPoint", value.insertionPoint, GeneratedFile.reflection.detail.fields[1]!);
+    visitor("content", value.content, GeneratedFile.reflection.detail.fields[2]!);
+    visitor("generatedCodeInfo", value.generatedCodeInfo, GeneratedFile.reflection.detail.fields[3]!);
+  },
+  visitPresentFields(value: BebopInput<GeneratedFile>, visitor: BebopPresentFieldVisitor<BebopInput<GeneratedFile>>): void {
+    if (value.name !== undefined) {
+      visitor("name", value.name, GeneratedFile.reflection.detail.fields[0]!);
+    }
+    if (value.insertionPoint !== undefined) {
+      visitor("insertionPoint", value.insertionPoint, GeneratedFile.reflection.detail.fields[1]!);
+    }
+    if (value.content !== undefined) {
+      visitor("content", value.content, GeneratedFile.reflection.detail.fields[2]!);
+    }
+    if (value.generatedCodeInfo !== undefined) {
+      visitor("generatedCodeInfo", value.generatedCodeInfo, GeneratedFile.reflection.detail.fields[3]!);
+    }
+  },
   reflection: {
     name: "GeneratedFile",
     fqn: "bebop.GeneratedFile",
     kind: "message",
+    documentation: "A generated file.\nEither a complete new file or an insertion into an existing file at a\nmarked insertion point.",
     detail: {
       fields: [
-        { name: "name", index: 1, typeName: "string" },
-        { name: "insertion_point", index: 2, typeName: "string" },
-        { name: "content", index: 3, typeName: "string" },
-        { name: "generated_code_info", index: 4, typeName: "SourceCodeInfo" },
+        {
+          name: "name",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Output path relative to output directory. No `..` components or\nleading `/`. Use `/` as separator on all platforms.\nWhen `insertion_point` is set, names the file to insert into (must\nbe generated by a prior plugin in the same invocation).\nWhen omitted, content appends to the previous file. Allows generators\nto stream large files in chunks.",
+        },
+        {
+          name: "insertion_point",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Insertion point name for extending another plugin's output.\nTarget file must contain:\n```\n// @@bebopc_insertion_point(NAME)\n```\nContent inserts above this marker. Multiple insertions to the same\npoint appear in plugin execution order.\nWhen set, `name` must also be set to identify the target file.",
+        },
+        {
+          name: "content",
+          index: 3,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "File contents (complete file or insertion fragment).\nFor insertions, typically includes a trailing newline.",
+        },
+        {
+          name: "generated_code_info",
+          index: 4,
+          typeName: "SourceCodeInfo",
+          type: { kind: "defined", fqn: "bebop.SourceCodeInfo" },
+          documentation: "Source mapping connecting generated code to source schemas.\nOptional; enables IDE features like go-to-definition.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<GeneratedFile, GeneratedFileView>;
+  } as const,
+} satisfies BebopRecordCodec<GeneratedFile, GeneratedFileView>;
 
 /**
  * Output from a code generator plugin.
@@ -860,16 +1077,57 @@ export const CodeGeneratorResponse = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<CodeGeneratorResponse>, visitor: BebopFieldVisitor<BebopInput<CodeGeneratorResponse>>): void {
+    visitor("error", value.error, CodeGeneratorResponse.reflection.detail.fields[0]!);
+    visitor("files", value.files, CodeGeneratorResponse.reflection.detail.fields[1]!);
+    visitor("diagnostics", value.diagnostics, CodeGeneratorResponse.reflection.detail.fields[2]!);
+  },
+  visitPresentFields(value: BebopInput<CodeGeneratorResponse>, visitor: BebopPresentFieldVisitor<BebopInput<CodeGeneratorResponse>>): void {
+    if (value.error !== undefined) {
+      visitor("error", value.error, CodeGeneratorResponse.reflection.detail.fields[0]!);
+    }
+    if (value.files !== undefined) {
+      visitor("files", value.files, CodeGeneratorResponse.reflection.detail.fields[1]!);
+    }
+    if (value.diagnostics !== undefined) {
+      visitor("diagnostics", value.diagnostics, CodeGeneratorResponse.reflection.detail.fields[2]!);
+    }
+  },
   reflection: {
     name: "CodeGeneratorResponse",
     fqn: "bebop.CodeGeneratorResponse",
     kind: "message",
+    documentation: "Output from a code generator plugin.\nWrite an encoded CodeGeneratorResponse to stdout. The compiler reads it\nand writes generated files to the output directory.\nError handling:\n- Fatal plugin errors: write to stderr, exit non-zero\n- Schema problems: set `error` field, exit zero\n- Success: populate `files`, exit zero\nThe distinction matters: stderr + non-zero indicates a plugin bug or\nenvironment problem. The `error` field indicates problems in .bop files\nthat prevent correct code generation.",
     detail: {
       fields: [
-        { name: "error", index: 1, typeName: "string" },
-        { name: "files", index: 2, typeName: "Array<GeneratedFile>" },
-        { name: "diagnostics", index: 3, typeName: "Array<Diagnostic>" },
+        {
+          name: "error",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Error message. If non-empty, code generation failed.\nSet for schema problems that prevent generating correct code. Exit\nwith status zero.\nFor plugin bugs or environment problems (can't read input, out of\nmemory), write to stderr and exit non-zero instead.",
+        },
+        {
+          name: "files",
+          index: 2,
+          typeName: "Array<GeneratedFile>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.GeneratedFile" },
+          },
+          documentation: "Generated files to write to the output directory.\nWritten in array order. Later files with `insertion_point` can\nextend earlier files in the same response.",
+        },
+        {
+          name: "diagnostics",
+          index: 3,
+          typeName: "Array<Diagnostic>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.Diagnostic" },
+          },
+          documentation: "Diagnostics to report. Displayed even on success (for warnings/info).",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<CodeGeneratorResponse, CodeGeneratorResponseView>;
+  } as const,
+} satisfies BebopRecordCodec<CodeGeneratorResponse, CodeGeneratorResponseView>;

@@ -9,9 +9,17 @@ export { BebopMessageView, messageEncodedSize, popcount32 } from "./message.js";
 export { BebopDuration, BebopTimestamp } from "./temporal.js";
 export type {
   BebopDefinitionKind,
+  BebopDecoratorReflection,
   BebopFieldReflection,
+  BebopFieldType,
+  BebopFieldVisitor,
   BebopGeneratedCodec,
+  BebopLiteral,
+  BebopMetadata,
+  BebopPresentFieldVisitor,
+  BebopRecordCodec,
   BebopReflectableCodec,
+  BebopScalarKind,
   BebopTypeReflection,
   BebopViewCodec,
 } from "./reflection.js";

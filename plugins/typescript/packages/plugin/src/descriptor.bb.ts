@@ -5,7 +5,7 @@
 import { decode, encode, type BebopInput } from "@bebop/runtime/codec";
 import { BebopRuntimeError } from "@bebop/runtime/error";
 import { messageEncodedSize, type BebopMessageView } from "@bebop/runtime/message";
-import type { BebopGeneratedCodec, BebopTypeReflection } from "@bebop/runtime/reflection";
+import type { BebopFieldVisitor, BebopPresentFieldVisitor, BebopRecordCodec, BebopTypeReflection } from "@bebop/runtime/reflection";
 import { BebopDuration, BebopTimestamp } from "@bebop/runtime/temporal";
 import { BebopUUID } from "@bebop/runtime/uuid";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "@bebop/runtime/view";
@@ -65,34 +65,108 @@ export const TypeKindReflection = {
   name: "TypeKind",
   fqn: "bebop.TypeKind",
   kind: "enum",
+  documentation: "Scalar and compound type kinds.\nScalars (1-18) encode as fixed-size little-endian bytes. `BOOL` is 1 byte\n(0x00 = false, nonzero = true). `INT16` is 2 bytes. `UUID` is 16 bytes.\nCompound types (19-23) use additional TypeDescriptor fields:\n- `ARRAY`: element type in `array_element`\n- `FIXED_ARRAY`: element type + size in `fixed_array_element`, `fixed_array_size`\n- `MAP`: key and value types in `map_key`, `map_value`\n- `DEFINED`: referenced type FQN in `defined_fqn`\nValue 0 is a sentinel. A valid TypeDescriptor never has `kind == UNKNOWN`.",
   detail: {
     members: [
-      { name: "UNKNOWN", value: 0 },
-      { name: "BOOL", value: 1 },
-      { name: "BYTE", value: 2 },
-      { name: "INT8", value: 3 },
-      { name: "INT16", value: 4 },
-      { name: "UINT16", value: 5 },
-      { name: "INT32", value: 6 },
-      { name: "UINT32", value: 7 },
-      { name: "INT64", value: 8 },
-      { name: "UINT64", value: 9 },
-      { name: "INT128", value: 10 },
-      { name: "UINT128", value: 11 },
-      { name: "FLOAT16", value: 12 },
-      { name: "FLOAT32", value: 13 },
-      { name: "FLOAT64", value: 14 },
-      { name: "BFLOAT16", value: 15 },
-      { name: "STRING", value: 16 },
-      { name: "UUID", value: 17 },
-      { name: "TIMESTAMP", value: 18 },
-      { name: "DURATION", value: 19 },
-      { name: "ARRAY", value: 20 },
-      { name: "FIXED_ARRAY", value: 21 },
-      { name: "MAP", value: 22 },
-      { name: "DEFINED", value: 23 },
+      {
+        name: "UNKNOWN",
+        value: 0,
+      },
+      {
+        name: "BOOL",
+        value: 1,
+      },
+      {
+        name: "BYTE",
+        value: 2,
+      },
+      {
+        name: "INT8",
+        value: 3,
+      },
+      {
+        name: "INT16",
+        value: 4,
+      },
+      {
+        name: "UINT16",
+        value: 5,
+      },
+      {
+        name: "INT32",
+        value: 6,
+      },
+      {
+        name: "UINT32",
+        value: 7,
+      },
+      {
+        name: "INT64",
+        value: 8,
+      },
+      {
+        name: "UINT64",
+        value: 9,
+      },
+      {
+        name: "INT128",
+        value: 10,
+      },
+      {
+        name: "UINT128",
+        value: 11,
+      },
+      {
+        name: "FLOAT16",
+        value: 12,
+      },
+      {
+        name: "FLOAT32",
+        value: 13,
+      },
+      {
+        name: "FLOAT64",
+        value: 14,
+      },
+      {
+        name: "BFLOAT16",
+        value: 15,
+      },
+      {
+        name: "STRING",
+        value: 16,
+      },
+      {
+        name: "UUID",
+        value: 17,
+      },
+      {
+        name: "TIMESTAMP",
+        value: 18,
+      },
+      {
+        name: "DURATION",
+        value: 19,
+      },
+      {
+        name: "ARRAY",
+        value: 20,
+      },
+      {
+        name: "FIXED_ARRAY",
+        value: 21,
+      },
+      {
+        name: "MAP",
+        value: 22,
+      },
+      {
+        name: "DEFINED",
+        value: 23,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -124,18 +198,44 @@ export const DefinitionKindReflection = {
   name: "DefinitionKind",
   fqn: "bebop.DefinitionKind",
   kind: "enum",
+  documentation: "Named definition kinds.\nEach DefinitionDescriptor has one kind, which determines which body field\nis populated. A definition with `kind == STRUCT` has `struct_def` set;\nother body fields are absent.",
   detail: {
     members: [
-      { name: "UNKNOWN", value: 0 },
-      { name: "ENUM", value: 1 },
-      { name: "STRUCT", value: 2 },
-      { name: "MESSAGE", value: 3 },
-      { name: "UNION", value: 4 },
-      { name: "SERVICE", value: 5 },
-      { name: "CONST", value: 6 },
-      { name: "DECORATOR", value: 7 },
+      {
+        name: "UNKNOWN",
+        value: 0,
+      },
+      {
+        name: "ENUM",
+        value: 1,
+      },
+      {
+        name: "STRUCT",
+        value: 2,
+      },
+      {
+        name: "MESSAGE",
+        value: 3,
+      },
+      {
+        name: "UNION",
+        value: 4,
+      },
+      {
+        name: "SERVICE",
+        value: 5,
+      },
+      {
+        name: "CONST",
+        value: 6,
+      },
+      {
+        name: "DECORATOR",
+        value: 7,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -172,15 +272,32 @@ export const MethodTypeReflection = {
   name: "MethodType",
   fqn: "bebop.MethodType",
   kind: "enum",
+  documentation: "Service method streaming modes.\nCorresponds to `stream` keyword placement in method declarations:\n```bebop\nPing(Req): Res;               // UNARY\nWatch(Req): stream Res;       // SERVER_STREAM\nUpload(stream Chunk): Res;    // CLIENT_STREAM\nChat(stream Msg): stream Msg; // DUPLEX_STREAM\n```",
   detail: {
     members: [
-      { name: "UNKNOWN", value: 0 },
-      { name: "UNARY", value: 1 },
-      { name: "SERVER_STREAM", value: 2 },
-      { name: "CLIENT_STREAM", value: 3 },
-      { name: "DUPLEX_STREAM", value: 4 },
+      {
+        name: "UNKNOWN",
+        value: 0,
+      },
+      {
+        name: "UNARY",
+        value: 1,
+      },
+      {
+        name: "SERVER_STREAM",
+        value: 2,
+      },
+      {
+        name: "CLIENT_STREAM",
+        value: 3,
+      },
+      {
+        name: "DUPLEX_STREAM",
+        value: 4,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -213,13 +330,24 @@ export const VisibilityReflection = {
   name: "Visibility",
   fqn: "bebop.Visibility",
   kind: "enum",
+  documentation: "Definition visibility.\nControls whether a definition is accessible from importing schemas.\nTop-level definitions default to `EXPORT`. Nested definitions default\nto `LOCAL` (visible only within the parent scope).\nThe `export` keyword on a nested definition makes it reachable as\n`Parent.Child` from other schemas. Local definitions still appear in\ndescriptors because exported types may reference them.",
   detail: {
     members: [
-      { name: "DEFAULT", value: 0 },
-      { name: "EXPORT", value: 1 },
-      { name: "LOCAL", value: 2 },
+      {
+        name: "DEFAULT",
+        value: 0,
+      },
+      {
+        name: "EXPORT",
+        value: 1,
+      },
+      {
+        name: "LOCAL",
+        value: 2,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -248,19 +376,48 @@ export const LiteralKindReflection = {
   name: "LiteralKind",
   fqn: "bebop.LiteralKind",
   kind: "enum",
+  documentation: "Literal value kinds.\nDiscriminates which value field of LiteralValue is set.",
   detail: {
     members: [
-      { name: "UNKNOWN", value: 0 },
-      { name: "BOOL", value: 1 },
-      { name: "INT", value: 2 },
-      { name: "FLOAT", value: 3 },
-      { name: "STRING", value: 4 },
-      { name: "UUID", value: 5 },
-      { name: "BYTES", value: 6 },
-      { name: "TIMESTAMP", value: 7 },
-      { name: "DURATION", value: 8 },
+      {
+        name: "UNKNOWN",
+        value: 0,
+      },
+      {
+        name: "BOOL",
+        value: 1,
+      },
+      {
+        name: "INT",
+        value: 2,
+      },
+      {
+        name: "FLOAT",
+        value: 3,
+      },
+      {
+        name: "STRING",
+        value: 4,
+      },
+      {
+        name: "UUID",
+        value: 5,
+      },
+      {
+        name: "BYTES",
+        value: 6,
+      },
+      {
+        name: "TIMESTAMP",
+        value: 7,
+      },
+      {
+        name: "DURATION",
+        value: 8,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -300,20 +457,61 @@ export const DecoratorTargetReflection = {
   name: "DecoratorTarget",
   fqn: "bebop.DecoratorTarget",
   kind: "enum",
+  documentation: "Decorator target bitmask.\nA decorator definition declares which element kinds it can decorate.\nMultiple targets combine with bitwise OR:\n```\ntargets = STRUCT | MESSAGE  // applies to structs and messages\n```\n`ALL` (0xFF) means the decorator can decorate any element kind.",
+  decorators: [
+    {
+      fqn: "bebop.flags",
+      arguments: [
+      ],
+      exports: [
+      ],
+    },
+  ],
   detail: {
     members: [
-      { name: "NONE", value: 0 },
-      { name: "ENUM", value: 1 },
-      { name: "STRUCT", value: 2 },
-      { name: "MESSAGE", value: 4 },
-      { name: "UNION", value: 8 },
-      { name: "FIELD", value: 16 },
-      { name: "SERVICE", value: 32 },
-      { name: "METHOD", value: 64 },
-      { name: "BRANCH", value: 128 },
-      { name: "ALL", value: 255 },
+      {
+        name: "NONE",
+        value: 0,
+      },
+      {
+        name: "ENUM",
+        value: 1,
+      },
+      {
+        name: "STRUCT",
+        value: 2,
+      },
+      {
+        name: "MESSAGE",
+        value: 4,
+      },
+      {
+        name: "UNION",
+        value: 8,
+      },
+      {
+        name: "FIELD",
+        value: 16,
+      },
+      {
+        name: "SERVICE",
+        value: 32,
+      },
+      {
+        name: "METHOD",
+        value: 64,
+      },
+      {
+        name: "BRANCH",
+        value: 128,
+      },
+      {
+        name: "ALL",
+        value: 255,
+      },
     ],
     isFlags: true,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -338,13 +536,24 @@ export const EditionReflection = {
   name: "Edition",
   fqn: "bebop.Edition",
   kind: "enum",
+  documentation: "Schema edition markers.\nEdition values are ordered for comparison. Higher values are later editions.\nA compiler rejects source files declaring an edition it does not support.",
   detail: {
     members: [
-      { name: "UNKNOWN", value: 0 },
-      { name: "EDITION_2026", value: 1000 },
-      { name: "MAX", value: 2147483647 },
+      {
+        name: "UNKNOWN",
+        value: 0,
+      },
+      {
+        name: "EDITION_2026",
+        value: 1000,
+      },
+      {
+        name: "MAX",
+        value: 2147483647,
+      },
     ],
     isFlags: false,
+    baseType: "int32",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -576,23 +785,98 @@ export const TypeDescriptor = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<TypeDescriptor>, visitor: BebopFieldVisitor<BebopInput<TypeDescriptor>>): void {
+    visitor("kind", value.kind, TypeDescriptor.reflection.detail.fields[0]!);
+    visitor("arrayElement", value.arrayElement, TypeDescriptor.reflection.detail.fields[1]!);
+    visitor("fixedArrayElement", value.fixedArrayElement, TypeDescriptor.reflection.detail.fields[2]!);
+    visitor("fixedArraySize", value.fixedArraySize, TypeDescriptor.reflection.detail.fields[3]!);
+    visitor("mapKey", value.mapKey, TypeDescriptor.reflection.detail.fields[4]!);
+    visitor("mapValue", value.mapValue, TypeDescriptor.reflection.detail.fields[5]!);
+    visitor("definedFqn", value.definedFqn, TypeDescriptor.reflection.detail.fields[6]!);
+  },
+  visitPresentFields(value: BebopInput<TypeDescriptor>, visitor: BebopPresentFieldVisitor<BebopInput<TypeDescriptor>>): void {
+    if (value.kind !== undefined) {
+      visitor("kind", value.kind, TypeDescriptor.reflection.detail.fields[0]!);
+    }
+    if (value.arrayElement !== undefined) {
+      visitor("arrayElement", value.arrayElement, TypeDescriptor.reflection.detail.fields[1]!);
+    }
+    if (value.fixedArrayElement !== undefined) {
+      visitor("fixedArrayElement", value.fixedArrayElement, TypeDescriptor.reflection.detail.fields[2]!);
+    }
+    if (value.fixedArraySize !== undefined) {
+      visitor("fixedArraySize", value.fixedArraySize, TypeDescriptor.reflection.detail.fields[3]!);
+    }
+    if (value.mapKey !== undefined) {
+      visitor("mapKey", value.mapKey, TypeDescriptor.reflection.detail.fields[4]!);
+    }
+    if (value.mapValue !== undefined) {
+      visitor("mapValue", value.mapValue, TypeDescriptor.reflection.detail.fields[5]!);
+    }
+    if (value.definedFqn !== undefined) {
+      visitor("definedFqn", value.definedFqn, TypeDescriptor.reflection.detail.fields[6]!);
+    }
+  },
   reflection: {
     name: "TypeDescriptor",
     fqn: "bebop.TypeDescriptor",
     kind: "message",
+    documentation: "Type reference.\nEvery field type, const type, method parameter, array element, map key,\nand map value in a descriptor is a TypeDescriptor. The `kind` field\ndetermines which other fields are present:\n- Scalars (`BOOL`..`DURATION`): no additional fields\n- `ARRAY`: `array_element` is the element type\n- `FIXED_ARRAY`: `fixed_array_element` + `fixed_array_size`\n- `MAP`: `map_key` + `map_value`\n- `DEFINED`: `defined_fqn` names the referenced type\nTypeDescriptor is recursive. An array of maps:\n```\nkind=ARRAY\narray_element.kind=MAP\narray_element.map_key.kind=STRING\narray_element.map_value.kind=DEFINED\narray_element.map_value.defined_fqn=\"mypackage.Item\"\n```",
     detail: {
       fields: [
-        { name: "kind", index: 1, typeName: "TypeKind" },
-        { name: "array_element", index: 2, typeName: "TypeDescriptor" },
-        { name: "fixed_array_element", index: 3, typeName: "TypeDescriptor" },
-        { name: "fixed_array_size", index: 4, typeName: "number" },
-        { name: "map_key", index: 5, typeName: "TypeDescriptor" },
-        { name: "map_value", index: 6, typeName: "TypeDescriptor" },
-        { name: "defined_fqn", index: 7, typeName: "string" },
+        {
+          name: "kind",
+          index: 1,
+          typeName: "TypeKind",
+          type: { kind: "defined", fqn: "bebop.TypeKind" },
+          documentation: "Discriminates which fields below are populated.",
+        },
+        {
+          name: "array_element",
+          index: 2,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+          documentation: "Element type when `kind == ARRAY`.",
+        },
+        {
+          name: "fixed_array_element",
+          index: 3,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+          documentation: "Element type when `kind == FIXED_ARRAY`.",
+        },
+        {
+          name: "fixed_array_size",
+          index: 4,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "Element count when `kind == FIXED_ARRAY`. Range 1-65535.",
+        },
+        {
+          name: "map_key",
+          index: 5,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+          documentation: "Key type when `kind == MAP`. Must be hashable (bool, integers, string, uuid).",
+        },
+        {
+          name: "map_value",
+          index: 6,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+          documentation: "Value type when `kind == MAP`.",
+        },
+        {
+          name: "defined_fqn",
+          index: 7,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "FQN when `kind == DEFINED`. Always fully qualified after linking.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<TypeDescriptor, TypeDescriptorView>;
+  } as const,
+} satisfies BebopRecordCodec<TypeDescriptor, TypeDescriptorView>;
 
 /**
  * Magnitude and sign of an integer outside the int64 range.
@@ -665,18 +949,38 @@ export const IntegerValue = {
     size += 1;
     return size;
   },
+  visitFields(value: BebopInput<IntegerValue>, visitor: BebopFieldVisitor<BebopInput<IntegerValue>>): void {
+    visitor("magnitude", value.magnitude, IntegerValue.reflection.detail.fields[0]!);
+    visitor("negative", value.negative, IntegerValue.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<IntegerValue>, visitor: BebopPresentFieldVisitor<BebopInput<IntegerValue>>): void {
+    visitor("magnitude", value.magnitude, IntegerValue.reflection.detail.fields[0]!);
+    visitor("negative", value.negative, IntegerValue.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "IntegerValue",
     fqn: "bebop.IntegerValue",
     kind: "struct",
+    documentation: "Magnitude and sign of an integer outside the int64 range.",
     detail: {
       fields: [
-        { name: "magnitude", index: 0, typeName: "bigint" },
-        { name: "negative", index: 0, typeName: "boolean" },
+        {
+          name: "magnitude",
+          index: 0,
+          typeName: "bigint",
+          type: { kind: "uint128" },
+        },
+        {
+          name: "negative",
+          index: 0,
+          typeName: "boolean",
+          type: { kind: "bool" },
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<IntegerValue, IntegerValueView>;
+  } as const,
+} satisfies BebopRecordCodec<IntegerValue, IntegerValueView>;
 
 /**
  * Concrete value.
@@ -941,27 +1245,139 @@ export const LiteralValue = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<LiteralValue>, visitor: BebopFieldVisitor<BebopInput<LiteralValue>>): void {
+    visitor("kind", value.kind, LiteralValue.reflection.detail.fields[0]!);
+    visitor("boolValue", value.boolValue, LiteralValue.reflection.detail.fields[1]!);
+    visitor("intValue", value.intValue, LiteralValue.reflection.detail.fields[2]!);
+    visitor("floatValue", value.floatValue, LiteralValue.reflection.detail.fields[3]!);
+    visitor("stringValue", value.stringValue, LiteralValue.reflection.detail.fields[4]!);
+    visitor("uuidValue", value.uuidValue, LiteralValue.reflection.detail.fields[5]!);
+    visitor("rawValue", value.rawValue, LiteralValue.reflection.detail.fields[6]!);
+    visitor("bytesValue", value.bytesValue, LiteralValue.reflection.detail.fields[7]!);
+    visitor("timestampValue", value.timestampValue, LiteralValue.reflection.detail.fields[8]!);
+    visitor("durationValue", value.durationValue, LiteralValue.reflection.detail.fields[9]!);
+    visitor("integerValue", value.integerValue, LiteralValue.reflection.detail.fields[10]!);
+  },
+  visitPresentFields(value: BebopInput<LiteralValue>, visitor: BebopPresentFieldVisitor<BebopInput<LiteralValue>>): void {
+    if (value.kind !== undefined) {
+      visitor("kind", value.kind, LiteralValue.reflection.detail.fields[0]!);
+    }
+    if (value.boolValue !== undefined) {
+      visitor("boolValue", value.boolValue, LiteralValue.reflection.detail.fields[1]!);
+    }
+    if (value.intValue !== undefined) {
+      visitor("intValue", value.intValue, LiteralValue.reflection.detail.fields[2]!);
+    }
+    if (value.floatValue !== undefined) {
+      visitor("floatValue", value.floatValue, LiteralValue.reflection.detail.fields[3]!);
+    }
+    if (value.stringValue !== undefined) {
+      visitor("stringValue", value.stringValue, LiteralValue.reflection.detail.fields[4]!);
+    }
+    if (value.uuidValue !== undefined) {
+      visitor("uuidValue", value.uuidValue, LiteralValue.reflection.detail.fields[5]!);
+    }
+    if (value.rawValue !== undefined) {
+      visitor("rawValue", value.rawValue, LiteralValue.reflection.detail.fields[6]!);
+    }
+    if (value.bytesValue !== undefined) {
+      visitor("bytesValue", value.bytesValue, LiteralValue.reflection.detail.fields[7]!);
+    }
+    if (value.timestampValue !== undefined) {
+      visitor("timestampValue", value.timestampValue, LiteralValue.reflection.detail.fields[8]!);
+    }
+    if (value.durationValue !== undefined) {
+      visitor("durationValue", value.durationValue, LiteralValue.reflection.detail.fields[9]!);
+    }
+    if (value.integerValue !== undefined) {
+      visitor("integerValue", value.integerValue, LiteralValue.reflection.detail.fields[10]!);
+    }
+  },
   reflection: {
     name: "LiteralValue",
     fqn: "bebop.LiteralValue",
     kind: "message",
+    documentation: "Concrete value.\nUsed in const definitions, decorator arguments, and decorator parameter\ndefaults/constraints. One typed value field is set, determined by `kind`.\nThe `raw_value` field preserves pre-expansion text for constants using\nenvironment variable substitution (`$(...)`).",
     detail: {
       fields: [
-        { name: "kind", index: 1, typeName: "LiteralKind" },
-        { name: "bool_value", index: 2, typeName: "boolean" },
-        { name: "int_value", index: 3, typeName: "bigint" },
-        { name: "float_value", index: 4, typeName: "number" },
-        { name: "string_value", index: 5, typeName: "string" },
-        { name: "uuid_value", index: 6, typeName: "BebopUUID" },
-        { name: "raw_value", index: 7, typeName: "string" },
-        { name: "bytes_value", index: 8, typeName: "Uint8Array" },
-        { name: "timestamp_value", index: 9, typeName: "BebopTimestamp" },
-        { name: "duration_value", index: 10, typeName: "BebopDuration" },
-        { name: "integer_value", index: 11, typeName: "IntegerValue" },
+        {
+          name: "kind",
+          index: 1,
+          typeName: "LiteralKind",
+          type: { kind: "defined", fqn: "bebop.LiteralKind" },
+        },
+        {
+          name: "bool_value",
+          index: 2,
+          typeName: "boolean",
+          type: { kind: "bool" },
+        },
+        {
+          name: "int_value",
+          index: 3,
+          typeName: "bigint",
+          type: { kind: "int64" },
+        },
+        {
+          name: "float_value",
+          index: 4,
+          typeName: "number",
+          type: { kind: "float64" },
+        },
+        {
+          name: "string_value",
+          index: 5,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "uuid_value",
+          index: 6,
+          typeName: "BebopUUID",
+          type: { kind: "uuid" },
+        },
+        {
+          name: "raw_value",
+          index: 7,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Original source text before `$(...)` expansion. Only set for string\nliterals that contained environment variable references.",
+        },
+        {
+          name: "bytes_value",
+          index: 8,
+          typeName: "Uint8Array",
+          type: {
+            kind: "array",
+            element: { kind: "byte" },
+          },
+          documentation: "When `kind == BYTES`.",
+        },
+        {
+          name: "timestamp_value",
+          index: 9,
+          typeName: "BebopTimestamp",
+          type: { kind: "timestamp" },
+          documentation: "When `kind == TIMESTAMP`.",
+        },
+        {
+          name: "duration_value",
+          index: 10,
+          typeName: "BebopDuration",
+          type: { kind: "duration" },
+          documentation: "When `kind == DURATION`.",
+        },
+        {
+          name: "integer_value",
+          index: 11,
+          typeName: "IntegerValue",
+          type: { kind: "defined", fqn: "bebop.IntegerValue" },
+          documentation: "When an integer does not fit int64.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<LiteralValue, LiteralValueView>;
+  } as const,
+} satisfies BebopRecordCodec<LiteralValue, LiteralValueView>;
 
 /**
  * Named or positional argument in a decorator usage.
@@ -1036,18 +1452,38 @@ export const DecoratorArg = {
     size += LiteralValue.encodedSize(value.value);
     return size;
   },
+  visitFields(value: BebopInput<DecoratorArg>, visitor: BebopFieldVisitor<BebopInput<DecoratorArg>>): void {
+    visitor("name", value.name, DecoratorArg.reflection.detail.fields[0]!);
+    visitor("value", value.value, DecoratorArg.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<DecoratorArg>, visitor: BebopPresentFieldVisitor<BebopInput<DecoratorArg>>): void {
+    visitor("name", value.name, DecoratorArg.reflection.detail.fields[0]!);
+    visitor("value", value.value, DecoratorArg.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "DecoratorArg",
     fqn: "bebop.DecoratorArg",
     kind: "struct",
+    documentation: "Named or positional argument in a decorator usage.\nPositional arguments have an empty string for `name`.",
     detail: {
       fields: [
-        { name: "name", index: 0, typeName: "string" },
-        { name: "value", index: 0, typeName: "LiteralValue" },
+        {
+          name: "name",
+          index: 0,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "value",
+          index: 0,
+          typeName: "LiteralValue",
+          type: { kind: "defined", fqn: "bebop.LiteralValue" },
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<DecoratorArg, DecoratorArgView>;
+  } as const,
+} satisfies BebopRecordCodec<DecoratorArg, DecoratorArgView>;
 
 /**
  * Decorator applied to a definition, field, enum member, branch, or method.
@@ -1192,19 +1628,61 @@ export const DecoratorUsage = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<DecoratorUsage>, visitor: BebopFieldVisitor<BebopInput<DecoratorUsage>>): void {
+    visitor("fqn", value.fqn, DecoratorUsage.reflection.detail.fields[0]!);
+    visitor("args", value.args, DecoratorUsage.reflection.detail.fields[1]!);
+    visitor("exportData", value.exportData, DecoratorUsage.reflection.detail.fields[2]!);
+  },
+  visitPresentFields(value: BebopInput<DecoratorUsage>, visitor: BebopPresentFieldVisitor<BebopInput<DecoratorUsage>>): void {
+    if (value.fqn !== undefined) {
+      visitor("fqn", value.fqn, DecoratorUsage.reflection.detail.fields[0]!);
+    }
+    if (value.args !== undefined) {
+      visitor("args", value.args, DecoratorUsage.reflection.detail.fields[1]!);
+    }
+    if (value.exportData !== undefined) {
+      visitor("exportData", value.exportData, DecoratorUsage.reflection.detail.fields[2]!);
+    }
+  },
   reflection: {
     name: "DecoratorUsage",
     fqn: "bebop.DecoratorUsage",
     kind: "message",
+    documentation: "Decorator applied to a definition, field, enum member, branch, or method.\nThe `fqn` identifies which decorator definition this usage corresponds to.\nAlways fully qualified after linking.\nThe `export_data` map holds key-value pairs from executing the decorator's\nLua export block. Generators read these to access decorator-computed\nmetadata without re-running Lua.",
     detail: {
       fields: [
-        { name: "fqn", index: 1, typeName: "string" },
-        { name: "args", index: 2, typeName: "Array<DecoratorArg>" },
-        { name: "export_data", index: 3, typeName: "Map<string, LiteralValue>" },
+        {
+          name: "fqn",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "FQN of the decorator definition (e.g., `validators.range`).",
+        },
+        {
+          name: "args",
+          index: 2,
+          typeName: "Array<DecoratorArg>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DecoratorArg" },
+          },
+          documentation: "Arguments passed at the usage site, in declaration order.",
+        },
+        {
+          name: "export_data",
+          index: 3,
+          typeName: "Map<string, LiteralValue>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "defined", fqn: "bebop.LiteralValue" },
+          },
+          documentation: "Results from the decorator's export block.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<DecoratorUsage, DecoratorUsageView>;
+  } as const,
+} satisfies BebopRecordCodec<DecoratorUsage, DecoratorUsageView>;
 
 /**
  * Field in a struct or message.
@@ -1371,21 +1849,76 @@ export const FieldDescriptor = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<FieldDescriptor>, visitor: BebopFieldVisitor<BebopInput<FieldDescriptor>>): void {
+    visitor("name", value.name, FieldDescriptor.reflection.detail.fields[0]!);
+    visitor("documentation", value.documentation, FieldDescriptor.reflection.detail.fields[1]!);
+    visitor("type", value.type, FieldDescriptor.reflection.detail.fields[2]!);
+    visitor("index", value.index, FieldDescriptor.reflection.detail.fields[3]!);
+    visitor("decorators", value.decorators, FieldDescriptor.reflection.detail.fields[4]!);
+  },
+  visitPresentFields(value: BebopInput<FieldDescriptor>, visitor: BebopPresentFieldVisitor<BebopInput<FieldDescriptor>>): void {
+    if (value.name !== undefined) {
+      visitor("name", value.name, FieldDescriptor.reflection.detail.fields[0]!);
+    }
+    if (value.documentation !== undefined) {
+      visitor("documentation", value.documentation, FieldDescriptor.reflection.detail.fields[1]!);
+    }
+    if (value.type !== undefined) {
+      visitor("type", value.type, FieldDescriptor.reflection.detail.fields[2]!);
+    }
+    if (value.index !== undefined) {
+      visitor("index", value.index, FieldDescriptor.reflection.detail.fields[3]!);
+    }
+    if (value.decorators !== undefined) {
+      visitor("decorators", value.decorators, FieldDescriptor.reflection.detail.fields[4]!);
+    }
+  },
   reflection: {
     name: "FieldDescriptor",
     fqn: "bebop.FieldDescriptor",
     kind: "message",
+    documentation: "Field in a struct or message.\nStruct and message fields share this type, distinguished by `index`:\n- Struct fields: `index == 0` (positional encoding, no tag byte)\n- Message fields: `index` 1-255 (wire tag from source)\nStruct fields encode in declaration order with no separators. Message\nfields encode as (tag, value) pairs in any order, terminated by 0.",
     detail: {
       fields: [
-        { name: "name", index: 1, typeName: "string" },
-        { name: "documentation", index: 2, typeName: "string" },
-        { name: "type", index: 3, typeName: "TypeDescriptor" },
-        { name: "index", index: 4, typeName: "number" },
-        { name: "decorators", index: 5, typeName: "Array<DecoratorUsage>" },
+        {
+          name: "name",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "documentation",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Text from preceding `///` comments in source.",
+        },
+        {
+          name: "type",
+          index: 3,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+        },
+        {
+          name: "index",
+          index: 4,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "Wire tag: 0 for struct fields, 1-255 for message fields.",
+        },
+        {
+          name: "decorators",
+          index: 5,
+          typeName: "Array<DecoratorUsage>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DecoratorUsage" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<FieldDescriptor, FieldDescriptorView>;
+  } as const,
+} satisfies BebopRecordCodec<FieldDescriptor, FieldDescriptorView>;
 
 /**
  * Enum member (name + integer value).
@@ -1548,21 +2081,76 @@ export const EnumMemberDescriptor = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<EnumMemberDescriptor>, visitor: BebopFieldVisitor<BebopInput<EnumMemberDescriptor>>): void {
+    visitor("name", value.name, EnumMemberDescriptor.reflection.detail.fields[0]!);
+    visitor("documentation", value.documentation, EnumMemberDescriptor.reflection.detail.fields[1]!);
+    visitor("value", value.value, EnumMemberDescriptor.reflection.detail.fields[2]!);
+    visitor("decorators", value.decorators, EnumMemberDescriptor.reflection.detail.fields[3]!);
+    visitor("valueExpr", value.valueExpr, EnumMemberDescriptor.reflection.detail.fields[4]!);
+  },
+  visitPresentFields(value: BebopInput<EnumMemberDescriptor>, visitor: BebopPresentFieldVisitor<BebopInput<EnumMemberDescriptor>>): void {
+    if (value.name !== undefined) {
+      visitor("name", value.name, EnumMemberDescriptor.reflection.detail.fields[0]!);
+    }
+    if (value.documentation !== undefined) {
+      visitor("documentation", value.documentation, EnumMemberDescriptor.reflection.detail.fields[1]!);
+    }
+    if (value.value !== undefined) {
+      visitor("value", value.value, EnumMemberDescriptor.reflection.detail.fields[2]!);
+    }
+    if (value.decorators !== undefined) {
+      visitor("decorators", value.decorators, EnumMemberDescriptor.reflection.detail.fields[3]!);
+    }
+    if (value.valueExpr !== undefined) {
+      visitor("valueExpr", value.valueExpr, EnumMemberDescriptor.reflection.detail.fields[4]!);
+    }
+  },
   reflection: {
     name: "EnumMemberDescriptor",
     fqn: "bebop.EnumMemberDescriptor",
     kind: "message",
+    documentation: "Enum member (name + integer value).\nThe `value` is stored as uint64 regardless of the enum's base type.\nFor signed base types, sign-extend from the base type's bit width.\nA member with value 0xFFFFFFFFFFFFFFFF in an int8-based enum is -1.",
     detail: {
       fields: [
-        { name: "name", index: 1, typeName: "string" },
-        { name: "documentation", index: 2, typeName: "string" },
-        { name: "value", index: 3, typeName: "bigint" },
-        { name: "decorators", index: 4, typeName: "Array<DecoratorUsage>" },
-        { name: "value_expr", index: 5, typeName: "string" },
+        {
+          name: "name",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "documentation",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "value",
+          index: 3,
+          typeName: "bigint",
+          type: { kind: "uint64" },
+          documentation: "Stored unsigned. Reinterpret per the parent enum's `base_type`.",
+        },
+        {
+          name: "decorators",
+          index: 4,
+          typeName: "Array<DecoratorUsage>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DecoratorUsage" },
+          },
+        },
+        {
+          name: "value_expr",
+          index: 5,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Original expression text (e.g., `1 << 3`). Absent for simple literals.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<EnumMemberDescriptor, EnumMemberDescriptorView>;
+  } as const,
+} satisfies BebopRecordCodec<EnumMemberDescriptor, EnumMemberDescriptorView>;
 
 /**
  * Union branch.
@@ -1767,22 +2355,88 @@ export const UnionBranchDescriptor = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<UnionBranchDescriptor>, visitor: BebopFieldVisitor<BebopInput<UnionBranchDescriptor>>): void {
+    visitor("discriminator", value.discriminator, UnionBranchDescriptor.reflection.detail.fields[0]!);
+    visitor("documentation", value.documentation, UnionBranchDescriptor.reflection.detail.fields[1]!);
+    visitor("inlineFqn", value.inlineFqn, UnionBranchDescriptor.reflection.detail.fields[2]!);
+    visitor("typeRefFqn", value.typeRefFqn, UnionBranchDescriptor.reflection.detail.fields[3]!);
+    visitor("name", value.name, UnionBranchDescriptor.reflection.detail.fields[4]!);
+    visitor("decorators", value.decorators, UnionBranchDescriptor.reflection.detail.fields[5]!);
+  },
+  visitPresentFields(value: BebopInput<UnionBranchDescriptor>, visitor: BebopPresentFieldVisitor<BebopInput<UnionBranchDescriptor>>): void {
+    if (value.discriminator !== undefined) {
+      visitor("discriminator", value.discriminator, UnionBranchDescriptor.reflection.detail.fields[0]!);
+    }
+    if (value.documentation !== undefined) {
+      visitor("documentation", value.documentation, UnionBranchDescriptor.reflection.detail.fields[1]!);
+    }
+    if (value.inlineFqn !== undefined) {
+      visitor("inlineFqn", value.inlineFqn, UnionBranchDescriptor.reflection.detail.fields[2]!);
+    }
+    if (value.typeRefFqn !== undefined) {
+      visitor("typeRefFqn", value.typeRefFqn, UnionBranchDescriptor.reflection.detail.fields[3]!);
+    }
+    if (value.name !== undefined) {
+      visitor("name", value.name, UnionBranchDescriptor.reflection.detail.fields[4]!);
+    }
+    if (value.decorators !== undefined) {
+      visitor("decorators", value.decorators, UnionBranchDescriptor.reflection.detail.fields[5]!);
+    }
+  },
   reflection: {
     name: "UnionBranchDescriptor",
     fqn: "bebop.UnionBranchDescriptor",
     kind: "message",
+    documentation: "Union branch.\nEach branch has a discriminator byte (1-255) written before the payload.\nTwo modes:\n**Inline branch**: body declared in the union.\n```bebop\nunion Shape { Circle(1): { radius: float32; } }\n```\nSets `inline_fqn = \"mypackage.Shape.Circle\"`. The inline definition\nlives in the parent's `nested` array.\n**Type-reference branch**: references an existing type.\n```bebop\nunion Shape { rect(2): Rect }\n```\nSets `type_ref_fqn = \"mypackage.Rect\"` and `name = \"rect\"`.",
     detail: {
       fields: [
-        { name: "discriminator", index: 1, typeName: "number" },
-        { name: "documentation", index: 2, typeName: "string" },
-        { name: "inline_fqn", index: 3, typeName: "string" },
-        { name: "type_ref_fqn", index: 4, typeName: "string" },
-        { name: "name", index: 5, typeName: "string" },
-        { name: "decorators", index: 6, typeName: "Array<DecoratorUsage>" },
+        {
+          name: "discriminator",
+          index: 1,
+          typeName: "number",
+          type: { kind: "byte" },
+          documentation: "Wire discriminator byte. Range 1-255.",
+        },
+        {
+          name: "documentation",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "inline_fqn",
+          index: 3,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "FQN of inline definition. Mutually exclusive with `type_ref_fqn`.",
+        },
+        {
+          name: "type_ref_fqn",
+          index: 4,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "FQN of referenced type. Mutually exclusive with `inline_fqn`.",
+        },
+        {
+          name: "name",
+          index: 5,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Branch name for type-reference branches.",
+        },
+        {
+          name: "decorators",
+          index: 6,
+          typeName: "Array<DecoratorUsage>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DecoratorUsage" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<UnionBranchDescriptor, UnionBranchDescriptorView>;
+  } as const,
+} satisfies BebopRecordCodec<UnionBranchDescriptor, UnionBranchDescriptorView>;
 
 /**
  * Service method.
@@ -1972,23 +2626,95 @@ export const MethodDescriptor = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<MethodDescriptor>, visitor: BebopFieldVisitor<BebopInput<MethodDescriptor>>): void {
+    visitor("name", value.name, MethodDescriptor.reflection.detail.fields[0]!);
+    visitor("documentation", value.documentation, MethodDescriptor.reflection.detail.fields[1]!);
+    visitor("requestType", value.requestType, MethodDescriptor.reflection.detail.fields[2]!);
+    visitor("responseType", value.responseType, MethodDescriptor.reflection.detail.fields[3]!);
+    visitor("methodType", value.methodType, MethodDescriptor.reflection.detail.fields[4]!);
+    visitor("id", value.id, MethodDescriptor.reflection.detail.fields[5]!);
+    visitor("decorators", value.decorators, MethodDescriptor.reflection.detail.fields[6]!);
+  },
+  visitPresentFields(value: BebopInput<MethodDescriptor>, visitor: BebopPresentFieldVisitor<BebopInput<MethodDescriptor>>): void {
+    if (value.name !== undefined) {
+      visitor("name", value.name, MethodDescriptor.reflection.detail.fields[0]!);
+    }
+    if (value.documentation !== undefined) {
+      visitor("documentation", value.documentation, MethodDescriptor.reflection.detail.fields[1]!);
+    }
+    if (value.requestType !== undefined) {
+      visitor("requestType", value.requestType, MethodDescriptor.reflection.detail.fields[2]!);
+    }
+    if (value.responseType !== undefined) {
+      visitor("responseType", value.responseType, MethodDescriptor.reflection.detail.fields[3]!);
+    }
+    if (value.methodType !== undefined) {
+      visitor("methodType", value.methodType, MethodDescriptor.reflection.detail.fields[4]!);
+    }
+    if (value.id !== undefined) {
+      visitor("id", value.id, MethodDescriptor.reflection.detail.fields[5]!);
+    }
+    if (value.decorators !== undefined) {
+      visitor("decorators", value.decorators, MethodDescriptor.reflection.detail.fields[6]!);
+    }
+  },
   reflection: {
     name: "MethodDescriptor",
     fqn: "bebop.MethodDescriptor",
     kind: "message",
+    documentation: "Service method.\nThe `id` is MurmurHash3 of `/ServiceName/MethodName`, computed at compile\ntime. Gives a stable 32-bit routing key without transmitting the full name.",
     detail: {
       fields: [
-        { name: "name", index: 1, typeName: "string" },
-        { name: "documentation", index: 2, typeName: "string" },
-        { name: "request_type", index: 3, typeName: "TypeDescriptor" },
-        { name: "response_type", index: 4, typeName: "TypeDescriptor" },
-        { name: "method_type", index: 5, typeName: "MethodType" },
-        { name: "id", index: 6, typeName: "number" },
-        { name: "decorators", index: 7, typeName: "Array<DecoratorUsage>" },
+        {
+          name: "name",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "documentation",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "request_type",
+          index: 3,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+        },
+        {
+          name: "response_type",
+          index: 4,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+        },
+        {
+          name: "method_type",
+          index: 5,
+          typeName: "MethodType",
+          type: { kind: "defined", fqn: "bebop.MethodType" },
+        },
+        {
+          name: "id",
+          index: 6,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "MurmurHash3 of `/ServiceName/MethodName`.",
+        },
+        {
+          name: "decorators",
+          index: 7,
+          typeName: "Array<DecoratorUsage>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DecoratorUsage" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<MethodDescriptor, MethodDescriptorView>;
+  } as const,
+} satisfies BebopRecordCodec<MethodDescriptor, MethodDescriptorView>;
 
 /**
  * Enum definition body.
@@ -2118,19 +2844,55 @@ export const EnumDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<EnumDef>, visitor: BebopFieldVisitor<BebopInput<EnumDef>>): void {
+    visitor("baseType", value.baseType, EnumDef.reflection.detail.fields[0]!);
+    visitor("members", value.members, EnumDef.reflection.detail.fields[1]!);
+    visitor("isFlags", value.isFlags, EnumDef.reflection.detail.fields[2]!);
+  },
+  visitPresentFields(value: BebopInput<EnumDef>, visitor: BebopPresentFieldVisitor<BebopInput<EnumDef>>): void {
+    if (value.baseType !== undefined) {
+      visitor("baseType", value.baseType, EnumDef.reflection.detail.fields[0]!);
+    }
+    if (value.members !== undefined) {
+      visitor("members", value.members, EnumDef.reflection.detail.fields[1]!);
+    }
+    if (value.isFlags !== undefined) {
+      visitor("isFlags", value.isFlags, EnumDef.reflection.detail.fields[2]!);
+    }
+  },
   reflection: {
     name: "EnumDef",
     fqn: "bebop.EnumDef",
     kind: "message",
+    documentation: "Enum definition body.\nThe `base_type` indicates the declared integer width (e.g., `: uint8`).\nDefaults to `UINT32` when no suffix is specified. Valid base types:\n`BYTE`, `INT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64`.\nMember values are stored as uint64 and reinterpreted per `base_type`.",
     detail: {
       fields: [
-        { name: "base_type", index: 1, typeName: "TypeKind" },
-        { name: "members", index: 2, typeName: "Array<EnumMemberDescriptor>" },
-        { name: "is_flags", index: 3, typeName: "boolean" },
+        {
+          name: "base_type",
+          index: 1,
+          typeName: "TypeKind",
+          type: { kind: "defined", fqn: "bebop.TypeKind" },
+        },
+        {
+          name: "members",
+          index: 2,
+          typeName: "Array<EnumMemberDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.EnumMemberDescriptor" },
+          },
+        },
+        {
+          name: "is_flags",
+          index: 3,
+          typeName: "boolean",
+          type: { kind: "bool" },
+          documentation: "True when `@flags` is applied. Members are bit positions for OR.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<EnumDef, EnumDefView>;
+  } as const,
+} satisfies BebopRecordCodec<EnumDef, EnumDefView>;
 
 /**
  * Struct definition body.
@@ -2262,19 +3024,56 @@ export const StructDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<StructDef>, visitor: BebopFieldVisitor<BebopInput<StructDef>>): void {
+    visitor("fields", value.fields, StructDef.reflection.detail.fields[0]!);
+    visitor("isMutable", value.isMutable, StructDef.reflection.detail.fields[1]!);
+    visitor("fixedSize", value.fixedSize, StructDef.reflection.detail.fields[2]!);
+  },
+  visitPresentFields(value: BebopInput<StructDef>, visitor: BebopPresentFieldVisitor<BebopInput<StructDef>>): void {
+    if (value.fields !== undefined) {
+      visitor("fields", value.fields, StructDef.reflection.detail.fields[0]!);
+    }
+    if (value.isMutable !== undefined) {
+      visitor("isMutable", value.isMutable, StructDef.reflection.detail.fields[1]!);
+    }
+    if (value.fixedSize !== undefined) {
+      visitor("fixedSize", value.fixedSize, StructDef.reflection.detail.fields[2]!);
+    }
+  },
   reflection: {
     name: "StructDef",
     fqn: "bebop.StructDef",
     kind: "message",
+    documentation: "Struct definition body.\nFields encode positionally: bytes concatenated in declaration order,\nno tags, no length prefix (for fixed-size structs). Variable-size structs\nget a u32 byte-length prefix.",
     detail: {
       fields: [
-        { name: "fields", index: 1, typeName: "Array<FieldDescriptor>" },
-        { name: "is_mutable", index: 2, typeName: "boolean" },
-        { name: "fixed_size", index: 3, typeName: "number" },
+        {
+          name: "fields",
+          index: 1,
+          typeName: "Array<FieldDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.FieldDescriptor" },
+          },
+        },
+        {
+          name: "is_mutable",
+          index: 2,
+          typeName: "boolean",
+          type: { kind: "bool" },
+          documentation: "True when declared with `mut`. Mutable structs allow field reassignment.",
+        },
+        {
+          name: "fixed_size",
+          index: 3,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "Total wire bytes when all fields are fixed-size. Zero when any field\nis variable-size. Generators use this to pre-allocate buffers.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<StructDef, StructDefView>;
+  } as const,
+} satisfies BebopRecordCodec<StructDef, StructDefView>;
 
 /**
  * Message definition body.
@@ -2365,17 +3164,34 @@ export const MessageDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<MessageDef>, visitor: BebopFieldVisitor<BebopInput<MessageDef>>): void {
+    visitor("fields", value.fields, MessageDef.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<MessageDef>, visitor: BebopPresentFieldVisitor<BebopInput<MessageDef>>): void {
+    if (value.fields !== undefined) {
+      visitor("fields", value.fields, MessageDef.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "MessageDef",
     fqn: "bebop.MessageDef",
     kind: "message",
+    documentation: "Message definition body.\nFields encode as tagged pairs (index, value), terminated by zero byte.\nFields can be added or removed without breaking existing decoders.",
     detail: {
       fields: [
-        { name: "fields", index: 1, typeName: "Array<FieldDescriptor>" },
+        {
+          name: "fields",
+          index: 1,
+          typeName: "Array<FieldDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.FieldDescriptor" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<MessageDef, MessageDefView>;
+  } as const,
+} satisfies BebopRecordCodec<MessageDef, MessageDefView>;
 
 /**
  * Union definition body.
@@ -2466,17 +3282,34 @@ export const UnionDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<UnionDef>, visitor: BebopFieldVisitor<BebopInput<UnionDef>>): void {
+    visitor("branches", value.branches, UnionDef.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<UnionDef>, visitor: BebopPresentFieldVisitor<BebopInput<UnionDef>>): void {
+    if (value.branches !== undefined) {
+      visitor("branches", value.branches, UnionDef.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "UnionDef",
     fqn: "bebop.UnionDef",
     kind: "message",
+    documentation: "Union definition body.\nWire encoding: u32 byte_length, discriminator byte, branch payload.\nDecoders read the length to skip unknown discriminators.",
     detail: {
       fields: [
-        { name: "branches", index: 1, typeName: "Array<UnionBranchDescriptor>" },
+        {
+          name: "branches",
+          index: 1,
+          typeName: "Array<UnionBranchDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.UnionBranchDescriptor" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<UnionDef, UnionDefView>;
+  } as const,
+} satisfies BebopRecordCodec<UnionDef, UnionDefView>;
 
 /**
  * Service definition body.
@@ -2563,17 +3396,34 @@ export const ServiceDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<ServiceDef>, visitor: BebopFieldVisitor<BebopInput<ServiceDef>>): void {
+    visitor("methods", value.methods, ServiceDef.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<ServiceDef>, visitor: BebopPresentFieldVisitor<BebopInput<ServiceDef>>): void {
+    if (value.methods !== undefined) {
+      visitor("methods", value.methods, ServiceDef.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "ServiceDef",
     fqn: "bebop.ServiceDef",
     kind: "message",
+    documentation: "Service definition body.",
     detail: {
       fields: [
-        { name: "methods", index: 1, typeName: "Array<MethodDescriptor>" },
+        {
+          name: "methods",
+          index: 1,
+          typeName: "Array<MethodDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.MethodDescriptor" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<ServiceDef, ServiceDefView>;
+  } as const,
+} satisfies BebopRecordCodec<ServiceDef, ServiceDefView>;
 
 /**
  * Const definition body.
@@ -2684,18 +3534,41 @@ export const ConstDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<ConstDef>, visitor: BebopFieldVisitor<BebopInput<ConstDef>>): void {
+    visitor("type", value.type, ConstDef.reflection.detail.fields[0]!);
+    visitor("value", value.value, ConstDef.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<ConstDef>, visitor: BebopPresentFieldVisitor<BebopInput<ConstDef>>): void {
+    if (value.type !== undefined) {
+      visitor("type", value.type, ConstDef.reflection.detail.fields[0]!);
+    }
+    if (value.value !== undefined) {
+      visitor("value", value.value, ConstDef.reflection.detail.fields[1]!);
+    }
+  },
   reflection: {
     name: "ConstDef",
     fqn: "bebop.ConstDef",
     kind: "message",
+    documentation: "Const definition body.\nConstants are evaluated at parse time. String constants support\nenvironment variable substitution:\n```bebop\nconst API_KEY : string = $(API_KEY);\n```\nThe LiteralValue's `raw_value` preserves `$(API_KEY)` while `string_value`\nholds the expanded result.",
     detail: {
       fields: [
-        { name: "type", index: 1, typeName: "TypeDescriptor" },
-        { name: "value", index: 2, typeName: "LiteralValue" },
+        {
+          name: "type",
+          index: 1,
+          typeName: "TypeDescriptor",
+          type: { kind: "defined", fqn: "bebop.TypeDescriptor" },
+        },
+        {
+          name: "value",
+          index: 2,
+          typeName: "LiteralValue",
+          type: { kind: "defined", fqn: "bebop.LiteralValue" },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<ConstDef, ConstDefView>;
+  } as const,
+} satisfies BebopRecordCodec<ConstDef, ConstDefView>;
 
 /**
  * Decorator parameter definition.
@@ -2894,22 +3767,89 @@ export const DecoratorParamDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<DecoratorParamDef>, visitor: BebopFieldVisitor<BebopInput<DecoratorParamDef>>): void {
+    visitor("name", value.name, DecoratorParamDef.reflection.detail.fields[0]!);
+    visitor("description", value.description, DecoratorParamDef.reflection.detail.fields[1]!);
+    visitor("type", value.type, DecoratorParamDef.reflection.detail.fields[2]!);
+    visitor("required", value.required, DecoratorParamDef.reflection.detail.fields[3]!);
+    visitor("defaultValue", value.defaultValue, DecoratorParamDef.reflection.detail.fields[4]!);
+    visitor("allowedValues", value.allowedValues, DecoratorParamDef.reflection.detail.fields[5]!);
+  },
+  visitPresentFields(value: BebopInput<DecoratorParamDef>, visitor: BebopPresentFieldVisitor<BebopInput<DecoratorParamDef>>): void {
+    if (value.name !== undefined) {
+      visitor("name", value.name, DecoratorParamDef.reflection.detail.fields[0]!);
+    }
+    if (value.description !== undefined) {
+      visitor("description", value.description, DecoratorParamDef.reflection.detail.fields[1]!);
+    }
+    if (value.type !== undefined) {
+      visitor("type", value.type, DecoratorParamDef.reflection.detail.fields[2]!);
+    }
+    if (value.required !== undefined) {
+      visitor("required", value.required, DecoratorParamDef.reflection.detail.fields[3]!);
+    }
+    if (value.defaultValue !== undefined) {
+      visitor("defaultValue", value.defaultValue, DecoratorParamDef.reflection.detail.fields[4]!);
+    }
+    if (value.allowedValues !== undefined) {
+      visitor("allowedValues", value.allowedValues, DecoratorParamDef.reflection.detail.fields[5]!);
+    }
+  },
   reflection: {
     name: "DecoratorParamDef",
     fqn: "bebop.DecoratorParamDef",
     kind: "message",
+    documentation: "Decorator parameter definition.\nDefines the schema for one argument a decorator accepts:\n```bebop\n#decorator(validate) {\n  param min!: float64       // required, no default\n  param max?: float64 = 100 // optional, default 100\n  param mode?: string in [\"strict\", \"lenient\"]\n}\n```",
     detail: {
       fields: [
-        { name: "name", index: 1, typeName: "string" },
-        { name: "description", index: 2, typeName: "string" },
-        { name: "type", index: 3, typeName: "TypeKind" },
-        { name: "required", index: 4, typeName: "boolean" },
-        { name: "default_value", index: 5, typeName: "LiteralValue" },
-        { name: "allowed_values", index: 6, typeName: "Array<LiteralValue>" },
+        {
+          name: "name",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "description",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Description from the `///` comment preceding this param.",
+        },
+        {
+          name: "type",
+          index: 3,
+          typeName: "TypeKind",
+          type: { kind: "defined", fqn: "bebop.TypeKind" },
+          documentation: "Must be a scalar TypeKind.",
+        },
+        {
+          name: "required",
+          index: 4,
+          typeName: "boolean",
+          type: { kind: "bool" },
+          documentation: "True for required (`!`) params, false for optional (`?`).",
+        },
+        {
+          name: "default_value",
+          index: 5,
+          typeName: "LiteralValue",
+          type: { kind: "defined", fqn: "bebop.LiteralValue" },
+          documentation: "Default value for optional params. Absent for required params.",
+        },
+        {
+          name: "allowed_values",
+          index: 6,
+          typeName: "Array<LiteralValue>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.LiteralValue" },
+          },
+          documentation: "Allowed-value constraint from `in [...]`. When non-empty, arguments\nmust match one of these values.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<DecoratorParamDef, DecoratorParamDefView>;
+  } as const,
+} satisfies BebopRecordCodec<DecoratorParamDef, DecoratorParamDefView>;
 
 /**
  * Decorator definition body.
@@ -3078,21 +4018,78 @@ export const DecoratorDef = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<DecoratorDef>, visitor: BebopFieldVisitor<BebopInput<DecoratorDef>>): void {
+    visitor("targets", value.targets, DecoratorDef.reflection.detail.fields[0]!);
+    visitor("allowMultiple", value.allowMultiple, DecoratorDef.reflection.detail.fields[1]!);
+    visitor("params", value.params, DecoratorDef.reflection.detail.fields[2]!);
+    visitor("validateSource", value.validateSource, DecoratorDef.reflection.detail.fields[3]!);
+    visitor("exportSource", value.exportSource, DecoratorDef.reflection.detail.fields[4]!);
+  },
+  visitPresentFields(value: BebopInput<DecoratorDef>, visitor: BebopPresentFieldVisitor<BebopInput<DecoratorDef>>): void {
+    if (value.targets !== undefined) {
+      visitor("targets", value.targets, DecoratorDef.reflection.detail.fields[0]!);
+    }
+    if (value.allowMultiple !== undefined) {
+      visitor("allowMultiple", value.allowMultiple, DecoratorDef.reflection.detail.fields[1]!);
+    }
+    if (value.params !== undefined) {
+      visitor("params", value.params, DecoratorDef.reflection.detail.fields[2]!);
+    }
+    if (value.validateSource !== undefined) {
+      visitor("validateSource", value.validateSource, DecoratorDef.reflection.detail.fields[3]!);
+    }
+    if (value.exportSource !== undefined) {
+      visitor("exportSource", value.exportSource, DecoratorDef.reflection.detail.fields[4]!);
+    }
+  },
   reflection: {
     name: "DecoratorDef",
     fqn: "bebop.DecoratorDef",
     kind: "message",
+    documentation: "Decorator definition body.\nDescribes the decorator contract: which elements it can target, what\nparameters it accepts, and optional Lua source for validate/export.",
     detail: {
       fields: [
-        { name: "targets", index: 1, typeName: "DecoratorTarget" },
-        { name: "allow_multiple", index: 2, typeName: "boolean" },
-        { name: "params", index: 3, typeName: "Array<DecoratorParamDef>" },
-        { name: "validate_source", index: 4, typeName: "string" },
-        { name: "export_source", index: 5, typeName: "string" },
+        {
+          name: "targets",
+          index: 1,
+          typeName: "DecoratorTarget",
+          type: { kind: "defined", fqn: "bebop.DecoratorTarget" },
+          documentation: "Bitmask of DecoratorTarget values this decorator may apply to.",
+        },
+        {
+          name: "allow_multiple",
+          index: 2,
+          typeName: "boolean",
+          type: { kind: "bool" },
+          documentation: "When true, the decorator can appear multiple times on the same target.",
+        },
+        {
+          name: "params",
+          index: 3,
+          typeName: "Array<DecoratorParamDef>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DecoratorParamDef" },
+          },
+        },
+        {
+          name: "validate_source",
+          index: 4,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Lua source for validate block. Runs at compile time to reject invalid\nusages. Absent when the decorator has no validate block.",
+        },
+        {
+          name: "export_source",
+          index: 5,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Lua source for export block. Produces key-value metadata stored in\nDecoratorUsage.export_data. Absent when no export block.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<DecoratorDef, DecoratorDefView>;
+  } as const,
+} satisfies BebopRecordCodec<DecoratorDef, DecoratorDefView>;
 
 /**
  * Named definition.
@@ -3419,30 +4416,171 @@ export const DefinitionDescriptor = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<DefinitionDescriptor>, visitor: BebopFieldVisitor<BebopInput<DefinitionDescriptor>>): void {
+    visitor("kind", value.kind, DefinitionDescriptor.reflection.detail.fields[0]!);
+    visitor("name", value.name, DefinitionDescriptor.reflection.detail.fields[1]!);
+    visitor("fqn", value.fqn, DefinitionDescriptor.reflection.detail.fields[2]!);
+    visitor("documentation", value.documentation, DefinitionDescriptor.reflection.detail.fields[3]!);
+    visitor("visibility", value.visibility, DefinitionDescriptor.reflection.detail.fields[4]!);
+    visitor("decorators", value.decorators, DefinitionDescriptor.reflection.detail.fields[5]!);
+    visitor("nested", value.nested, DefinitionDescriptor.reflection.detail.fields[6]!);
+    visitor("enumDef", value.enumDef, DefinitionDescriptor.reflection.detail.fields[7]!);
+    visitor("structDef", value.structDef, DefinitionDescriptor.reflection.detail.fields[8]!);
+    visitor("messageDef", value.messageDef, DefinitionDescriptor.reflection.detail.fields[9]!);
+    visitor("unionDef", value.unionDef, DefinitionDescriptor.reflection.detail.fields[10]!);
+    visitor("serviceDef", value.serviceDef, DefinitionDescriptor.reflection.detail.fields[11]!);
+    visitor("constDef", value.constDef, DefinitionDescriptor.reflection.detail.fields[12]!);
+    visitor("decoratorDef", value.decoratorDef, DefinitionDescriptor.reflection.detail.fields[13]!);
+  },
+  visitPresentFields(value: BebopInput<DefinitionDescriptor>, visitor: BebopPresentFieldVisitor<BebopInput<DefinitionDescriptor>>): void {
+    if (value.kind !== undefined) {
+      visitor("kind", value.kind, DefinitionDescriptor.reflection.detail.fields[0]!);
+    }
+    if (value.name !== undefined) {
+      visitor("name", value.name, DefinitionDescriptor.reflection.detail.fields[1]!);
+    }
+    if (value.fqn !== undefined) {
+      visitor("fqn", value.fqn, DefinitionDescriptor.reflection.detail.fields[2]!);
+    }
+    if (value.documentation !== undefined) {
+      visitor("documentation", value.documentation, DefinitionDescriptor.reflection.detail.fields[3]!);
+    }
+    if (value.visibility !== undefined) {
+      visitor("visibility", value.visibility, DefinitionDescriptor.reflection.detail.fields[4]!);
+    }
+    if (value.decorators !== undefined) {
+      visitor("decorators", value.decorators, DefinitionDescriptor.reflection.detail.fields[5]!);
+    }
+    if (value.nested !== undefined) {
+      visitor("nested", value.nested, DefinitionDescriptor.reflection.detail.fields[6]!);
+    }
+    if (value.enumDef !== undefined) {
+      visitor("enumDef", value.enumDef, DefinitionDescriptor.reflection.detail.fields[7]!);
+    }
+    if (value.structDef !== undefined) {
+      visitor("structDef", value.structDef, DefinitionDescriptor.reflection.detail.fields[8]!);
+    }
+    if (value.messageDef !== undefined) {
+      visitor("messageDef", value.messageDef, DefinitionDescriptor.reflection.detail.fields[9]!);
+    }
+    if (value.unionDef !== undefined) {
+      visitor("unionDef", value.unionDef, DefinitionDescriptor.reflection.detail.fields[10]!);
+    }
+    if (value.serviceDef !== undefined) {
+      visitor("serviceDef", value.serviceDef, DefinitionDescriptor.reflection.detail.fields[11]!);
+    }
+    if (value.constDef !== undefined) {
+      visitor("constDef", value.constDef, DefinitionDescriptor.reflection.detail.fields[12]!);
+    }
+    if (value.decoratorDef !== undefined) {
+      visitor("decoratorDef", value.decoratorDef, DefinitionDescriptor.reflection.detail.fields[13]!);
+    }
+  },
   reflection: {
     name: "DefinitionDescriptor",
     fqn: "bebop.DefinitionDescriptor",
     kind: "message",
+    documentation: "Named definition.\nContainer for all definition kinds. The `kind` field selects which body\nfield is populated. Exactly one body is present per definition.\nThe `name` field is the simple identifier from source (`ChatMessage`).\nThe `fqn` includes package and parent scopes (`myapp.Outer.ChatMessage`).\nNested definitions (types declared inside struct/message/union bodies)\nlive in the `nested` array. Inline union branch definitions also appear\nthere. Each nested definition has its own FQN encoding the full path.",
     detail: {
       fields: [
-        { name: "kind", index: 1, typeName: "DefinitionKind" },
-        { name: "name", index: 2, typeName: "string" },
-        { name: "fqn", index: 3, typeName: "string" },
-        { name: "documentation", index: 4, typeName: "string" },
-        { name: "visibility", index: 5, typeName: "Visibility" },
-        { name: "decorators", index: 6, typeName: "Array<DecoratorUsage>" },
-        { name: "nested", index: 7, typeName: "Array<DefinitionDescriptor>" },
-        { name: "enum_def", index: 8, typeName: "EnumDef" },
-        { name: "struct_def", index: 9, typeName: "StructDef" },
-        { name: "message_def", index: 10, typeName: "MessageDef" },
-        { name: "union_def", index: 11, typeName: "UnionDef" },
-        { name: "service_def", index: 12, typeName: "ServiceDef" },
-        { name: "const_def", index: 13, typeName: "ConstDef" },
-        { name: "decorator_def", index: 14, typeName: "DecoratorDef" },
+        {
+          name: "kind",
+          index: 1,
+          typeName: "DefinitionKind",
+          type: { kind: "defined", fqn: "bebop.DefinitionKind" },
+        },
+        {
+          name: "name",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Simple name as declared in source.",
+        },
+        {
+          name: "fqn",
+          index: 3,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Fully-qualified name including package and parent scopes.",
+        },
+        {
+          name: "documentation",
+          index: 4,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Text from preceding `///` comments in source.",
+        },
+        {
+          name: "visibility",
+          index: 5,
+          typeName: "Visibility",
+          type: { kind: "defined", fqn: "bebop.Visibility" },
+        },
+        {
+          name: "decorators",
+          index: 6,
+          typeName: "Array<DecoratorUsage>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DecoratorUsage" },
+          },
+        },
+        {
+          name: "nested",
+          index: 7,
+          typeName: "Array<DefinitionDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DefinitionDescriptor" },
+          },
+          documentation: "Types declared inside this definition's body.",
+        },
+        {
+          name: "enum_def",
+          index: 8,
+          typeName: "EnumDef",
+          type: { kind: "defined", fqn: "bebop.EnumDef" },
+        },
+        {
+          name: "struct_def",
+          index: 9,
+          typeName: "StructDef",
+          type: { kind: "defined", fqn: "bebop.StructDef" },
+        },
+        {
+          name: "message_def",
+          index: 10,
+          typeName: "MessageDef",
+          type: { kind: "defined", fqn: "bebop.MessageDef" },
+        },
+        {
+          name: "union_def",
+          index: 11,
+          typeName: "UnionDef",
+          type: { kind: "defined", fqn: "bebop.UnionDef" },
+        },
+        {
+          name: "service_def",
+          index: 12,
+          typeName: "ServiceDef",
+          type: { kind: "defined", fqn: "bebop.ServiceDef" },
+        },
+        {
+          name: "const_def",
+          index: 13,
+          typeName: "ConstDef",
+          type: { kind: "defined", fqn: "bebop.ConstDef" },
+        },
+        {
+          name: "decorator_def",
+          index: 14,
+          typeName: "DecoratorDef",
+          type: { kind: "defined", fqn: "bebop.DecoratorDef" },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<DefinitionDescriptor, DefinitionDescriptorView>;
+  } as const,
+} satisfies BebopRecordCodec<DefinitionDescriptor, DefinitionDescriptorView>;
 
 /**
  * Source location for a descriptor element.
@@ -3622,21 +4760,86 @@ export const Location = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Location>, visitor: BebopFieldVisitor<BebopInput<Location>>): void {
+    visitor("path", value.path, Location.reflection.detail.fields[0]!);
+    visitor("span", value.span, Location.reflection.detail.fields[1]!);
+    visitor("leadingComments", value.leadingComments, Location.reflection.detail.fields[2]!);
+    visitor("trailingComments", value.trailingComments, Location.reflection.detail.fields[3]!);
+    visitor("detachedComments", value.detachedComments, Location.reflection.detail.fields[4]!);
+  },
+  visitPresentFields(value: BebopInput<Location>, visitor: BebopPresentFieldVisitor<BebopInput<Location>>): void {
+    if (value.path !== undefined) {
+      visitor("path", value.path, Location.reflection.detail.fields[0]!);
+    }
+    if (value.span !== undefined) {
+      visitor("span", value.span, Location.reflection.detail.fields[1]!);
+    }
+    if (value.leadingComments !== undefined) {
+      visitor("leadingComments", value.leadingComments, Location.reflection.detail.fields[2]!);
+    }
+    if (value.trailingComments !== undefined) {
+      visitor("trailingComments", value.trailingComments, Location.reflection.detail.fields[3]!);
+    }
+    if (value.detachedComments !== undefined) {
+      visitor("detachedComments", value.detachedComments, Location.reflection.detail.fields[4]!);
+    }
+  },
   reflection: {
     name: "Location",
     fqn: "bebop.Location",
     kind: "message",
+    documentation: "Source location for a descriptor element.\nMaps descriptor elements to source positions and comments. Used for\nerror reporting, documentation extraction, and IDE features.",
     detail: {
       fields: [
-        { name: "path", index: 1, typeName: "Int32Array" },
-        { name: "span", index: 2, typeName: "Int32Array" },
-        { name: "leading_comments", index: 3, typeName: "string" },
-        { name: "trailing_comments", index: 4, typeName: "string" },
-        { name: "detached_comments", index: 5, typeName: "Array<string>" },
+        {
+          name: "path",
+          index: 1,
+          typeName: "Int32Array",
+          type: {
+            kind: "array",
+            element: { kind: "int32" },
+          },
+          documentation: "Path into the descriptor tree. Encoded as pairs of (field_tag, index):\n```\n[5, 0]       -> schema.definitions[0]\n[5, 0, 1, 2] -> schema.definitions[0].fields[2]\n[5, 1, 2, 0] -> schema.definitions[1].members[0]\n```\nField tags correspond to definition body field indices\n(StructDef.fields = 1, EnumDef.members = 2, etc.).",
+        },
+        {
+          name: "span",
+          index: 2,
+          typeName: "Int32Array",
+          type: {
+            kind: "fixed_array",
+            length: 4,
+            element: { kind: "int32" },
+          },
+          documentation: "Source span as `[start_line, start_col, end_line, end_col]`.\nAll values 1-based. Columns count characters, tabs advance to\nnext multiple of 4.",
+        },
+        {
+          name: "leading_comments",
+          index: 3,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Comments on adjacent preceding lines with no blank line separation.",
+        },
+        {
+          name: "trailing_comments",
+          index: 4,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Comment on the same line after the element or after an opening brace.",
+        },
+        {
+          name: "detached_comments",
+          index: 5,
+          typeName: "Array<string>",
+          type: {
+            kind: "array",
+            element: { kind: "string" },
+          },
+          documentation: "Comment groups separated from the element by blank lines.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Location, LocationView>;
+  } as const,
+} satisfies BebopRecordCodec<Location, LocationView>;
 
 /**
  * Source code info for a schema.
@@ -3729,17 +4932,34 @@ export const SourceCodeInfo = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<SourceCodeInfo>, visitor: BebopFieldVisitor<BebopInput<SourceCodeInfo>>): void {
+    visitor("locations", value.locations, SourceCodeInfo.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<SourceCodeInfo>, visitor: BebopPresentFieldVisitor<BebopInput<SourceCodeInfo>>): void {
+    if (value.locations !== undefined) {
+      visitor("locations", value.locations, SourceCodeInfo.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "SourceCodeInfo",
     fqn: "bebop.SourceCodeInfo",
     kind: "message",
+    documentation: "Source code info for a schema.\nOne Location entry per locatable element. Includes definitions, fields,\nenum members, union branches, and service methods. Not every element\nhas a location.",
     detail: {
       fields: [
-        { name: "locations", index: 1, typeName: "Array<Location>" },
+        {
+          name: "locations",
+          index: 1,
+          typeName: "Array<Location>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.Location" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<SourceCodeInfo, SourceCodeInfoView>;
+  } as const,
+} satisfies BebopRecordCodec<SourceCodeInfo, SourceCodeInfoView>;
 
 /**
  * Descriptor for a single .bop source file.
@@ -3933,22 +5153,92 @@ export const SchemaDescriptor = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<SchemaDescriptor>, visitor: BebopFieldVisitor<BebopInput<SchemaDescriptor>>): void {
+    visitor("path", value.path, SchemaDescriptor.reflection.detail.fields[0]!);
+    visitor("package", value.package, SchemaDescriptor.reflection.detail.fields[1]!);
+    visitor("edition", value.edition, SchemaDescriptor.reflection.detail.fields[2]!);
+    visitor("imports", value.imports, SchemaDescriptor.reflection.detail.fields[3]!);
+    visitor("definitions", value.definitions, SchemaDescriptor.reflection.detail.fields[4]!);
+    visitor("sourceCodeInfo", value.sourceCodeInfo, SchemaDescriptor.reflection.detail.fields[5]!);
+  },
+  visitPresentFields(value: BebopInput<SchemaDescriptor>, visitor: BebopPresentFieldVisitor<BebopInput<SchemaDescriptor>>): void {
+    if (value.path !== undefined) {
+      visitor("path", value.path, SchemaDescriptor.reflection.detail.fields[0]!);
+    }
+    if (value.package !== undefined) {
+      visitor("package", value.package, SchemaDescriptor.reflection.detail.fields[1]!);
+    }
+    if (value.edition !== undefined) {
+      visitor("edition", value.edition, SchemaDescriptor.reflection.detail.fields[2]!);
+    }
+    if (value.imports !== undefined) {
+      visitor("imports", value.imports, SchemaDescriptor.reflection.detail.fields[3]!);
+    }
+    if (value.definitions !== undefined) {
+      visitor("definitions", value.definitions, SchemaDescriptor.reflection.detail.fields[4]!);
+    }
+    if (value.sourceCodeInfo !== undefined) {
+      visitor("sourceCodeInfo", value.sourceCodeInfo, SchemaDescriptor.reflection.detail.fields[5]!);
+    }
+  },
   reflection: {
     name: "SchemaDescriptor",
     fqn: "bebop.SchemaDescriptor",
     kind: "message",
+    documentation: "Descriptor for a single .bop source file.\nEach source file produces one SchemaDescriptor. Definitions are\ntopologically sorted: every type appears after the types it depends on.\nGenerators can emit types in array order without forward declarations.",
     detail: {
       fields: [
-        { name: "path", index: 1, typeName: "string" },
-        { name: "package", index: 2, typeName: "string" },
-        { name: "edition", index: 3, typeName: "Edition" },
-        { name: "imports", index: 4, typeName: "Array<string>" },
-        { name: "definitions", index: 5, typeName: "Array<DefinitionDescriptor>" },
-        { name: "source_code_info", index: 6, typeName: "SourceCodeInfo" },
+        {
+          name: "path",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "File path as provided to the compiler.",
+        },
+        {
+          name: "package",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "Package declaration from source. Absent when no package is declared.",
+        },
+        {
+          name: "edition",
+          index: 3,
+          typeName: "Edition",
+          type: { kind: "defined", fqn: "bebop.Edition" },
+        },
+        {
+          name: "imports",
+          index: 4,
+          typeName: "Array<string>",
+          type: {
+            kind: "array",
+            element: { kind: "string" },
+          },
+          documentation: "Import paths in source declaration order.",
+        },
+        {
+          name: "definitions",
+          index: 5,
+          typeName: "Array<DefinitionDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.DefinitionDescriptor" },
+          },
+          documentation: "All definitions in topological dependency order.",
+        },
+        {
+          name: "source_code_info",
+          index: 6,
+          typeName: "SourceCodeInfo",
+          type: { kind: "defined", fqn: "bebop.SourceCodeInfo" },
+          documentation: "Source code info. Only present when requested during compilation.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<SchemaDescriptor, SchemaDescriptorView>;
+  } as const,
+} satisfies BebopRecordCodec<SchemaDescriptor, SchemaDescriptorView>;
 
 /**
  * Root container for compiled schemas.
@@ -4043,14 +5333,31 @@ export const DescriptorSet = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<DescriptorSet>, visitor: BebopFieldVisitor<BebopInput<DescriptorSet>>): void {
+    visitor("schemas", value.schemas, DescriptorSet.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<DescriptorSet>, visitor: BebopPresentFieldVisitor<BebopInput<DescriptorSet>>): void {
+    if (value.schemas !== undefined) {
+      visitor("schemas", value.schemas, DescriptorSet.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "DescriptorSet",
     fqn: "bebop.DescriptorSet",
     kind: "message",
+    documentation: "Root container for compiled schemas.\nWritten to .bop.bin files or passed to code generators. Schemas are\nordered so imported schemas appear before schemas that import them.\nProcessing schemas[0..N] in order encounters dependencies before\nthey are referenced.",
     detail: {
       fields: [
-        { name: "schemas", index: 1, typeName: "Array<SchemaDescriptor>" },
+        {
+          name: "schemas",
+          index: 1,
+          typeName: "Array<SchemaDescriptor>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.SchemaDescriptor" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<DescriptorSet, DescriptorSetView>;
+  } as const,
+} satisfies BebopRecordCodec<DescriptorSet, DescriptorSetView>;

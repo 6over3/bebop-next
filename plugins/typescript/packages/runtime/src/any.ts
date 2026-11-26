@@ -92,9 +92,10 @@ export const BebopAny = {
     fqn: "bebop.Any",
     kind: "struct",
     detail: {
+      isMutable: false,
       fields: [
-        { name: "type_url", index: 0, typeName: "string" },
-        { name: "value", index: 0, typeName: "byte[]" },
+        { name: "type_url", index: 0, typeName: "string", type: { kind: "string" } },
+        { name: "value", index: 0, typeName: "byte[]", type: { kind: "array", element: { kind: "byte" } } },
       ],
     },
   },

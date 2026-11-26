@@ -15,6 +15,7 @@ import {
   LiteralKind,
 } from "@bebop/plugin";
 import { decode, encode } from "@bebop/runtime/codec";
+import { BebopDuration, BebopTimestamp } from "@bebop/runtime/temporal";
 import { IndentedStringBuilder } from "./indented-string-builder.js";
 
 type DefinitionInfo = {
@@ -22,6 +23,11 @@ type DefinitionInfo = {
   readonly typeName: string;
   readonly kind: DefinitionKind;
   readonly enumBaseType?: TypeKind;
+};
+
+type Documented = {
+  readonly documentation?: string | undefined;
+  readonly decorators?: readonly DecoratorUsage[] | undefined;
 };
 
 type FieldInfo = {
@@ -341,7 +347,7 @@ function deprecatedReason(decorators: readonly DecoratorUsage[] | undefined): st
 
 function writeDocComment(
   out: IndentedStringBuilder,
-  source: { readonly documentation?: string | undefined; readonly decorators?: readonly DecoratorUsage[] | undefined },
+  source: Documented,
 ): void {
   const lines = source.documentation?.split(/\r?\n/) ?? [];
   const reason = deprecatedReason(source.decorators);
@@ -356,6 +362,113 @@ function writeDocComment(
     out.line(` * ${line.replace(/\*\//g, "*\\/")}`);
   }
   out.line(" */");
+}
+
+const scalarKinds: Partial<Record<TypeKind, string>> = {
+  [TypeKind.BOOL]: "bool", [TypeKind.BYTE]: "byte", [TypeKind.INT8]: "int8",
+  [TypeKind.INT16]: "int16", [TypeKind.UINT16]: "uint16", [TypeKind.INT32]: "int32",
+  [TypeKind.UINT32]: "uint32", [TypeKind.INT64]: "int64", [TypeKind.UINT64]: "uint64",
+  [TypeKind.INT128]: "int128", [TypeKind.UINT128]: "uint128", [TypeKind.FLOAT16]: "float16",
+  [TypeKind.BFLOAT16]: "bfloat16", [TypeKind.FLOAT32]: "float32", [TypeKind.FLOAT64]: "float64",
+  [TypeKind.STRING]: "string", [TypeKind.UUID]: "uuid", [TypeKind.TIMESTAMP]: "timestamp",
+  [TypeKind.DURATION]: "duration",
+};
+
+function writeReflectionType(out: IndentedStringBuilder, property: string, type: TypeDescriptor): void {
+  const scalar = scalarKinds[required(type.kind, "reflection type missing kind")];
+  if (scalar !== undefined) {
+    out.line(`${property}: { kind: ${stringLiteral(scalar)} },`);
+    return;
+  }
+  if (type.kind === TypeKind.DEFINED) {
+    out.line(`${property}: { kind: "defined", fqn: ${stringLiteral(required(type.definedFqn, "defined type missing fqn"))} },`);
+    return;
+  }
+  out.block(`${property}:`, (body) => {
+    switch (type.kind) {
+      case TypeKind.ARRAY:
+        body.line('kind: "array",');
+        writeReflectionType(body, "element", required(type.arrayElement, "array missing element"));
+        break;
+      case TypeKind.FIXED_ARRAY:
+        body.line('kind: "fixed_array",');
+        body.line(`length: ${required(type.fixedArraySize, "fixed array missing length")},`);
+        writeReflectionType(body, "element", required(type.fixedArrayElement, "fixed array missing element"));
+        break;
+      case TypeKind.MAP:
+        body.line('kind: "map",');
+        writeReflectionType(body, "key", required(type.mapKey, "map missing key"));
+        writeReflectionType(body, "value", required(type.mapValue, "map missing value"));
+        break;
+      default:
+        throw new CodegenError(`unsupported reflection type ${String(type.kind)}`);
+    }
+  }, "},");
+}
+
+function reflectionLiteral(value: LiteralValue): string {
+  switch (value.kind) {
+    case LiteralKind.BOOL:
+      return `{ kind: "bool", value: ${value.boolValue === true} }`;
+    case LiteralKind.INT:
+      return `{ kind: "int", value: ${literalExpression(value, { kind: TypeKind.INT128 })} }`;
+    case LiteralKind.FLOAT:
+      return `{ kind: "float", value: ${numberLiteral(required(value.floatValue, "float literal missing value"))} }`;
+    case LiteralKind.STRING:
+      return `{ kind: "string", value: ${stringLiteral(required(value.stringValue, "string literal missing value"))} }`;
+    case LiteralKind.UUID:
+      return `{ kind: "uuid", value: ${stringLiteral(required(value.uuidValue, "uuid literal missing value"))} }`;
+    case LiteralKind.BYTES:
+      return `{ kind: "bytes", value: new Uint8Array([${[...(value.bytesValue ?? [])].join(", ")}]) }`;
+    case LiteralKind.TIMESTAMP: {
+      const wire = BebopTimestamp.toWire(required(value.timestampValue, "timestamp literal missing value"));
+      return `{ kind: "timestamp", seconds: ${wire.seconds}n, nanoseconds: ${wire.nanoseconds}, offsetMs: ${wire.offsetMs} }`;
+    }
+    case LiteralKind.DURATION: {
+      const wire = BebopDuration.toWire(required(value.durationValue, "duration literal missing value"));
+      return `{ kind: "duration", seconds: ${wire.seconds}n, nanoseconds: ${wire.nanoseconds} }`;
+    }
+    default:
+      throw new CodegenError(`unsupported reflection literal ${String(value.kind)}`);
+  }
+}
+
+function writeLiteralEntries(
+  out: IndentedStringBuilder,
+  property: string,
+  entries: Iterable<readonly [string, LiteralValue]>,
+): void {
+  out.line(`${property}: [`);
+  out.indented((array) => {
+    for (const [name, value] of entries) {
+      array.block("", (entry) => {
+        entry.line(`name: ${stringLiteral(name)},`);
+        entry.line(`value: ${reflectionLiteral(value)},`);
+      }, "},");
+    }
+  });
+  out.line("],");
+}
+
+function writeMetadata(out: IndentedStringBuilder, source: Documented): void {
+  if (source.documentation !== undefined && source.documentation.length !== 0) {
+    out.line(`documentation: ${stringLiteral(source.documentation)},`);
+  }
+  const decorators = source.decorators;
+  if (decorators === undefined || decorators.length === 0) {
+    return;
+  }
+  out.line("decorators: [");
+  out.indented((array) => {
+    for (const usage of decorators) {
+      array.block("", (decorator) => {
+        decorator.line(`fqn: ${stringLiteral(required(usage.fqn, "decorator missing fqn"))},`);
+        writeLiteralEntries(decorator, "arguments", (usage.args ?? []).map((arg) => [arg.name, arg.value]));
+        writeLiteralEntries(decorator, "exports", usage.exportData ?? []);
+      }, "},");
+    }
+  });
+  out.line("],");
 }
 
 function generateEnum(def: DefinitionDescriptor, schema: SchemaDescriptor, imports: ImportState): string {
@@ -380,15 +493,21 @@ function generateEnum(def: DefinitionDescriptor, schema: SchemaDescriptor, impor
     reflection.line(`name: ${stringLiteral(required(def.name, "enum missing name"))},`);
     reflection.line(`fqn: ${stringLiteral(required(def.fqn, `enum ${name} missing fqn`))},`);
     reflection.line('kind: "enum",');
+    writeMetadata(reflection, def);
     reflection.block("detail:", (detail) => {
       detail.line("members: [");
       detail.indented((array) => {
         for (const member of members) {
-          array.line(`{ name: ${stringLiteral(required(member.name, `enum ${name} member missing name`))}, value: ${enumMemberLiteral(required(member.value, `enum ${name} member missing value`), baseType)} },`);
+          array.block("", (entry) => {
+            entry.line(`name: ${stringLiteral(required(member.name, `enum ${name} member missing name`))},`);
+            entry.line(`value: ${enumMemberLiteral(required(member.value, `enum ${name} member missing value`), baseType)},`);
+            writeMetadata(entry, member);
+          }, "},");
         }
       });
       detail.line("],");
       detail.line(`isFlags: ${enumDef.isFlags === true},`);
+      detail.line(`baseType: ${stringLiteral(required(scalarKinds[baseType], "enum missing scalar base"))},`);
     }, "},");
   }, "} as const satisfies BebopTypeReflection;");
   return out.trimEnd().toString();
@@ -403,6 +522,9 @@ function generateRecord(
 ): string {
   const name = exportedTypeName(def, schema);
   requireGeneratedCodecImports(imports);
+  imports.runtimeTypes.add("BebopRecordCodec");
+  imports.runtimeTypes.add("BebopFieldVisitor");
+  imports.runtimeTypes.add("BebopPresentFieldVisitor");
   const mutable = kind === "message" || def.structDef?.isMutable === true;
   const fields = recordFields(def, kind).map((field) => fieldInfo(field, kind, state, imports, mutable));
   if (kind === "message") {
@@ -448,8 +570,9 @@ function generateRecord(
       writeMessageWrite(codec, name, wireFields, imports);
       writeMessageSize(codec, name, wireFields, imports);
     }
+    writeRecordVisitors(codec, name, fields, kind);
     writeReflection(codec, def, name, kind, fields);
-  }, `} satisfies BebopGeneratedCodec<${name}, ${name}View>;`);
+  }, `} satisfies BebopRecordCodec<${name}, ${name}View>;`);
   return out.trimEnd().toString();
 }
 
@@ -480,7 +603,6 @@ function writeGeneratedCodecConvenience(
 function requireGeneratedCodecImports(imports: ImportState): void {
   imports.runtimeValues.add("decode");
   imports.runtimeValues.add("encode");
-  imports.runtimeTypes.add("BebopGeneratedCodec");
   imports.runtimeTypes.add("BebopInput");
   imports.runtimeTypes.add("BebopReaderOptions");
 }
@@ -683,6 +805,39 @@ function writeMessageSize(
   }, "},");
 }
 
+function writeRecordVisitors(
+  codec: IndentedStringBuilder,
+  name: string,
+  fields: readonly FieldInfo[],
+  kind: "struct" | "message",
+): void {
+  for (const present of [false, true]) {
+    let method = "visitFields";
+    let visitorType = "BebopFieldVisitor";
+    if (present) {
+      method = "visitPresentFields";
+      visitorType = "BebopPresentFieldVisitor";
+    }
+    let value = "value";
+    let visitor = "visitor";
+    if (fields.length === 0) {
+      value = "_value";
+      visitor = "_visitor";
+    }
+    codec.block(`${method}(${value}: BebopInput<${name}>, ${visitor}: ${visitorType}<BebopInput<${name}>>): void`, (body) => {
+      for (const [index, field] of fields.entries()) {
+        const access = memberAccess(value, field.name);
+        const visit = `${visitor}(${stringLiteral(field.name)}, ${access}, ${name}.reflection.detail.fields[${index}]!);`;
+        if (present && kind === "message") {
+          body.block(`if (${access} !== undefined)`, (condition) => condition.line(visit));
+        } else {
+          body.line(visit);
+        }
+      }
+    }, "},");
+  }
+}
+
 function writeReflection(
   codec: IndentedStringBuilder,
   def: DefinitionDescriptor,
@@ -694,16 +849,26 @@ function writeReflection(
     reflection.line(`name: ${stringLiteral(required(def.name, `${kind} missing name`))},`);
     reflection.line(`fqn: ${stringLiteral(required(def.fqn, `${kind} ${name} missing fqn`))},`);
     reflection.line(`kind: ${stringLiteral(kind)},`);
+    writeMetadata(reflection, def);
     reflection.block("detail:", (detail) => {
       detail.line("fields: [");
       detail.indented((array) => {
         for (const field of fields) {
-          array.line(`{ name: ${stringLiteral(field.originalName)}, index: ${kind === "message" ? field.index : 0}, typeName: ${stringLiteral(field.typeName)} },`);
+          array.block("", (entry) => {
+            entry.line(`name: ${stringLiteral(field.originalName)},`);
+            entry.line(`index: ${field.index},`);
+            entry.line(`typeName: ${stringLiteral(field.typeName)},`);
+            writeReflectionType(entry, "type", field.type);
+            writeMetadata(entry, field.source);
+          }, "},");
         }
       });
       detail.line("],");
+      if (kind === "struct") {
+        detail.line(`isMutable: ${def.structDef?.isMutable === true},`);
+      }
     }, "},");
-  }, "},");
+  }, "} as const,");
 }
 
 function generateUnion(
@@ -714,6 +879,7 @@ function generateUnion(
 ): string {
   const name = exportedTypeName(def, schema);
   requireGeneratedCodecImports(imports);
+  imports.runtimeTypes.add("BebopGeneratedCodec");
   imports.runtimeValues.add("BebopReader");
   const branches = required(def.unionDef, `union ${name} missing body`).branches ?? [];
   const branchInfos = branches.map((branch) => unionBranchInfo(branch, name, state, imports));
@@ -841,16 +1007,23 @@ function generateUnion(
       reflection.line(`name: ${stringLiteral(required(def.name, "union missing name"))},`);
       reflection.line(`fqn: ${stringLiteral(required(def.fqn, `union ${name} missing fqn`))},`);
       reflection.line('kind: "union",');
+      writeMetadata(reflection, def);
       reflection.block("detail:", (detail) => {
         detail.line("branches: [");
         detail.indented((array) => {
-          for (const branch of branchInfos) {
-            array.line(`{ discriminator: ${branch.discriminator}, name: ${stringLiteral(branch.originalName)}, typeName: ${stringLiteral(branch.typeName)} },`);
+          for (const [index, branch] of branchInfos.entries()) {
+            array.block("", (entry) => {
+              entry.line(`discriminator: ${branch.discriminator},`);
+              entry.line(`name: ${stringLiteral(branch.originalName)},`);
+              entry.line(`typeName: ${stringLiteral(branch.typeName)},`);
+              entry.line(`fqn: ${stringLiteral(branch.fqn)},`);
+              writeMetadata(entry, branches[index]!);
+            }, "},");
           }
         });
         detail.line("],");
       }, "},");
-    }, "},");
+    }, "} as const,");
   }, `} satisfies BebopGeneratedCodec<${name}, ${name}View>;`);
   return out.trimEnd().toString();
 }
@@ -2006,7 +2179,7 @@ const runtimeModuleSymbols = {
   empty: ["BebopEmpty", "BebopEmptyView"],
   error: ["BebopRuntimeError"],
   message: ["BebopMessageView", "messageEncodedSize"],
-  reflection: ["BebopDefinitionKind", "BebopGeneratedCodec", "BebopReflectableCodec", "BebopTypeReflection"],
+  reflection: ["BebopDefinitionKind", "BebopFieldVisitor", "BebopGeneratedCodec", "BebopPresentFieldVisitor", "BebopRecordCodec", "BebopReflectableCodec", "BebopTypeReflection"],
   "rpc/batch": ["Batch", "BatchResults", "CallRef", "StreamRef"],
   "rpc/channel": [
     "BebopChannel", "ClientStreamCall", "DuplexStreamCall", "RpcResponse", "StreamResponse",

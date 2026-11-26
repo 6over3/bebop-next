@@ -4,7 +4,7 @@
 
 import { decode, encode, type BebopInput } from "./codec.js";
 import { messageEncodedSize, type BebopMessageView } from "./message.js";
-import type { BebopGeneratedCodec, BebopTypeReflection } from "./reflection.js";
+import type { BebopFieldVisitor, BebopGeneratedCodec, BebopPresentFieldVisitor, BebopRecordCodec, BebopTypeReflection } from "./reflection.js";
 import { BebopTimestamp } from "./temporal.js";
 import { BebopUUID } from "./uuid.js";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "./view.js";
@@ -36,22 +36,60 @@ export const StatusCodeReflection = {
   name: "StatusCode",
   fqn: "bebop.StatusCode",
   kind: "enum",
+  documentation: "Codes 0-16 align with gRPC. 17-255 are application-defined.",
   detail: {
     members: [
-      { name: "OK", value: 0 },
-      { name: "CANCELLED", value: 1 },
-      { name: "UNKNOWN", value: 2 },
-      { name: "INVALID_ARGUMENT", value: 3 },
-      { name: "DEADLINE_EXCEEDED", value: 4 },
-      { name: "NOT_FOUND", value: 5 },
-      { name: "PERMISSION_DENIED", value: 7 },
-      { name: "RESOURCE_EXHAUSTED", value: 8 },
-      { name: "UNIMPLEMENTED", value: 12 },
-      { name: "INTERNAL", value: 13 },
-      { name: "UNAVAILABLE", value: 14 },
-      { name: "UNAUTHENTICATED", value: 16 },
+      {
+        name: "OK",
+        value: 0,
+      },
+      {
+        name: "CANCELLED",
+        value: 1,
+      },
+      {
+        name: "UNKNOWN",
+        value: 2,
+      },
+      {
+        name: "INVALID_ARGUMENT",
+        value: 3,
+      },
+      {
+        name: "DEADLINE_EXCEEDED",
+        value: 4,
+      },
+      {
+        name: "NOT_FOUND",
+        value: 5,
+      },
+      {
+        name: "PERMISSION_DENIED",
+        value: 7,
+      },
+      {
+        name: "RESOURCE_EXHAUSTED",
+        value: 8,
+      },
+      {
+        name: "UNIMPLEMENTED",
+        value: 12,
+      },
+      {
+        name: "INTERNAL",
+        value: 13,
+      },
+      {
+        name: "UNAVAILABLE",
+        value: 14,
+      },
+      {
+        name: "UNAUTHENTICATED",
+        value: 16,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -90,16 +128,50 @@ export const FrameFlagsReflection = {
   name: "FrameFlags",
   fqn: "bebop.FrameFlags",
   kind: "enum",
+  documentation: "Combine with bitwise OR. ERROR and TRAILER each require END_STREAM.",
+  decorators: [
+    {
+      fqn: "bebop.flags",
+      arguments: [
+      ],
+      exports: [
+      ],
+    },
+  ],
   detail: {
     members: [
-      { name: "NONE", value: 0 },
-      { name: "END_STREAM", value: 1 },
-      { name: "ERROR", value: 2 },
-      { name: "COMPRESSED", value: 4 },
-      { name: "TRAILER", value: 8 },
-      { name: "CURSOR", value: 16 },
+      {
+        name: "NONE",
+        value: 0,
+      },
+      {
+        name: "END_STREAM",
+        value: 1,
+        documentation: "Last frame in this direction.",
+      },
+      {
+        name: "ERROR",
+        value: 2,
+        documentation: "Payload is an RpcError.",
+      },
+      {
+        name: "COMPRESSED",
+        value: 4,
+        documentation: "Payload is compressed. Algorithm negotiated via metadata.",
+      },
+      {
+        name: "TRAILER",
+        value: 8,
+        documentation: "Payload is a TrailingMetadata.",
+      },
+      {
+        name: "CURSOR",
+        value: 16,
+        documentation: "8-byte LE uint64 cursor follows the payload.",
+      },
     ],
     isFlags: true,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -117,12 +189,25 @@ export const MethodTypeReflection = {
   kind: "enum",
   detail: {
     members: [
-      { name: "UNARY", value: 0 },
-      { name: "SERVER_STREAM", value: 1 },
-      { name: "CLIENT_STREAM", value: 2 },
-      { name: "DUPLEX_STREAM", value: 3 },
+      {
+        name: "UNARY",
+        value: 0,
+      },
+      {
+        name: "SERVER_STREAM",
+        value: 1,
+      },
+      {
+        name: "CLIENT_STREAM",
+        value: 2,
+      },
+      {
+        name: "DUPLEX_STREAM",
+        value: 3,
+      },
     ],
     isFlags: false,
+    baseType: "byte",
   },
 } as const satisfies BebopTypeReflection;
 
@@ -211,19 +296,48 @@ export const FrameHeader = {
     size += 4;
     return size;
   },
+  visitFields(value: BebopInput<FrameHeader>, visitor: BebopFieldVisitor<BebopInput<FrameHeader>>): void {
+    visitor("length", value.length, FrameHeader.reflection.detail.fields[0]!);
+    visitor("flags", value.flags, FrameHeader.reflection.detail.fields[1]!);
+    visitor("streamId", value.streamId, FrameHeader.reflection.detail.fields[2]!);
+  },
+  visitPresentFields(value: BebopInput<FrameHeader>, visitor: BebopPresentFieldVisitor<BebopInput<FrameHeader>>): void {
+    visitor("length", value.length, FrameHeader.reflection.detail.fields[0]!);
+    visitor("flags", value.flags, FrameHeader.reflection.detail.fields[1]!);
+    visitor("streamId", value.streamId, FrameHeader.reflection.detail.fields[2]!);
+  },
   reflection: {
     name: "FrameHeader",
     fqn: "bebop.FrameHeader",
     kind: "struct",
+    documentation: "9 bytes, fixed layout, no tags. Precedes every payload on the wire.",
     detail: {
       fields: [
-        { name: "length", index: 0, typeName: "number" },
-        { name: "flags", index: 0, typeName: "FrameFlags" },
-        { name: "stream_id", index: 0, typeName: "number" },
+        {
+          name: "length",
+          index: 0,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "Payload byte count.",
+        },
+        {
+          name: "flags",
+          index: 0,
+          typeName: "FrameFlags",
+          type: { kind: "defined", fqn: "bebop.FrameFlags" },
+        },
+        {
+          name: "stream_id",
+          index: 0,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "0 when the transport already isolates calls (HTTP/2, separate connections).",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<FrameHeader, FrameHeaderView>;
+  } as const,
+} satisfies BebopRecordCodec<FrameHeader, FrameHeaderView>;
 
 /**
  * Sent once at the start of a binary transport call. On HTTP, these
@@ -374,20 +488,69 @@ export const CallHeader = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<CallHeader>, visitor: BebopFieldVisitor<BebopInput<CallHeader>>): void {
+    visitor("methodId", value.methodId, CallHeader.reflection.detail.fields[0]!);
+    visitor("deadline", value.deadline, CallHeader.reflection.detail.fields[1]!);
+    visitor("metadata", value.metadata, CallHeader.reflection.detail.fields[2]!);
+    visitor("cursor", value.cursor, CallHeader.reflection.detail.fields[3]!);
+  },
+  visitPresentFields(value: BebopInput<CallHeader>, visitor: BebopPresentFieldVisitor<BebopInput<CallHeader>>): void {
+    if (value.methodId !== undefined) {
+      visitor("methodId", value.methodId, CallHeader.reflection.detail.fields[0]!);
+    }
+    if (value.deadline !== undefined) {
+      visitor("deadline", value.deadline, CallHeader.reflection.detail.fields[1]!);
+    }
+    if (value.metadata !== undefined) {
+      visitor("metadata", value.metadata, CallHeader.reflection.detail.fields[2]!);
+    }
+    if (value.cursor !== undefined) {
+      visitor("cursor", value.cursor, CallHeader.reflection.detail.fields[3]!);
+    }
+  },
   reflection: {
     name: "CallHeader",
     fqn: "bebop.CallHeader",
     kind: "message",
+    documentation: "Sent once at the start of a binary transport call. On HTTP, these\nfields map to URL path, headers, and the bebop-deadline header.",
     detail: {
       fields: [
-        { name: "method_id", index: 1, typeName: "number" },
-        { name: "deadline", index: 2, typeName: "BebopTimestamp" },
-        { name: "metadata", index: 3, typeName: "Map<string, string>" },
-        { name: "cursor", index: 4, typeName: "bigint" },
+        {
+          name: "method_id",
+          index: 1,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "MurmurHash3 of /ServiceName/MethodName.",
+        },
+        {
+          name: "deadline",
+          index: 2,
+          typeName: "BebopTimestamp",
+          type: { kind: "timestamp" },
+          documentation: "Absolute timestamp. Omit for no deadline.",
+        },
+        {
+          name: "metadata",
+          index: 3,
+          typeName: "Map<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+          documentation: "Keys: ASCII lowercase, digits, hyphens, underscores.\nKeys starting with \"bebop-\" are reserved.",
+        },
+        {
+          name: "cursor",
+          index: 4,
+          typeName: "bigint",
+          type: { kind: "uint64" },
+          documentation: "Stream resume position. 0 = start from beginning.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<CallHeader, CallHeaderView>;
+  } as const,
+} satisfies BebopRecordCodec<CallHeader, CallHeaderView>;
 
 /**
  * Payload of an ERROR frame. On error, response metadata goes here
@@ -509,19 +672,55 @@ export const RpcError = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<RpcError>, visitor: BebopFieldVisitor<BebopInput<RpcError>>): void {
+    visitor("code", value.code, RpcError.reflection.detail.fields[0]!);
+    visitor("detail", value.detail, RpcError.reflection.detail.fields[1]!);
+    visitor("metadata", value.metadata, RpcError.reflection.detail.fields[2]!);
+  },
+  visitPresentFields(value: BebopInput<RpcError>, visitor: BebopPresentFieldVisitor<BebopInput<RpcError>>): void {
+    if (value.code !== undefined) {
+      visitor("code", value.code, RpcError.reflection.detail.fields[0]!);
+    }
+    if (value.detail !== undefined) {
+      visitor("detail", value.detail, RpcError.reflection.detail.fields[1]!);
+    }
+    if (value.metadata !== undefined) {
+      visitor("metadata", value.metadata, RpcError.reflection.detail.fields[2]!);
+    }
+  },
   reflection: {
     name: "RpcError",
     fqn: "bebop.RpcError",
     kind: "message",
+    documentation: "Payload of an ERROR frame. On error, response metadata goes here\ninstead of in a separate TrailingMetadata frame.",
     detail: {
       fields: [
-        { name: "code", index: 1, typeName: "StatusCode" },
-        { name: "detail", index: 2, typeName: "string" },
-        { name: "metadata", index: 3, typeName: "Map<string, string>" },
+        {
+          name: "code",
+          index: 1,
+          typeName: "StatusCode",
+          type: { kind: "defined", fqn: "bebop.StatusCode" },
+        },
+        {
+          name: "detail",
+          index: 2,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "metadata",
+          index: 3,
+          typeName: "Map<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<RpcError, RpcErrorView>;
+  } as const,
+} satisfies BebopRecordCodec<RpcError, RpcErrorView>;
 
 /**
  * Payload of a TRAILER frame. Sent after the last response data frame.
@@ -609,17 +808,35 @@ export const TrailingMetadata = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<TrailingMetadata>, visitor: BebopFieldVisitor<BebopInput<TrailingMetadata>>): void {
+    visitor("metadata", value.metadata, TrailingMetadata.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<TrailingMetadata>, visitor: BebopPresentFieldVisitor<BebopInput<TrailingMetadata>>): void {
+    if (value.metadata !== undefined) {
+      visitor("metadata", value.metadata, TrailingMetadata.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "TrailingMetadata",
     fqn: "bebop.TrailingMetadata",
     kind: "message",
+    documentation: "Payload of a TRAILER frame. Sent after the last response data frame.",
     detail: {
       fields: [
-        { name: "metadata", index: 1, typeName: "Map<string, string>" },
+        {
+          name: "metadata",
+          index: 1,
+          typeName: "Map<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<TrailingMetadata, TrailingMetadataView>;
+  } as const,
+} satisfies BebopRecordCodec<TrailingMetadata, TrailingMetadataView>;
 
 export type MethodInfo = {
   readonly name: string;
@@ -716,21 +933,63 @@ export const MethodInfo = {
     size += 5 + utf8ByteLength(value.responseTypeUrl);
     return size;
   },
+  visitFields(value: BebopInput<MethodInfo>, visitor: BebopFieldVisitor<BebopInput<MethodInfo>>): void {
+    visitor("name", value.name, MethodInfo.reflection.detail.fields[0]!);
+    visitor("methodId", value.methodId, MethodInfo.reflection.detail.fields[1]!);
+    visitor("methodType", value.methodType, MethodInfo.reflection.detail.fields[2]!);
+    visitor("requestTypeUrl", value.requestTypeUrl, MethodInfo.reflection.detail.fields[3]!);
+    visitor("responseTypeUrl", value.responseTypeUrl, MethodInfo.reflection.detail.fields[4]!);
+  },
+  visitPresentFields(value: BebopInput<MethodInfo>, visitor: BebopPresentFieldVisitor<BebopInput<MethodInfo>>): void {
+    visitor("name", value.name, MethodInfo.reflection.detail.fields[0]!);
+    visitor("methodId", value.methodId, MethodInfo.reflection.detail.fields[1]!);
+    visitor("methodType", value.methodType, MethodInfo.reflection.detail.fields[2]!);
+    visitor("requestTypeUrl", value.requestTypeUrl, MethodInfo.reflection.detail.fields[3]!);
+    visitor("responseTypeUrl", value.responseTypeUrl, MethodInfo.reflection.detail.fields[4]!);
+  },
   reflection: {
     name: "MethodInfo",
     fqn: "bebop.MethodInfo",
     kind: "struct",
     detail: {
       fields: [
-        { name: "name", index: 0, typeName: "string" },
-        { name: "method_id", index: 0, typeName: "number" },
-        { name: "method_type", index: 0, typeName: "MethodType" },
-        { name: "request_type_url", index: 0, typeName: "string" },
-        { name: "response_type_url", index: 0, typeName: "string" },
+        {
+          name: "name",
+          index: 0,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "method_id",
+          index: 0,
+          typeName: "number",
+          type: { kind: "uint32" },
+        },
+        {
+          name: "method_type",
+          index: 0,
+          typeName: "MethodType",
+          type: { kind: "defined", fqn: "bebop.MethodType" },
+        },
+        {
+          name: "request_type_url",
+          index: 0,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "e.g. \"type.bebop.sh/myapp.HelloRequest\"",
+        },
+        {
+          name: "response_type_url",
+          index: 0,
+          typeName: "string",
+          type: { kind: "string" },
+          documentation: "e.g. \"type.bebop.sh/myapp.HelloResponse\"",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<MethodInfo, MethodInfoView>;
+  } as const,
+} satisfies BebopRecordCodec<MethodInfo, MethodInfoView>;
 
 export type ServiceInfo = {
   readonly name: string;
@@ -803,18 +1062,40 @@ export const ServiceInfo = {
     }
     return size;
   },
+  visitFields(value: BebopInput<ServiceInfo>, visitor: BebopFieldVisitor<BebopInput<ServiceInfo>>): void {
+    visitor("name", value.name, ServiceInfo.reflection.detail.fields[0]!);
+    visitor("methods", value.methods, ServiceInfo.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<ServiceInfo>, visitor: BebopPresentFieldVisitor<BebopInput<ServiceInfo>>): void {
+    visitor("name", value.name, ServiceInfo.reflection.detail.fields[0]!);
+    visitor("methods", value.methods, ServiceInfo.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "ServiceInfo",
     fqn: "bebop.ServiceInfo",
     kind: "struct",
     detail: {
       fields: [
-        { name: "name", index: 0, typeName: "string" },
-        { name: "methods", index: 0, typeName: "ReadonlyArray<MethodInfo>" },
+        {
+          name: "name",
+          index: 0,
+          typeName: "string",
+          type: { kind: "string" },
+        },
+        {
+          name: "methods",
+          index: 0,
+          typeName: "ReadonlyArray<MethodInfo>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.MethodInfo" },
+          },
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<ServiceInfo, ServiceInfoView>;
+  } as const,
+} satisfies BebopRecordCodec<ServiceInfo, ServiceInfoView>;
 
 /**
  * Method ID 0. Request: bebop.Empty. Servers that don't support
@@ -887,17 +1168,33 @@ export const DiscoveryResponse = {
     }
     return size;
   },
+  visitFields(value: BebopInput<DiscoveryResponse>, visitor: BebopFieldVisitor<BebopInput<DiscoveryResponse>>): void {
+    visitor("services", value.services, DiscoveryResponse.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<DiscoveryResponse>, visitor: BebopPresentFieldVisitor<BebopInput<DiscoveryResponse>>): void {
+    visitor("services", value.services, DiscoveryResponse.reflection.detail.fields[0]!);
+  },
   reflection: {
     name: "DiscoveryResponse",
     fqn: "bebop.DiscoveryResponse",
     kind: "struct",
+    documentation: "Method ID 0. Request: bebop.Empty. Servers that don't support\ndiscovery return UNIMPLEMENTED.",
     detail: {
       fields: [
-        { name: "services", index: 0, typeName: "ReadonlyArray<ServiceInfo>" },
+        {
+          name: "services",
+          index: 0,
+          typeName: "ReadonlyArray<ServiceInfo>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.ServiceInfo" },
+          },
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<DiscoveryResponse, DiscoveryResponseView>;
+  } as const,
+} satisfies BebopRecordCodec<DiscoveryResponse, DiscoveryResponseView>;
 
 /**
  * When input_from >= 0, the server pipes the first payload from the
@@ -1002,20 +1299,61 @@ export const BatchCall = {
     size += 4;
     return size;
   },
+  visitFields(value: BebopInput<BatchCall>, visitor: BebopFieldVisitor<BebopInput<BatchCall>>): void {
+    visitor("callId", value.callId, BatchCall.reflection.detail.fields[0]!);
+    visitor("methodId", value.methodId, BatchCall.reflection.detail.fields[1]!);
+    visitor("payload", value.payload, BatchCall.reflection.detail.fields[2]!);
+    visitor("inputFrom", value.inputFrom, BatchCall.reflection.detail.fields[3]!);
+  },
+  visitPresentFields(value: BebopInput<BatchCall>, visitor: BebopPresentFieldVisitor<BebopInput<BatchCall>>): void {
+    visitor("callId", value.callId, BatchCall.reflection.detail.fields[0]!);
+    visitor("methodId", value.methodId, BatchCall.reflection.detail.fields[1]!);
+    visitor("payload", value.payload, BatchCall.reflection.detail.fields[2]!);
+    visitor("inputFrom", value.inputFrom, BatchCall.reflection.detail.fields[3]!);
+  },
   reflection: {
     name: "BatchCall",
     fqn: "bebop.BatchCall",
     kind: "struct",
+    documentation: "When input_from >= 0, the server pipes the first payload from the\nreferenced call's result as this call's request bytes (payload field\nis ignored). When input_from is -1, payload is used directly.",
     detail: {
       fields: [
-        { name: "call_id", index: 0, typeName: "number" },
-        { name: "method_id", index: 0, typeName: "number" },
-        { name: "payload", index: 0, typeName: "Uint8Array" },
-        { name: "input_from", index: 0, typeName: "number" },
+        {
+          name: "call_id",
+          index: 0,
+          typeName: "number",
+          type: { kind: "int32" },
+          documentation: "Zero-indexed, unique within the batch.",
+        },
+        {
+          name: "method_id",
+          index: 0,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "MurmurHash3 of /ServiceName/MethodName.",
+        },
+        {
+          name: "payload",
+          index: 0,
+          typeName: "Uint8Array",
+          type: {
+            kind: "array",
+            element: { kind: "byte" },
+          },
+          documentation: "Wire-encoded request. Ignored when input_from >= 0.",
+        },
+        {
+          name: "input_from",
+          index: 0,
+          typeName: "number",
+          type: { kind: "int32" },
+          documentation: "Forward result of this call_id as input. -1 = use payload.",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<BatchCall, BatchCallView>;
+  } as const,
+} satisfies BebopRecordCodec<BatchCall, BatchCallView>;
 
 /**
  * Method ID 1. The server parallelizes independent calls and resolves
@@ -1108,18 +1446,46 @@ export const BatchRequest = {
     }
     return size;
   },
+  visitFields(value: BebopInput<BatchRequest>, visitor: BebopFieldVisitor<BebopInput<BatchRequest>>): void {
+    visitor("calls", value.calls, BatchRequest.reflection.detail.fields[0]!);
+    visitor("metadata", value.metadata, BatchRequest.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<BatchRequest>, visitor: BebopPresentFieldVisitor<BebopInput<BatchRequest>>): void {
+    visitor("calls", value.calls, BatchRequest.reflection.detail.fields[0]!);
+    visitor("metadata", value.metadata, BatchRequest.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "BatchRequest",
     fqn: "bebop.BatchRequest",
     kind: "struct",
+    documentation: "Method ID 1. The server parallelizes independent calls and resolves\ninput_from dependencies between layers. Only unary and server-stream\nmethods are supported; client-stream and duplex return INVALID_ARGUMENT.",
     detail: {
       fields: [
-        { name: "calls", index: 0, typeName: "ReadonlyArray<BatchCall>" },
-        { name: "metadata", index: 0, typeName: "ReadonlyMap<string, string>" },
+        {
+          name: "calls",
+          index: 0,
+          typeName: "ReadonlyArray<BatchCall>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.BatchCall" },
+          },
+        },
+        {
+          name: "metadata",
+          index: 0,
+          typeName: "ReadonlyMap<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+          documentation: "Applied to every call in the batch.",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<BatchRequest, BatchRequestView>;
+  } as const,
+} satisfies BebopRecordCodec<BatchRequest, BatchRequestView>;
 
 /**
  * One element per unary response. All buffered elements for server-stream.
@@ -1205,18 +1571,48 @@ export const BatchSuccess = {
     }
     return size;
   },
+  visitFields(value: BebopInput<BatchSuccess>, visitor: BebopFieldVisitor<BebopInput<BatchSuccess>>): void {
+    visitor("payloads", value.payloads, BatchSuccess.reflection.detail.fields[0]!);
+    visitor("metadata", value.metadata, BatchSuccess.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<BatchSuccess>, visitor: BebopPresentFieldVisitor<BebopInput<BatchSuccess>>): void {
+    visitor("payloads", value.payloads, BatchSuccess.reflection.detail.fields[0]!);
+    visitor("metadata", value.metadata, BatchSuccess.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "BatchSuccess",
     fqn: "bebop.BatchSuccess",
     kind: "struct",
+    documentation: "One element per unary response. All buffered elements for server-stream.",
     detail: {
       fields: [
-        { name: "payloads", index: 0, typeName: "ReadonlyArray<Uint8Array>" },
-        { name: "metadata", index: 0, typeName: "ReadonlyMap<string, string>" },
+        {
+          name: "payloads",
+          index: 0,
+          typeName: "ReadonlyArray<Uint8Array>",
+          type: {
+            kind: "array",
+            element: {
+              kind: "array",
+              element: { kind: "byte" },
+            },
+          },
+        },
+        {
+          name: "metadata",
+          index: 0,
+          typeName: "ReadonlyMap<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<BatchSuccess, BatchSuccessView>;
+  } as const,
+} satisfies BebopRecordCodec<BatchSuccess, BatchSuccessView>;
 
 export type BatchOutcome =
   | { readonly kind: "unknown"; readonly discriminator: number; readonly data: Uint8Array }
@@ -1330,11 +1726,21 @@ export const BatchOutcome = {
     kind: "union",
     detail: {
       branches: [
-        { discriminator: 1, name: "Success", typeName: "BatchSuccess" },
-        { discriminator: 2, name: "Error", typeName: "RpcError" },
+        {
+          discriminator: 1,
+          name: "Success",
+          typeName: "BatchSuccess",
+          fqn: "bebop.BatchSuccess",
+        },
+        {
+          discriminator: 2,
+          name: "Error",
+          typeName: "RpcError",
+          fqn: "bebop.RpcError",
+        },
       ],
     },
-  },
+  } as const,
 } satisfies BebopGeneratedCodec<BatchOutcome, BatchOutcomeView>;
 
 /**
@@ -1408,18 +1814,38 @@ export const BatchResult = {
     size += BatchOutcome.encodedSize(value.outcome);
     return size;
   },
+  visitFields(value: BebopInput<BatchResult>, visitor: BebopFieldVisitor<BebopInput<BatchResult>>): void {
+    visitor("callId", value.callId, BatchResult.reflection.detail.fields[0]!);
+    visitor("outcome", value.outcome, BatchResult.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<BatchResult>, visitor: BebopPresentFieldVisitor<BebopInput<BatchResult>>): void {
+    visitor("callId", value.callId, BatchResult.reflection.detail.fields[0]!);
+    visitor("outcome", value.outcome, BatchResult.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "BatchResult",
     fqn: "bebop.BatchResult",
     kind: "struct",
+    documentation: "Results in the same order as calls in the request.",
     detail: {
       fields: [
-        { name: "call_id", index: 0, typeName: "number" },
-        { name: "outcome", index: 0, typeName: "BatchOutcome" },
+        {
+          name: "call_id",
+          index: 0,
+          typeName: "number",
+          type: { kind: "int32" },
+        },
+        {
+          name: "outcome",
+          index: 0,
+          typeName: "BatchOutcome",
+          type: { kind: "defined", fqn: "bebop.BatchOutcome" },
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<BatchResult, BatchResultView>;
+  } as const,
+} satisfies BebopRecordCodec<BatchResult, BatchResultView>;
 
 /**
  * If a call fails, dependent calls (via input_from) also fail.
@@ -1490,17 +1916,33 @@ export const BatchResponse = {
     }
     return size;
   },
+  visitFields(value: BebopInput<BatchResponse>, visitor: BebopFieldVisitor<BebopInput<BatchResponse>>): void {
+    visitor("results", value.results, BatchResponse.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<BatchResponse>, visitor: BebopPresentFieldVisitor<BebopInput<BatchResponse>>): void {
+    visitor("results", value.results, BatchResponse.reflection.detail.fields[0]!);
+  },
   reflection: {
     name: "BatchResponse",
     fqn: "bebop.BatchResponse",
     kind: "struct",
+    documentation: "If a call fails, dependent calls (via input_from) also fail.",
     detail: {
       fields: [
-        { name: "results", index: 0, typeName: "ReadonlyArray<BatchResult>" },
+        {
+          name: "results",
+          index: 0,
+          typeName: "ReadonlyArray<BatchResult>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.BatchResult" },
+          },
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<BatchResponse, BatchResponseView>;
+  } as const,
+} satisfies BebopRecordCodec<BatchResponse, BatchResponseView>;
 
 /**
  * Method ID 2 request. Wraps any unary or batch call for async execution.
@@ -1694,22 +2136,94 @@ export const FutureDispatchRequest = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<FutureDispatchRequest>, visitor: BebopFieldVisitor<BebopInput<FutureDispatchRequest>>): void {
+    visitor("methodId", value.methodId, FutureDispatchRequest.reflection.detail.fields[0]!);
+    visitor("payload", value.payload, FutureDispatchRequest.reflection.detail.fields[1]!);
+    visitor("idempotencyKey", value.idempotencyKey, FutureDispatchRequest.reflection.detail.fields[2]!);
+    visitor("metadata", value.metadata, FutureDispatchRequest.reflection.detail.fields[3]!);
+    visitor("deadline", value.deadline, FutureDispatchRequest.reflection.detail.fields[4]!);
+    visitor("discardResult", value.discardResult, FutureDispatchRequest.reflection.detail.fields[5]!);
+  },
+  visitPresentFields(value: BebopInput<FutureDispatchRequest>, visitor: BebopPresentFieldVisitor<BebopInput<FutureDispatchRequest>>): void {
+    if (value.methodId !== undefined) {
+      visitor("methodId", value.methodId, FutureDispatchRequest.reflection.detail.fields[0]!);
+    }
+    if (value.payload !== undefined) {
+      visitor("payload", value.payload, FutureDispatchRequest.reflection.detail.fields[1]!);
+    }
+    if (value.idempotencyKey !== undefined) {
+      visitor("idempotencyKey", value.idempotencyKey, FutureDispatchRequest.reflection.detail.fields[2]!);
+    }
+    if (value.metadata !== undefined) {
+      visitor("metadata", value.metadata, FutureDispatchRequest.reflection.detail.fields[3]!);
+    }
+    if (value.deadline !== undefined) {
+      visitor("deadline", value.deadline, FutureDispatchRequest.reflection.detail.fields[4]!);
+    }
+    if (value.discardResult !== undefined) {
+      visitor("discardResult", value.discardResult, FutureDispatchRequest.reflection.detail.fields[5]!);
+    }
+  },
   reflection: {
     name: "FutureDispatchRequest",
     fqn: "bebop.FutureDispatchRequest",
     kind: "message",
+    documentation: "Method ID 2 request. Wraps any unary or batch call for async execution.\nThe server runs the inner call in the background and returns a handle\nimmediately. Use FutureResolveRequest (method 3) to receive results.",
     detail: {
       fields: [
-        { name: "method_id", index: 1, typeName: "number" },
-        { name: "payload", index: 2, typeName: "Uint8Array" },
-        { name: "idempotency_key", index: 3, typeName: "BebopUUID" },
-        { name: "metadata", index: 4, typeName: "Map<string, string>" },
-        { name: "deadline", index: 5, typeName: "BebopTimestamp" },
-        { name: "discard_result", index: 6, typeName: "boolean" },
+        {
+          name: "method_id",
+          index: 1,
+          typeName: "number",
+          type: { kind: "uint32" },
+          documentation: "MurmurHash3 of /ServiceName/MethodName for the inner call.",
+        },
+        {
+          name: "payload",
+          index: 2,
+          typeName: "Uint8Array",
+          type: {
+            kind: "array",
+            element: { kind: "byte" },
+          },
+          documentation: "Wire-encoded request for the inner call.",
+        },
+        {
+          name: "idempotency_key",
+          index: 3,
+          typeName: "BebopUUID",
+          type: { kind: "uuid" },
+          documentation: "Client-assigned dedup key. If a pending or completed future with the\nsame key exists, the server returns its handle instead of dispatching\nagain. Omit for no deduplication.",
+        },
+        {
+          name: "metadata",
+          index: 4,
+          typeName: "Map<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+          documentation: "Metadata forwarded to the inner call's RpcContext.",
+        },
+        {
+          name: "deadline",
+          index: 5,
+          typeName: "BebopTimestamp",
+          type: { kind: "timestamp" },
+          documentation: "Absolute deadline for the inner call. Omit for no deadline.",
+        },
+        {
+          name: "discard_result",
+          index: 6,
+          typeName: "boolean",
+          type: { kind: "bool" },
+          documentation: "When true, the server discards the result after delivering it to\nactive resolve streams. Rehydration is unavailable. Omit or false\nfor default retention.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<FutureDispatchRequest, FutureDispatchRequestView>;
+  } as const,
+} satisfies BebopRecordCodec<FutureDispatchRequest, FutureDispatchRequestView>;
 
 /**
  * Method ID 2 response. Returned immediately after dispatch.
@@ -1777,17 +2291,31 @@ export const FutureHandle = {
     size += 16;
     return size;
   },
+  visitFields(value: BebopInput<FutureHandle>, visitor: BebopFieldVisitor<BebopInput<FutureHandle>>): void {
+    visitor("id", value.id, FutureHandle.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<FutureHandle>, visitor: BebopPresentFieldVisitor<BebopInput<FutureHandle>>): void {
+    visitor("id", value.id, FutureHandle.reflection.detail.fields[0]!);
+  },
   reflection: {
     name: "FutureHandle",
     fqn: "bebop.FutureHandle",
     kind: "struct",
+    documentation: "Method ID 2 response. Returned immediately after dispatch.",
     detail: {
       fields: [
-        { name: "id", index: 0, typeName: "BebopUUID" },
+        {
+          name: "id",
+          index: 0,
+          typeName: "BebopUUID",
+          type: { kind: "uuid" },
+          documentation: "Server-generated, unguessable identifier for the dispatched future.",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<FutureHandle, FutureHandleView>;
+  } as const,
+} satisfies BebopRecordCodec<FutureHandle, FutureHandleView>;
 
 /**
  * Method ID 3 request. Opens a server-stream that pushes FutureResult
@@ -1879,17 +2407,35 @@ export const FutureResolveRequest = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<FutureResolveRequest>, visitor: BebopFieldVisitor<BebopInput<FutureResolveRequest>>): void {
+    visitor("ids", value.ids, FutureResolveRequest.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<FutureResolveRequest>, visitor: BebopPresentFieldVisitor<BebopInput<FutureResolveRequest>>): void {
+    if (value.ids !== undefined) {
+      visitor("ids", value.ids, FutureResolveRequest.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "FutureResolveRequest",
     fqn: "bebop.FutureResolveRequest",
     kind: "message",
+    documentation: "Method ID 3 request. Opens a server-stream that pushes FutureResult\nas futures complete. On reconnection, pass IDs of still-pending futures;\nthe server pushes any already-completed results first, then continues\npushing as remaining futures finish.",
     detail: {
       fields: [
-        { name: "ids", index: 1, typeName: "Array<BebopUUID>" },
+        {
+          name: "ids",
+          index: 1,
+          typeName: "Array<BebopUUID>",
+          type: {
+            kind: "array",
+            element: { kind: "uuid" },
+          },
+          documentation: "Future IDs to subscribe to. Omit to receive all futures for this session.",
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<FutureResolveRequest, FutureResolveRequestView>;
+  } as const,
+} satisfies BebopRecordCodec<FutureResolveRequest, FutureResolveRequestView>;
 
 /**
  * Payload of a successfully completed future.
@@ -1975,18 +2521,47 @@ export const FutureSuccess = {
     }
     return size;
   },
+  visitFields(value: BebopInput<FutureSuccess>, visitor: BebopFieldVisitor<BebopInput<FutureSuccess>>): void {
+    visitor("payload", value.payload, FutureSuccess.reflection.detail.fields[0]!);
+    visitor("metadata", value.metadata, FutureSuccess.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<FutureSuccess>, visitor: BebopPresentFieldVisitor<BebopInput<FutureSuccess>>): void {
+    visitor("payload", value.payload, FutureSuccess.reflection.detail.fields[0]!);
+    visitor("metadata", value.metadata, FutureSuccess.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "FutureSuccess",
     fqn: "bebop.FutureSuccess",
     kind: "struct",
+    documentation: "Payload of a successfully completed future.",
     detail: {
       fields: [
-        { name: "payload", index: 0, typeName: "Uint8Array" },
-        { name: "metadata", index: 0, typeName: "ReadonlyMap<string, string>" },
+        {
+          name: "payload",
+          index: 0,
+          typeName: "Uint8Array",
+          type: {
+            kind: "array",
+            element: { kind: "byte" },
+          },
+          documentation: "Wire-encoded response from the inner call.",
+        },
+        {
+          name: "metadata",
+          index: 0,
+          typeName: "ReadonlyMap<string, string>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "string" },
+          },
+          documentation: "Response metadata set by the inner call's handler.",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<FutureSuccess, FutureSuccessView>;
+  } as const,
+} satisfies BebopRecordCodec<FutureSuccess, FutureSuccessView>;
 
 /**
  * Terminal state of a dispatched future.
@@ -2104,13 +2679,24 @@ export const FutureOutcome = {
     name: "FutureOutcome",
     fqn: "bebop.FutureOutcome",
     kind: "union",
+    documentation: "Terminal state of a dispatched future.",
     detail: {
       branches: [
-        { discriminator: 1, name: "Success", typeName: "FutureSuccess" },
-        { discriminator: 2, name: "Error", typeName: "RpcError" },
+        {
+          discriminator: 1,
+          name: "Success",
+          typeName: "FutureSuccess",
+          fqn: "bebop.FutureSuccess",
+        },
+        {
+          discriminator: 2,
+          name: "Error",
+          typeName: "RpcError",
+          fqn: "bebop.RpcError",
+        },
       ],
     },
-  },
+  } as const,
 } satisfies BebopGeneratedCodec<FutureOutcome, FutureOutcomeView>;
 
 /**
@@ -2190,18 +2776,40 @@ export const FutureResult = {
     size += FutureOutcome.encodedSize(value.outcome);
     return size;
   },
+  visitFields(value: BebopInput<FutureResult>, visitor: BebopFieldVisitor<BebopInput<FutureResult>>): void {
+    visitor("id", value.id, FutureResult.reflection.detail.fields[0]!);
+    visitor("outcome", value.outcome, FutureResult.reflection.detail.fields[1]!);
+  },
+  visitPresentFields(value: BebopInput<FutureResult>, visitor: BebopPresentFieldVisitor<BebopInput<FutureResult>>): void {
+    visitor("id", value.id, FutureResult.reflection.detail.fields[0]!);
+    visitor("outcome", value.outcome, FutureResult.reflection.detail.fields[1]!);
+  },
   reflection: {
     name: "FutureResult",
     fqn: "bebop.FutureResult",
     kind: "struct",
+    documentation: "Pushed on the Resolve stream (method 3) as each future completes.",
     detail: {
       fields: [
-        { name: "id", index: 0, typeName: "BebopUUID" },
-        { name: "outcome", index: 0, typeName: "FutureOutcome" },
+        {
+          name: "id",
+          index: 0,
+          typeName: "BebopUUID",
+          type: { kind: "uuid" },
+          documentation: "The future this result belongs to.",
+        },
+        {
+          name: "outcome",
+          index: 0,
+          typeName: "FutureOutcome",
+          type: { kind: "defined", fqn: "bebop.FutureOutcome" },
+          documentation: "Terminal outcome — success with payload or error.",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<FutureResult, FutureResultView>;
+  } as const,
+} satisfies BebopRecordCodec<FutureResult, FutureResultView>;
 
 /**
  * Method ID 4 request. Best-effort cancellation of a dispatched future.
@@ -2275,14 +2883,28 @@ export const FutureCancelRequest = {
     size += 16;
     return size;
   },
+  visitFields(value: BebopInput<FutureCancelRequest>, visitor: BebopFieldVisitor<BebopInput<FutureCancelRequest>>): void {
+    visitor("id", value.id, FutureCancelRequest.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<FutureCancelRequest>, visitor: BebopPresentFieldVisitor<BebopInput<FutureCancelRequest>>): void {
+    visitor("id", value.id, FutureCancelRequest.reflection.detail.fields[0]!);
+  },
   reflection: {
     name: "FutureCancelRequest",
     fqn: "bebop.FutureCancelRequest",
     kind: "struct",
+    documentation: "Method ID 4 request. Best-effort cancellation of a dispatched future.\nCancellation is advisory: the inner call may have already completed.\nReturns bebop.Empty on success. Returns NOT_FOUND if the future ID\nis unknown.",
     detail: {
       fields: [
-        { name: "id", index: 0, typeName: "BebopUUID" },
+        {
+          name: "id",
+          index: 0,
+          typeName: "BebopUUID",
+          type: { kind: "uuid" },
+          documentation: "The future to cancel.",
+        },
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<FutureCancelRequest, FutureCancelRequestView>;
+  } as const,
+} satisfies BebopRecordCodec<FutureCancelRequest, FutureCancelRequestView>;

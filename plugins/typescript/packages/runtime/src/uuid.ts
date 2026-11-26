@@ -88,6 +88,6 @@ export const BebopUUID = {
     name: "BebopUUID",
     fqn: "bebop.UUID",
     kind: "struct",
-    detail: { fields: [] },
+    detail: { fields: [], isMutable: false },
   },
 } satisfies BebopReflectableCodec<BebopUUID>;

@@ -34,6 +34,6 @@ export const BebopEmpty = {
     name: "BebopEmpty",
     fqn: "bebop.Empty",
     kind: "struct",
-    detail: { fields: [] },
+    detail: { fields: [], isMutable: false },
   },
 } satisfies BebopReflectableCodec<BebopEmpty>;

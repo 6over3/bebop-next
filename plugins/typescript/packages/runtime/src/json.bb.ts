@@ -4,7 +4,7 @@
 
 import { decode, encode, type BebopInput } from "./codec.js";
 import { messageEncodedSize, type BebopMessageView } from "./message.js";
-import type { BebopGeneratedCodec } from "./reflection.js";
+import type { BebopFieldVisitor, BebopGeneratedCodec, BebopPresentFieldVisitor, BebopRecordCodec } from "./reflection.js";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "./view.js";
 import { BebopReader, utf8ByteLength, type BebopReaderOptions, type BebopWriter } from "./wire.js";
 
@@ -61,16 +61,22 @@ export const Null = {
   encodedSize(_value: BebopInput<Null>): number {
     return 0;
   },
+  visitFields(_value: BebopInput<Null>, _visitor: BebopFieldVisitor<BebopInput<Null>>): void {
+  },
+  visitPresentFields(_value: BebopInput<Null>, _visitor: BebopPresentFieldVisitor<BebopInput<Null>>): void {
+  },
   reflection: {
     name: "Null",
     fqn: "bebop.Null",
     kind: "struct",
+    documentation: "JSON null. Empty struct, zero bytes on wire.",
     detail: {
       fields: [
       ],
+      isMutable: false,
     },
-  },
-} satisfies BebopGeneratedCodec<Null, NullView>;
+  } as const,
+} satisfies BebopRecordCodec<Null, NullView>;
 
 /**
  * JSON boolean.
@@ -151,17 +157,31 @@ export const Value_Bool = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Value_Bool>, visitor: BebopFieldVisitor<BebopInput<Value_Bool>>): void {
+    visitor("value", value.value, Value_Bool.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<Value_Bool>, visitor: BebopPresentFieldVisitor<BebopInput<Value_Bool>>): void {
+    if (value.value !== undefined) {
+      visitor("value", value.value, Value_Bool.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "Bool",
     fqn: "bebop.Value.Bool",
     kind: "message",
+    documentation: "JSON boolean.",
     detail: {
       fields: [
-        { name: "value", index: 1, typeName: "boolean" },
+        {
+          name: "value",
+          index: 1,
+          typeName: "boolean",
+          type: { kind: "bool" },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Value_Bool, Value_BoolView>;
+  } as const,
+} satisfies BebopRecordCodec<Value_Bool, Value_BoolView>;
 
 /**
  * JSON number. Stored as float64 (IEEE 754 double).
@@ -244,17 +264,31 @@ export const Value_Number = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Value_Number>, visitor: BebopFieldVisitor<BebopInput<Value_Number>>): void {
+    visitor("value", value.value, Value_Number.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<Value_Number>, visitor: BebopPresentFieldVisitor<BebopInput<Value_Number>>): void {
+    if (value.value !== undefined) {
+      visitor("value", value.value, Value_Number.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "Number",
     fqn: "bebop.Value.Number",
     kind: "message",
+    documentation: "JSON number. Stored as float64 (IEEE 754 double).\nIntegers up to 2^53 are exact. Larger integers lose precision.",
     detail: {
       fields: [
-        { name: "value", index: 1, typeName: "number" },
+        {
+          name: "value",
+          index: 1,
+          typeName: "number",
+          type: { kind: "float64" },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Value_Number, Value_NumberView>;
+  } as const,
+} satisfies BebopRecordCodec<Value_Number, Value_NumberView>;
 
 /**
  * JSON string. UTF-8 encoded.
@@ -335,17 +369,31 @@ export const Value_String = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Value_String>, visitor: BebopFieldVisitor<BebopInput<Value_String>>): void {
+    visitor("value", value.value, Value_String.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<Value_String>, visitor: BebopPresentFieldVisitor<BebopInput<Value_String>>): void {
+    if (value.value !== undefined) {
+      visitor("value", value.value, Value_String.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "String",
     fqn: "bebop.Value.String",
     kind: "message",
+    documentation: "JSON string. UTF-8 encoded.",
     detail: {
       fields: [
-        { name: "value", index: 1, typeName: "string" },
+        {
+          name: "value",
+          index: 1,
+          typeName: "string",
+          type: { kind: "string" },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Value_String, Value_StringView>;
+  } as const,
+} satisfies BebopRecordCodec<Value_String, Value_StringView>;
 
 /**
  * JSON array. Ordered list of values.
@@ -432,17 +480,34 @@ export const Value_List = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Value_List>, visitor: BebopFieldVisitor<BebopInput<Value_List>>): void {
+    visitor("values", value.values, Value_List.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<Value_List>, visitor: BebopPresentFieldVisitor<BebopInput<Value_List>>): void {
+    if (value.values !== undefined) {
+      visitor("values", value.values, Value_List.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "List",
     fqn: "bebop.Value.List",
     kind: "message",
+    documentation: "JSON array. Ordered list of values.",
     detail: {
       fields: [
-        { name: "values", index: 1, typeName: "Array<Value>" },
+        {
+          name: "values",
+          index: 1,
+          typeName: "Array<Value>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.Value" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Value_List, Value_ListView>;
+  } as const,
+} satisfies BebopRecordCodec<Value_List, Value_ListView>;
 
 /**
  * JSON object. Unordered string-keyed map.
@@ -530,17 +595,35 @@ export const Value_Map = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Value_Map>, visitor: BebopFieldVisitor<BebopInput<Value_Map>>): void {
+    visitor("fields", value.fields, Value_Map.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<Value_Map>, visitor: BebopPresentFieldVisitor<BebopInput<Value_Map>>): void {
+    if (value.fields !== undefined) {
+      visitor("fields", value.fields, Value_Map.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "Map",
     fqn: "bebop.Value.Map",
     kind: "message",
+    documentation: "JSON object. Unordered string-keyed map.",
     detail: {
       fields: [
-        { name: "fields", index: 1, typeName: "Map<string, Value>" },
+        {
+          name: "fields",
+          index: 1,
+          typeName: "Map<string, Value>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "defined", fqn: "bebop.Value" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Value_Map, Value_MapView>;
+  } as const,
+} satisfies BebopRecordCodec<Value_Map, Value_MapView>;
 
 /**
  * Dynamic JSON value.
@@ -780,17 +863,54 @@ export const Value = {
     name: "Value",
     fqn: "bebop.Value",
     kind: "union",
+    documentation: "Dynamic JSON value.\nRepresents any JSON value: null, boolean, number, string, array, or object.\nUse for dynamic data when the schema is unknown at compile time.\n```bebop\nmessage Event {\n  type(1): string;\n  payload(2): bebop.Value;  // arbitrary JSON\n}\n```",
     detail: {
       branches: [
-        { discriminator: 1, name: "Null", typeName: "Null" },
-        { discriminator: 2, name: "Bool", typeName: "Value_Bool" },
-        { discriminator: 3, name: "Number", typeName: "Value_Number" },
-        { discriminator: 4, name: "String", typeName: "Value_String" },
-        { discriminator: 5, name: "List", typeName: "Value_List" },
-        { discriminator: 6, name: "Map", typeName: "Value_Map" },
+        {
+          discriminator: 1,
+          name: "Null",
+          typeName: "Null",
+          fqn: "bebop.Null",
+          documentation: "JSON null.",
+        },
+        {
+          discriminator: 2,
+          name: "Bool",
+          typeName: "Value_Bool",
+          fqn: "bebop.Value.Bool",
+          documentation: "JSON boolean.",
+        },
+        {
+          discriminator: 3,
+          name: "Number",
+          typeName: "Value_Number",
+          fqn: "bebop.Value.Number",
+          documentation: "JSON number. Stored as float64 (IEEE 754 double).\nIntegers up to 2^53 are exact. Larger integers lose precision.",
+        },
+        {
+          discriminator: 4,
+          name: "String",
+          typeName: "Value_String",
+          fqn: "bebop.Value.String",
+          documentation: "JSON string. UTF-8 encoded.",
+        },
+        {
+          discriminator: 5,
+          name: "List",
+          typeName: "Value_List",
+          fqn: "bebop.Value.List",
+          documentation: "JSON array. Ordered list of values.",
+        },
+        {
+          discriminator: 6,
+          name: "Map",
+          typeName: "Value_Map",
+          fqn: "bebop.Value.Map",
+          documentation: "JSON object. Unordered string-keyed map.",
+        },
       ],
     },
-  },
+  } as const,
 } satisfies BebopGeneratedCodec<Value, ValueView>;
 
 /**
@@ -893,17 +1013,35 @@ export const Object = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<Object>, visitor: BebopFieldVisitor<BebopInput<Object>>): void {
+    visitor("fields", value.fields, Object.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<Object>, visitor: BebopPresentFieldVisitor<BebopInput<Object>>): void {
+    if (value.fields !== undefined) {
+      visitor("fields", value.fields, Object.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "Object",
     fqn: "bebop.Object",
     kind: "message",
+    documentation: "JSON object. Unordered map of string keys to dynamic values.\nEquivalent to `Value.Map` but as a standalone type. Use when you know\nthe value is an object (not null, bool, number, string, or list).\n```bebop\nmessage Request {\n  headers(1): bebop.Object;  // {\"Content-Type\": \"application/json\", ...}\n}\n```",
     detail: {
       fields: [
-        { name: "fields", index: 1, typeName: "Map<string, Value>" },
+        {
+          name: "fields",
+          index: 1,
+          typeName: "Map<string, Value>",
+          type: {
+            kind: "map",
+            key: { kind: "string" },
+            value: { kind: "defined", fqn: "bebop.Value" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<Object, ObjectView>;
+  } as const,
+} satisfies BebopRecordCodec<Object, ObjectView>;
 
 /**
  * JSON array. Ordered list of dynamic values.
@@ -994,14 +1132,31 @@ export const List = {
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
+  visitFields(value: BebopInput<List>, visitor: BebopFieldVisitor<BebopInput<List>>): void {
+    visitor("values", value.values, List.reflection.detail.fields[0]!);
+  },
+  visitPresentFields(value: BebopInput<List>, visitor: BebopPresentFieldVisitor<BebopInput<List>>): void {
+    if (value.values !== undefined) {
+      visitor("values", value.values, List.reflection.detail.fields[0]!);
+    }
+  },
   reflection: {
     name: "List",
     fqn: "bebop.List",
     kind: "message",
+    documentation: "JSON array. Ordered list of dynamic values.\nEquivalent to `Value.List` but as a standalone type. Use when you know\nthe value is an array.",
     detail: {
       fields: [
-        { name: "values", index: 1, typeName: "Array<Value>" },
+        {
+          name: "values",
+          index: 1,
+          typeName: "Array<Value>",
+          type: {
+            kind: "array",
+            element: { kind: "defined", fqn: "bebop.Value" },
+          },
+        },
       ],
     },
-  },
-} satisfies BebopGeneratedCodec<List, ListView>;
+  } as const,
+} satisfies BebopRecordCodec<List, ListView>;
