@@ -129,6 +129,7 @@ export class BebopViewReader extends BebopReader {
       decode,
       { options: this.options, depth: this.nestingDepth },
       elementSize,
+      skip,
     );
   }
 
@@ -153,6 +154,7 @@ export class BebopViewReader extends BebopReader {
       decode,
       { options: this.options, depth: this.nestingDepth },
       elementSize,
+      skip,
     );
   }
 
@@ -176,6 +178,7 @@ export class BebopViewReader extends BebopReader {
       decodeKey,
       decodeValue,
       { options: this.options, depth: this.nestingDepth },
+      skipValue,
     );
   }
 
@@ -218,6 +221,8 @@ export interface BebopArrayView<Value> extends Iterable<Value> {
   readonly encoded: Uint8Array;
   readonly length: number;
   readonly size: number;
+  /** Build byte offsets in caller-owned storage. Keep the storage unchanged while using the result. */
+  index(offsets: Uint32Array): BebopArrayView<Value>;
   at(index: number): Value | undefined;
   get(index: number): Value;
   toArray(): Value[];
@@ -231,9 +236,31 @@ class ArrayView<Value> implements BebopArrayView<Value> {
     private readonly decode: ViewDecoder<Value>,
     private readonly context: BebopViewContext,
     private readonly elementSize?: number,
+    private readonly skip: (reader: BebopViewReader) => void = decode,
+    private readonly offsets?: Uint32Array,
   ) {}
 
   get size(): number { return this.length; }
+
+  index(offsets: Uint32Array): BebopArrayView<Value> {
+    if (this.elementSize !== undefined) {
+      return this;
+    }
+    if (offsets.length <= this.length) {
+      throw new RangeError(`array index storage requires ${this.length + 1} offsets`);
+    }
+    const reader = new BebopViewReader(this.body, this.context.options, this.context.depth);
+    for (let index = 0; index < this.length; index++) {
+      offsets[index] = reader.position;
+      this.skip(reader);
+    }
+    offsets[this.length] = reader.position;
+    reader.finish();
+    return new ArrayView(
+      this.encoded, this.body, this.length, this.decode, this.context,
+      this.elementSize, this.skip, offsets.subarray(0, this.length + 1),
+    );
+  }
 
   at(index: number): Value | undefined {
     const normalized = index < 0 ? this.length + index : index;
@@ -244,6 +271,13 @@ class ArrayView<Value> implements BebopArrayView<Value> {
   get(index: number): Value {
     if (!Number.isInteger(index) || index < 0 || index >= this.length) {
       throw new RangeError(`array index is out of bounds: ${index}`);
+    }
+    if (this.offsets !== undefined) {
+      return this.decode(new BebopViewReader(
+        this.body.subarray(this.offsets[index]!, this.offsets[index + 1]!),
+        this.context.options,
+        this.context.depth,
+      ));
     }
     if (this.elementSize !== undefined) {
       const offset = checkedByteCount(index, this.elementSize);
@@ -258,7 +292,9 @@ class ArrayView<Value> implements BebopArrayView<Value> {
       this.context.options,
       this.context.depth,
     );
-    for (let current = 0; current < index; current++) this.decode(reader);
+    for (let current = 0; current < index; current++) {
+      this.skip(reader);
+    }
     return this.decode(reader);
   }
 
@@ -280,6 +316,8 @@ class ArrayView<Value> implements BebopArrayView<Value> {
 export interface BebopMapView<Key, Value> extends Iterable<readonly [Key, Value]> {
   readonly encoded: Uint8Array;
   readonly size: number;
+  /** Build key offsets in caller-owned storage. Keep the storage unchanged while using the result. */
+  index(storage: Map<unknown, number>): BebopMapView<Key, Value>;
   get(key: Key | (Key extends BebopStringView ? string : never)): Value | undefined;
   has(key: Key | (Key extends BebopStringView ? string : never)): boolean;
   toMap(): Map<Key, Value>;
@@ -293,18 +331,58 @@ class MapView<Key, Value> implements BebopMapView<Key, Value> {
     private readonly decodeKey: ViewDecoder<Key>,
     private readonly decodeValue: ViewDecoder<Value>,
     private readonly context: BebopViewContext,
+    private readonly skipValue: (reader: BebopViewReader) => void = decodeValue,
+    private readonly lookup?: ReadonlyMap<unknown, number>,
   ) {}
 
+  index(storage: Map<unknown, number>): BebopMapView<Key, Value> {
+    storage.clear();
+    const reader = new BebopViewReader(this.body, this.context.options, this.context.depth);
+    for (let index = 0; index < this.size; index++) {
+      const key = normalizedViewKey(this.decodeKey(reader));
+      if (storage.has(key)) {
+        throw new BebopRuntimeError("map contains a duplicate key");
+      }
+      storage.set(key, reader.position);
+      this.skipValue(reader);
+    }
+    reader.finish();
+    return new MapView(
+      this.encoded, this.body, this.size, this.decodeKey, this.decodeValue,
+      this.context, this.skipValue, storage,
+    );
+  }
+
   get(key: Key | (Key extends BebopStringView ? string : never)): Value | undefined {
-    for (const [candidate, value] of this) {
-      if (viewKeysEqual(candidate, key)) return value;
+    if (this.lookup !== undefined) {
+      const offset = this.lookup.get(normalizedViewKey(key));
+      if (offset === undefined) {
+        return undefined;
+      }
+      return this.decodeValue(new BebopViewReader(
+        this.body.subarray(offset), this.context.options, this.context.depth,
+      ));
+    }
+    const reader = new BebopViewReader(this.body, this.context.options, this.context.depth);
+    for (let index = 0; index < this.size; index++) {
+      if (viewKeysEqual(this.decodeKey(reader), key)) {
+        return this.decodeValue(reader);
+      }
+      this.skipValue(reader);
     }
     return undefined;
   }
 
   has(key: Key | (Key extends BebopStringView ? string : never)): boolean {
-    for (const [candidate] of this) {
-      if (viewKeysEqual(candidate, key)) return true;
+    if (this.lookup !== undefined) {
+      return this.lookup.has(normalizedViewKey(key));
+    }
+    const reader = new BebopViewReader(this.body, this.context.options, this.context.depth);
+    for (let index = 0; index < this.size; index++) {
+      if (viewKeysEqual(this.decodeKey(reader), key)) {
+        return true;
+      }
+      this.skipValue(reader);
     }
     return false;
   }
@@ -335,6 +413,13 @@ class MapView<Key, Value> implements BebopMapView<Key, Value> {
     }
     return values;
   }
+}
+
+function normalizedViewKey(key: unknown): unknown {
+  if (key instanceof BebopStringView) {
+    return key.string;
+  }
+  return key;
 }
 
 function viewKeysEqual(left: unknown, right: unknown): boolean {
