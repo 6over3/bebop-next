@@ -2158,10 +2158,63 @@ void test_documentation_before_modifiers(void)
   );
 }
 
+void test_documentation_around_decorators(void);
+
+void test_documentation_around_decorators(void)
+{
+  bebop_parse_result_t* result = parse_expect_success(
+      "#decorator(mark) { targets = ALL }\n"
+      "#decorator(other) { targets = ALL }\n"
+      "message Packet {\n"
+      "  /// Before decorators.\n"
+      "  @mark @other before(1): string;\n"
+      "  @mark\n"
+      "  /// After decorator.\n"
+      "  after(2): string;\n"
+      "  @mark\n"
+      "  /// Between decorators.\n"
+      "  @other between(3): uint32;\n"
+      "}\n"
+      "enum State { ZERO = 0;\n"
+      "  /// Member documentation.\n"
+      "  @mark ONE = 1;\n"
+      "}\n"
+      "union Choice {\n"
+      "  /// Branch documentation.\n"
+      "  @mark Inline(1): { value: uint32; };\n"
+      "  @mark\n"
+      "  /// Reference documentation.\n"
+      "  Ref(2): Packet;\n"
+      "}\n"
+  );
+  const bebop_def_t* packet = bebop_result_find(result, "Packet");
+  TEST_ASSERT_EQUAL_STRING(
+      "Before decorators.", BEBOP_STR(ctx, bebop_def_field_at(packet, 0)->documentation)
+  );
+  TEST_ASSERT_EQUAL_STRING(
+      "After decorator.", BEBOP_STR(ctx, bebop_def_field_at(packet, 1)->documentation)
+  );
+  TEST_ASSERT_EQUAL_STRING(
+      "Between decorators.", BEBOP_STR(ctx, bebop_def_field_at(packet, 2)->documentation)
+  );
+  const bebop_def_t* state = bebop_result_find(result, "State");
+  TEST_ASSERT_EQUAL_STRING(
+      "Member documentation.", BEBOP_STR(ctx, bebop_def_member_at(state, 1)->documentation)
+  );
+  const bebop_def_t* choice = bebop_result_find(result, "Choice");
+  TEST_ASSERT_EQUAL_STRING(
+      "Branch documentation.", BEBOP_STR(ctx, bebop_def_branch_at(choice, 0)->documentation)
+  );
+  TEST_ASSERT_EQUAL_STRING(
+      "Reference documentation.", BEBOP_STR(ctx, bebop_def_branch_at(choice, 1)->documentation)
+  );
+}
+
 int main(void)
 {
   UNITY_BEGIN();
   RUN_TEST(test_documentation_before_modifiers);
+  RUN_TEST(test_documentation_around_decorators);
 
   RUN_TEST(test_parse_empty);
   RUN_TEST(test_parse_basic_types);
