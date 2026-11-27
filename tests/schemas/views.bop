@@ -40,6 +40,11 @@ mut struct FixedCollections {
 }
 
 mut struct MapCollections {
-    fixed: map[uint32, uint64];
+    fixed: map[int32, uint64];
     variable: map[string, string];
+}
+
+mut struct WideMapCollections {
+    signed_keys: map[int128, uint32];
+    ids: map[uuid, uint32];
 }

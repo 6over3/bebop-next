@@ -2473,24 +2473,11 @@ BEBOP_WIRE_HOT Reflection_MapContainer_string_to_int_entry Reflection_MapContain
 }
 
 BEBOP_WIRE_HOT bool Reflection_MapContainer_string_to_int_find(Bebop_MapView view, Bebop_String key, int32_t *out) {
-    if (!out) return false;
-    uint32_t first = 0;
-    uint32_t last = view.count;
-    while (first < last) {
-        const uint32_t middle = first + (last - first) / 2;
-        Bebop_String candidate;
-        if (Reflection_MapContainer_view_string_to_int_key_at(&view.keys, middle, &candidate) != BEBOP_RESULT_OK) return false;
-        const int order = bebop_wire_compare_map_key(BEBOP_MAP_KEY_STRING, &candidate, &key);
-        if (order == 0) {
-            return Reflection_MapContainer_view_string_to_int_value_at(&view.values, middle, out) == BEBOP_RESULT_OK;
-        }
-        if (order < 0) {
-            first = middle + 1;
-        } else {
-            last = middle;
-        }
+    uint32_t index;
+    if (!out || !bebop_wire_find_map_key(&view, BEBOP_MAP_KEY_STRING, &key, &index)) {
+        return false;
     }
-    return false;
+    return Reflection_MapContainer_view_string_to_int_value_at(&view.values, index, out) == BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_MapContainer_view_int_to_point(const Reflection_MapContainer_View *view, Bebop_MapView *out) {
@@ -2571,24 +2558,11 @@ BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContaine
 }
 
 BEBOP_WIRE_HOT bool Reflection_MapContainer_int_to_point_find(Bebop_MapView view, int32_t key, Reflection_Point_View *out) {
-    if (!out) return false;
-    uint32_t first = 0;
-    uint32_t last = view.count;
-    while (first < last) {
-        const uint32_t middle = first + (last - first) / 2;
-        int32_t candidate;
-        if (Reflection_MapContainer_view_int_to_point_key_at(&view.keys, middle, &candidate) != BEBOP_RESULT_OK) return false;
-        const int order = bebop_wire_compare_map_key(BEBOP_MAP_KEY_I32, &candidate, &key);
-        if (order == 0) {
-            return Reflection_MapContainer_view_int_to_point_value_at(&view.values, middle, out) == BEBOP_RESULT_OK;
-        }
-        if (order < 0) {
-            first = middle + 1;
-        } else {
-            last = middle;
-        }
+    uint32_t index;
+    if (!out || !bebop_wire_find_map_key(&view, BEBOP_MAP_KEY_I32, &key, &index)) {
+        return false;
     }
-    return false;
+    return Reflection_MapContainer_view_int_to_point_value_at(&view.values, index, out) == BEBOP_RESULT_OK;
 }
 
 const Bebop_TypeInfo Reflection_MapContainer_type_info = {
@@ -4580,24 +4554,11 @@ BEBOP_WIRE_HOT Reflection_AnyContainer_named_entry Reflection_AnyContainer_named
 }
 
 BEBOP_WIRE_HOT bool Reflection_AnyContainer_named_find(Bebop_MapView view, Bebop_String key, Bebop_Any_View *out) {
-    if (!out) return false;
-    uint32_t first = 0;
-    uint32_t last = view.count;
-    while (first < last) {
-        const uint32_t middle = first + (last - first) / 2;
-        Bebop_String candidate;
-        if (Reflection_AnyContainer_view_named_key_at(&view.keys, middle, &candidate) != BEBOP_RESULT_OK) return false;
-        const int order = bebop_wire_compare_map_key(BEBOP_MAP_KEY_STRING, &candidate, &key);
-        if (order == 0) {
-            return Reflection_AnyContainer_view_named_value_at(&view.values, middle, out) == BEBOP_RESULT_OK;
-        }
-        if (order < 0) {
-            first = middle + 1;
-        } else {
-            last = middle;
-        }
+    uint32_t index;
+    if (!out || !bebop_wire_find_map_key(&view, BEBOP_MAP_KEY_STRING, &key, &index)) {
+        return false;
     }
-    return false;
+    return Reflection_AnyContainer_view_named_value_at(&view.values, index, out) == BEBOP_RESULT_OK;
 }
 
 const Bebop_TypeInfo Reflection_AnyContainer_type_info = {

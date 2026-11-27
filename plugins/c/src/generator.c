@@ -7086,36 +7086,17 @@ static void gen_container_view_accessors(
         value_type
     );
     ctx->indent++;
-    emit(ctx, "if (!out) return false;");
-    emit(ctx, "uint32_t first = 0;");
-    emit(ctx, "uint32_t last = view.count;");
-    emit(ctx, "while (first < last) {");
-    ctx->indent++;
-    emit(ctx, "const uint32_t middle = first + (last - first) / 2;");
-    emit(ctx, "%s candidate;", key_type);
-    emit(ctx, "if (%s(&view.keys, middle, &candidate) != BEBOP_RESULT_OK) return false;", key_at);
+    emit(ctx, "uint32_t index;");
     emit(
         ctx,
-        "const int order = bebop_wire_compare_map_key(%s, &candidate, &key);",
+        "if (!out || !bebop_wire_find_map_key(&view, %s, &key, &index)) {",
         map_key(bebop_descriptor_type_kind(key))
     );
-    emit(ctx, "if (order == 0) {");
     ctx->indent++;
-    emit(ctx, "return %s(&view.values, middle, out) == BEBOP_RESULT_OK;", value_at);
-    ctx->indent--;
-    emit(ctx, "}");
-    emit(ctx, "if (order < 0) {");
-    ctx->indent++;
-    emit(ctx, "first = middle + 1;");
-    ctx->indent--;
-    emit(ctx, "} else {");
-    ctx->indent++;
-    emit(ctx, "last = middle;");
-    ctx->indent--;
-    emit(ctx, "}");
-    ctx->indent--;
-    emit(ctx, "}");
     emit(ctx, "return false;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "return %s(&view.values, index, out) == BEBOP_RESULT_OK;", value_at);
     ctx->indent--;
     emit(ctx, "}");
     emit_nl(ctx);

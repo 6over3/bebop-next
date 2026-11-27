@@ -1161,24 +1161,11 @@ BEBOP_WIRE_HOT Bebop_Value_Map_fields_entry Bebop_Value_Map_fields_at(Bebop_MapV
 }
 
 BEBOP_WIRE_HOT bool Bebop_Value_Map_fields_find(Bebop_MapView view, Bebop_String key, Bebop_Value_View *out) {
-    if (!out) return false;
-    uint32_t first = 0;
-    uint32_t last = view.count;
-    while (first < last) {
-        const uint32_t middle = first + (last - first) / 2;
-        Bebop_String candidate;
-        if (Bebop_Value_Map_view_fields_key_at(&view.keys, middle, &candidate) != BEBOP_RESULT_OK) return false;
-        const int order = bebop_wire_compare_map_key(BEBOP_MAP_KEY_STRING, &candidate, &key);
-        if (order == 0) {
-            return Bebop_Value_Map_view_fields_value_at(&view.values, middle, out) == BEBOP_RESULT_OK;
-        }
-        if (order < 0) {
-            first = middle + 1;
-        } else {
-            last = middle;
-        }
+    uint32_t index;
+    if (!out || !bebop_wire_find_map_key(&view, BEBOP_MAP_KEY_STRING, &key, &index)) {
+        return false;
     }
-    return false;
+    return Bebop_Value_Map_view_fields_value_at(&view.values, index, out) == BEBOP_RESULT_OK;
 }
 
 const Bebop_TypeInfo Bebop_Value_Map_type_info = {
@@ -1857,24 +1844,11 @@ BEBOP_WIRE_HOT Bebop_Object_fields_entry Bebop_Object_fields_at(Bebop_MapView vi
 }
 
 BEBOP_WIRE_HOT bool Bebop_Object_fields_find(Bebop_MapView view, Bebop_String key, Bebop_Value_View *out) {
-    if (!out) return false;
-    uint32_t first = 0;
-    uint32_t last = view.count;
-    while (first < last) {
-        const uint32_t middle = first + (last - first) / 2;
-        Bebop_String candidate;
-        if (Bebop_Object_view_fields_key_at(&view.keys, middle, &candidate) != BEBOP_RESULT_OK) return false;
-        const int order = bebop_wire_compare_map_key(BEBOP_MAP_KEY_STRING, &candidate, &key);
-        if (order == 0) {
-            return Bebop_Object_view_fields_value_at(&view.values, middle, out) == BEBOP_RESULT_OK;
-        }
-        if (order < 0) {
-            first = middle + 1;
-        } else {
-            last = middle;
-        }
+    uint32_t index;
+    if (!out || !bebop_wire_find_map_key(&view, BEBOP_MAP_KEY_STRING, &key, &index)) {
+        return false;
     }
-    return false;
+    return Bebop_Object_view_fields_value_at(&view.values, index, out) == BEBOP_RESULT_OK;
 }
 
 const Bebop_TypeInfo Bebop_Object_type_info = {

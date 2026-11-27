@@ -50,6 +50,9 @@ BEBOP_API Bebop_Result bebop_writer_write_string_body(Bebop_Writer* writer, Bebo
 BEBOP_API int bebop_wire_compare_map_key(
     Bebop_MapKeyKind kind, const void* left, const void* right
 );
+BEBOP_API bool bebop_wire_find_map_key(
+    const Bebop_MapView* map, Bebop_MapKeyKind kind, const void* key, uint32_t* index
+);
 
 typedef struct {
   Bebop_MapSlot local[8];

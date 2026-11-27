@@ -109,6 +109,9 @@ static void test_composed_aggregate_views(void)
   TEST_ASSERT_EQUAL_UINT32(1, Envelope_lookup(view).count);
   Bebop_MapView lookup_view = Envelope_lookup(view);
   assert_str(Envelope_lookup_at(lookup_view, 0).key, "answer");
+  Child_View found_child;
+  TEST_ASSERT_TRUE(Envelope_lookup_find(lookup_view, lookup_key, &found_child));
+  assert_str(Child_value(found_child), "mapped child");
   Bebop_ViewIterator entries = Envelope_lookup_iter(lookup_view);
   Envelope_lookup_entry entry;
   TEST_ASSERT_TRUE(Envelope_lookup_next(&entries, &entry));
@@ -196,11 +199,11 @@ static void test_sorted_map_views(void)
   TEST_ASSERT_NOT_NULL(writer);
 
   MapCollections source = {0};
-  BEBOP_MAP_INIT(&source.fixed, context, uint32_t);
+  BEBOP_MAP_INIT(&source.fixed, context, int32_t);
   BEBOP_MAP_INIT(&source.variable, context, Bebop_String);
-  uint32_t ids[] = {2, 1};
-  uint64_t scores[] = {200, 100};
-  for (size_t i = 0; i < 2; ++i) {
+  int32_t ids[] = {7, -1, INT32_MAX, INT32_MIN, 0};
+  uint64_t scores[] = {200, 100, 400, 500, 300};
+  for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
     TEST_ASSERT_TRUE(bebop_map_set(&source.fixed, &ids[i], &scores[i]));
   }
   const char* keys[] = {"a", "last", "longer key"};
@@ -217,9 +220,17 @@ static void test_sorted_map_views(void)
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, MapCollections_view(encoded, &view));
 
   const Bebop_MapView fixed = MapCollections_fixed(view);
-  const MapCollections_fixed_entry entry = MapCollections_fixed_at(fixed, 1);
-  TEST_ASSERT_EQUAL_UINT32(2, entry.key);
+  const MapCollections_fixed_entry entry = MapCollections_fixed_at(fixed, 3);
+  TEST_ASSERT_EQUAL_INT32(7, entry.key);
   TEST_ASSERT_EQUAL_UINT64(200, entry.value);
+  uint64_t score;
+  for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
+    TEST_ASSERT_TRUE(MapCollections_fixed_find(fixed, ids[i], &score));
+    TEST_ASSERT_EQUAL_UINT64(scores[i], score);
+  }
+  TEST_ASSERT_FALSE(MapCollections_fixed_find(fixed, -2, &score));
+  TEST_ASSERT_FALSE(MapCollections_fixed_find(fixed, 8, &score));
+  TEST_ASSERT_FALSE(MapCollections_fixed_find((Bebop_MapView) {0}, 0, &score));
 
   const Bebop_MapView variable = MapCollections_variable(view);
   for (uint32_t i = 0; i < 3; ++i) {
@@ -232,7 +243,54 @@ static void test_sorted_map_views(void)
   }
   Bebop_String missing;
   TEST_ASSERT_FALSE(MapCollections_variable_find(variable, bebop_string("missing"), &missing));
+  TEST_ASSERT_FALSE(MapCollections_variable_find(variable, bebop_string("las"), &missing));
+  TEST_ASSERT_FALSE(MapCollections_variable_find(variable, bebop_string("last!"), &missing));
   TEST_ASSERT_NULL(MapCollections_variable_at(variable, 3).key.data);
+  bebop_context_free(context);
+}
+
+static void test_wide_map_keys(void)
+{
+  Bebop_Context* context = bebop_context_new(NULL);
+  TEST_ASSERT_NOT_NULL(context);
+  Bebop_Writer* writer = bebop_context_writer(context, 0);
+  TEST_ASSERT_NOT_NULL(writer);
+
+  WideMapCollections maps = {0};
+  BEBOP_MAP_INIT(&maps.signed_keys, context, Bebop_Int128);
+  BEBOP_MAP_INIT(&maps.ids, context, Bebop_UUID);
+#if BEBOP_WIRE_HAS_I128
+  Bebop_Int128 keys[] = {((Bebop_Int128)1 << 64) + 7, -3, 7};
+#else
+  Bebop_Int128 keys[] = {BEBOP_I128(1, 7), BEBOP_I128(-1, UINT64_MAX - 2), BEBOP_I128(0, 7)};
+#endif
+  Bebop_UUID ids[] = {
+      bebop_uuid_parse("ff000000-0000-0000-0000-000000000000"),
+      bebop_uuid_parse("00000000-0000-0000-0000-000000000001"),
+      bebop_uuid_parse("10000000-0000-0000-0000-000000000000"),
+  };
+  uint32_t values[] = {10, 20, 30};
+  for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
+    TEST_ASSERT_TRUE(bebop_map_set(&maps.signed_keys, &keys[i], &values[i]));
+    TEST_ASSERT_TRUE(bebop_map_set(&maps.ids, &ids[i], &values[i]));
+  }
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, WideMapCollections_encode(writer, &maps));
+  WideMapCollections_View view;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, WideMapCollections_view(bebop_writer_view(writer), &view));
+
+  const Bebop_MapView signed_keys = WideMapCollections_signed_keys(view);
+  const Bebop_MapView uuid_keys = WideMapCollections_ids(view);
+  uint32_t value;
+  for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
+    TEST_ASSERT_TRUE(WideMapCollections_signed_keys_find(signed_keys, keys[i], &value));
+    TEST_ASSERT_EQUAL_UINT32(values[i], value);
+    TEST_ASSERT_TRUE(WideMapCollections_ids_find(uuid_keys, ids[i], &value));
+    TEST_ASSERT_EQUAL_UINT32(values[i], value);
+  }
+  const Bebop_Int128 missing_key = {0};
+  const Bebop_UUID missing_id = {0};
+  TEST_ASSERT_FALSE(WideMapCollections_signed_keys_find(signed_keys, missing_key, &value));
+  TEST_ASSERT_FALSE(WideMapCollections_ids_find(uuid_keys, missing_id, &value));
   bebop_context_free(context);
 }
 
@@ -242,5 +300,6 @@ int main(void)
   RUN_TEST(test_composed_aggregate_views);
   RUN_TEST(test_fixed_collection_views);
   RUN_TEST(test_sorted_map_views);
+  RUN_TEST(test_wide_map_keys);
   return UNITY_END();
 }

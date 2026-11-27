@@ -77,6 +77,17 @@ static uint32_t bebop_wire_ctz32(uint32_t value)
 #endif
 }
 
+static uint16_t bebop_wire_load_u16(const uint8_t* data)
+{
+#if BEBOP_WIRE_ASSUME_LE
+  uint16_t value;
+  memcpy(&value, data, sizeof(value));
+  return value;
+#else
+  return (uint16_t)((uint16_t)data[0] | ((uint16_t)data[1] << 8));
+#endif
+}
+
 static uint32_t bebop_wire_load_u32(const uint8_t* data)
 {
 #if BEBOP_WIRE_ASSUME_LE
@@ -86,6 +97,19 @@ static uint32_t bebop_wire_load_u32(const uint8_t* data)
 #else
   return (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16)
       | ((uint32_t)data[3] << 24);
+#endif
+}
+
+static uint64_t bebop_wire_load_u64(const uint8_t* data)
+{
+#if BEBOP_WIRE_ASSUME_LE
+  uint64_t value;
+  memcpy(&value, data, sizeof(value));
+  return value;
+#else
+  const uint32_t low = bebop_wire_load_u32(data);
+  const uint32_t high = bebop_wire_load_u32(data + sizeof(low));
+  return (uint64_t)low | ((uint64_t)high << 32);
 #endif
 }
 
@@ -252,6 +276,21 @@ static bool bebop_message_masks(
   return true;
 }
 
+static int bebop_wire_compare_strings(Bebop_String a, Bebop_String b)
+{
+  size_t prefix = a.length;
+  if (b.length < prefix) {
+    prefix = b.length;
+  }
+  if (prefix != 0) {
+    const int order = memcmp(a.data, b.data, prefix);
+    if (order != 0) {
+      return order;
+    }
+  }
+  return (a.length > b.length) - (a.length < b.length);
+}
+
 int bebop_wire_compare_map_key(Bebop_MapKeyKind kind, const void* left, const void* right)
 {
 #define BEBOP_COMPARE_KEY(key_kind, type) \
@@ -296,24 +335,151 @@ int bebop_wire_compare_map_key(Bebop_MapKeyKind kind, const void* left, const vo
       const Bebop_UUID* b = right;
       return memcmp(a->bytes, b->bytes, sizeof(a->bytes));
     }
-    case BEBOP_MAP_KEY_STRING: {
-      const Bebop_String* a = left;
-      const Bebop_String* b = right;
-      size_t prefix = a->length;
-      if (b->length < prefix) {
-        prefix = b->length;
-      }
-      if (prefix != 0) {
-        const int order = memcmp(a->data, b->data, prefix);
-        if (order != 0) {
-          return order;
-        }
-      }
-      return (a->length > b->length) - (a->length < b->length);
-    }
+    case BEBOP_MAP_KEY_STRING:
+      return bebop_wire_compare_strings(*(const Bebop_String*)left, *(const Bebop_String*)right);
   }
   return 0;
 #undef BEBOP_COMPARE_KEY
+}
+
+static bool bebop_wire_find_string_key(
+    const Bebop_SequenceView* column, Bebop_String key, uint32_t* index
+)
+{
+  if ((column->count > 1 && !column->end_offsets) || (!key.data && key.length != 0)) {
+    return false;
+  }
+  const Bebop_BoundaryTable table = {column->elements, column->end_offsets, column->count};
+  uint32_t lower = 0;
+  uint32_t upper = table.count;
+  while (lower < upper) {
+    const uint32_t middle = lower + (upper - lower) / 2;
+    Bebop_View slot;
+    if (bebop_boundary_table_at(&table, middle, &slot) != BEBOP_RESULT_OK || slot.length == 0
+        || slot.data[slot.length - 1] != 0)
+    {
+      return false;
+    }
+    const Bebop_String candidate = {(const char*)slot.data, slot.length - 1};
+    const int order = bebop_wire_compare_strings(candidate, key);
+    if (order < 0) {
+      lower = middle + 1;
+    } else if (order > 0) {
+      upper = middle;
+    } else {
+      *index = middle;
+      return true;
+    }
+  }
+  return false;
+}
+
+static int bebop_wire_compare_wide_key(
+    Bebop_MapKeyKind kind, const uint8_t* slot, const void* key
+)
+{
+  if (kind == BEBOP_MAP_KEY_UUID) {
+    return memcmp(slot, ((const Bebop_UUID*)key)->bytes, 16);
+  }
+
+  const uint64_t low = bebop_wire_load_u64(slot);
+  const uint64_t high = bebop_wire_load_u64(slot + sizeof(low));
+  if (kind == BEBOP_MAP_KEY_I128) {
+#if BEBOP_WIRE_HAS_I128
+    const Bebop_Int128 candidate = (Bebop_Int128)((Bebop_UInt128)low | ((Bebop_UInt128)high << 64));
+#else
+    const Bebop_Int128 candidate = {low, (int64_t)high};
+#endif
+    return bebop_wire_compare_map_key(kind, &candidate, key);
+  }
+#if BEBOP_WIRE_HAS_I128
+  const Bebop_UInt128 candidate = (Bebop_UInt128)low | ((Bebop_UInt128)high << 64);
+#else
+  const Bebop_UInt128 candidate = {low, high};
+#endif
+  return bebop_wire_compare_map_key(kind, &candidate, key);
+}
+
+bool bebop_wire_find_map_key(
+    const Bebop_MapView* map, Bebop_MapKeyKind kind, const void* key, uint32_t* index
+)
+{
+  if (!map || !key || !index || map->count == 0 || map->count != map->keys.count
+      || !map->keys.elements.data)
+  {
+    return false;
+  }
+  if (kind == BEBOP_MAP_KEY_STRING) {
+    return bebop_wire_find_string_key(&map->keys, *(const Bebop_String*)key, index);
+  }
+  if (map->keys.end_offsets) {
+    return false;
+  }
+  const uint8_t* keys = map->keys.elements.data;
+  const uint32_t count = map->count;
+
+#define BEBOP_FIND_PACKED_KEY(key_kind, type, width, load) \
+  case key_kind: { \
+    if (count > map->keys.elements.length / width) { \
+      return false; \
+    } \
+    const type target = *(const type*)key; \
+    uint32_t rank = 0; \
+    uint32_t length = count; \
+    while (length > 1) { \
+      const uint32_t half = length / 2; \
+      const uint32_t middle = rank + half; \
+      if ((type)load(keys + (size_t)middle * width) <= target) { \
+        rank = middle; \
+      } \
+      length -= half; \
+    } \
+    if ((type)load(keys + (size_t)rank * width) != target) { \
+      return false; \
+    } \
+    *index = rank; \
+    return true; \
+  }
+#define BEBOP_LOAD_KEY_BYTE(data) (*(data))
+  switch (kind) {
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_BOOL, bool, 1, BEBOP_LOAD_KEY_BYTE)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I8, int8_t, 1, BEBOP_LOAD_KEY_BYTE)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U8, uint8_t, 1, BEBOP_LOAD_KEY_BYTE)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I16, int16_t, 2, bebop_wire_load_u16)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U16, uint16_t, 2, bebop_wire_load_u16)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I32, int32_t, 4, bebop_wire_load_u32)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U32, uint32_t, 4, bebop_wire_load_u32)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I64, int64_t, 8, bebop_wire_load_u64)
+    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U64, uint64_t, 8, bebop_wire_load_u64)
+    case BEBOP_MAP_KEY_I128:
+    case BEBOP_MAP_KEY_U128:
+    case BEBOP_MAP_KEY_UUID:
+      break;
+    default:
+      return false;
+  }
+#undef BEBOP_LOAD_KEY_BYTE
+#undef BEBOP_FIND_PACKED_KEY
+
+  if (count > map->keys.elements.length / 16) {
+    return false;
+  }
+  uint32_t lower = 0;
+  uint32_t upper = count;
+  while (lower < upper) {
+    const uint32_t middle = lower + (upper - lower) / 2;
+    const uint8_t* slot = keys + (size_t)middle * 16;
+    const int order = bebop_wire_compare_wide_key(kind, slot, key);
+    if (order < 0) {
+      lower = middle + 1;
+    } else if (order > 0) {
+      upper = middle;
+    } else {
+      *index = middle;
+      return true;
+    }
+  }
+  return false;
 }
 
 #define BEBOP_MAP_SORT_COMPARE(name, kind) \
@@ -807,14 +973,8 @@ Bebop_Result bebop_reader_read_u16(Bebop_Reader* reader, uint16_t* out)
     return BEBOP_RESULT_MALFORMED;
   }
 
-#if BEBOP_WIRE_ASSUME_LE
-  memcpy(out, reader->current, sizeof(uint16_t));
+  *out = bebop_wire_load_u16(reader->current);
   reader->current += sizeof(uint16_t);
-#else
-  const uint16_t b0 = *reader->current++;
-  const uint16_t b1 = *reader->current++;
-  *out = (b1 << 8) | b0;
-#endif
   return BEBOP_RESULT_OK;
 }
 
@@ -827,16 +987,8 @@ Bebop_Result bebop_reader_read_u32(Bebop_Reader* reader, uint32_t* out)
     return BEBOP_RESULT_MALFORMED;
   }
 
-#if BEBOP_WIRE_ASSUME_LE
-  memcpy(out, reader->current, sizeof(uint32_t));
+  *out = bebop_wire_load_u32(reader->current);
   reader->current += sizeof(uint32_t);
-#else
-  const uint32_t b0 = *reader->current++;
-  const uint32_t b1 = *reader->current++;
-  const uint32_t b2 = *reader->current++;
-  const uint32_t b3 = *reader->current++;
-  *out = (b3 << 24) | (b2 << 16) | (b1 << 8) | b0;
-#endif
   return BEBOP_RESULT_OK;
 }
 
@@ -849,21 +1001,8 @@ Bebop_Result bebop_reader_read_u64(Bebop_Reader* reader, uint64_t* out)
     return BEBOP_RESULT_MALFORMED;
   }
 
-#if BEBOP_WIRE_ASSUME_LE
-  memcpy(out, reader->current, sizeof(uint64_t));
+  *out = bebop_wire_load_u64(reader->current);
   reader->current += sizeof(uint64_t);
-#else
-  const uint64_t b0 = *reader->current++;
-  const uint64_t b1 = *reader->current++;
-  const uint64_t b2 = *reader->current++;
-  const uint64_t b3 = *reader->current++;
-  const uint64_t b4 = *reader->current++;
-  const uint64_t b5 = *reader->current++;
-  const uint64_t b6 = *reader->current++;
-  const uint64_t b7 = *reader->current++;
-  *out = (b7 << 0x38) | (b6 << 0x30) | (b5 << 0x28) | (b4 << 0x20) | (b3 << 0x18) | (b2 << 0x10)
-      | (b1 << 0x08) | b0;
-#endif
   return BEBOP_RESULT_OK;
 }
 
