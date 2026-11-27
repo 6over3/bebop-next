@@ -131,3 +131,47 @@ import Testing
     #expect(view[.max] == 40)
     #expect(view[1] == nil)
 }
+
+@Test func mapLookupSupportsDenseAndSparseSignedKeys() throws {
+    for map: [Int32: UInt8] in [
+        [-2: 10, -1: 20, 0: 30, 1: 40, 2: 50],
+        [Int32.min: 10, -800: 20, 0: 30, 254: 40, Int32.max: 50],
+    ] {
+        var writer = BebopWriter()
+        writer.writeDynamicMap(map, variableKeys: false, variableValues: false,
+            less: BebopMapOrder.less,
+            key: { $0.writeInt32($1) },
+            value: { $0.writeByte($1) })
+
+        var reader = BebopViewReader(BebopView(writer.toBytes()))
+        let view = try reader.readMapView(key: Int32.self, valueStride: 1, valueValidation: .scalar) {
+            try $0.readByte()
+        }
+        for (key, value) in map {
+            #expect(view[key] == value)
+        }
+        #expect(view[3] == nil)
+    }
+}
+
+@Test func mapLookupChecksStringPrefixesAndSuffixes() throws {
+    let prefix = "世界🏔️\0"
+    let a = prefix + "east"
+    let b = prefix + "east\0"
+    var writer = BebopWriter()
+    writer.writeDynamicMap([b: UInt8(20), a: 10], variableKeys: true, variableValues: false,
+        less: BebopMapOrder.less,
+        key: { $0.writeString($1, bounded: true) },
+        value: { $0.writeByte($1) })
+
+    var reader = BebopViewReader(BebopView(writer.toBytes()))
+    let view = try reader.readMapView(key: BebopStringView.self, valueStride: 1, valueValidation: .scalar) {
+        try $0.readByte()
+    }
+    #expect(view[a] == 10)
+    #expect(view[b] == 20)
+    #expect(view[prefix] == nil)
+    #expect(view[b + "west"] == nil)
+    let key = try #require(view.first?.key)
+    #expect(view[key] == 10)
+}

@@ -53,6 +53,19 @@ public protocol BebopMapKey: Hashable, Sendable {
     static func readMapKey(_ bytes: BebopView, validate: Bool) throws -> Self
     /// Compares one validated key slot to a lookup key using wire order.
     static func compareMapKey(_ bytes: UnsafeRawBufferPointer, to key: Self) -> Int
+    /// Finds the rank of a key in a validated fixed-width column.
+    static func findFixedMapKey(_ key: Self, in bytes: UnsafeRawBufferPointer) -> Int?
+}
+
+public extension BebopMapKey {
+    static func findFixedMapKey(_ key: Self, in bytes: UnsafeRawBufferPointer) -> Int? {
+        guard let width = wireWidth, width > 0 else { return nil }
+        return searchMapKeys(count: bytes.count / width) { index in
+            let start = index * width
+            let slot = UnsafeRawBufferPointer(start: bytes.baseAddress! + start, count: width)
+            return compareMapKey(slot, to: key)
+        }
+    }
 }
 
 public extension BebopMapKey where Self: FixedWidthInteger {
@@ -64,6 +77,32 @@ public extension BebopMapKey where Self: FixedWidthInteger {
 
     static func compareMapKey(_ bytes: UnsafeRawBufferPointer, to key: Self) -> Int {
         compareOrdered(Self(littleEndian: bytes.loadUnaligned(as: Self.self)), key)
+    }
+
+    @inline(__always)
+    static func findFixedMapKey(_ key: Self, in bytes: UnsafeRawBufferPointer) -> Int? {
+        let width = MemoryLayout<Self>.size
+        let count = bytes.count / width
+        guard count > 0, let base = bytes.baseAddress else { return nil }
+        let first = Self(littleEndian: base.loadUnaligned(as: Self.self))
+        let last = Self(littleEndian: base.loadUnaligned(fromByteOffset: bytes.count - width, as: Self.self))
+        guard key >= first, key <= last else { return nil }
+        let (span, overflow) = last.subtractingReportingOverflow(first)
+        if !overflow, Int(exactly: span) == count - 1 {
+            return Int(truncatingIfNeeded: key &- first)
+        }
+        var index = 0
+        var length = count
+        while length > 1 {
+            let half = length >> 1
+            let middle = index &+ half
+            let candidate = Self(littleEndian: base.loadUnaligned(fromByteOffset: middle &* width, as: Self.self))
+            if candidate <= key { index = middle }
+            length &-= half
+        }
+        let candidate = Self(littleEndian: base.loadUnaligned(fromByteOffset: index &* width, as: Self.self))
+        guard candidate == key else { return nil }
+        return index
     }
 }
 
@@ -119,15 +158,44 @@ extension BebopStringView: BebopMapKey {
     }
 }
 
+@inline(__always)
 private func compareOrdered<T: Comparable>(_ lhs: T, _ rhs: T) -> Int {
     if lhs < rhs { return -1 }
     if lhs > rhs { return 1 }
     return 0
 }
 
+@inline(__always)
+func searchMapKeys(count: Int, _ compare: (Int) -> Int) -> Int? {
+    var lower = 0
+    var upper = count
+    while lower < upper {
+        let middle = lower &+ ((upper &- lower) >> 1)
+        let order = compare(middle)
+        if order < 0 {
+            lower = middle &+ 1
+        } else if order > 0 {
+            upper = middle
+        } else {
+            return middle
+        }
+    }
+    return nil
+}
+
 func compareMapBytes(_ lhs: UnsafeRawBufferPointer, _ rhs: UnsafeRawBufferPointer) -> Int {
-    for (left, right) in zip(lhs, rhs) {
-        if left != right { return Int(left) - Int(right) }
+    let common = min(lhs.count, rhs.count)
+    var index = 0
+    while index <= common - 8 {
+        let left = UInt64(bigEndian: lhs.loadUnaligned(fromByteOffset: index, as: UInt64.self))
+        let right = UInt64(bigEndian: rhs.loadUnaligned(fromByteOffset: index, as: UInt64.self))
+        if left != right { return compareOrdered(left, right) }
+        index &+= 8
+    }
+    while index < common {
+        let difference = Int(lhs[index]) - Int(rhs[index])
+        if difference != 0 { return difference }
+        index &+= 1
     }
     return lhs.count - rhs.count
 }

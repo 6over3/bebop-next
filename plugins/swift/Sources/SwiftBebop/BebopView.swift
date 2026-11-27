@@ -374,7 +374,9 @@ public struct BebopViewReader: Sendable {
         try checkCollectionCount(count, limits: decodeLimits)
         let keys = try readColumn(count: count, stride: Key.wireWidth)
         let values = try readColumn(count: count, stride: valueStride)
-        if validates, count > 0 {
+        if validates, count > 0, Key.self == BebopStringView.self {
+            try validateStringColumn(keys, sorted: true)
+        } else if validates, count > 0 {
             try encoded.withUnsafeBytes { bytes in
                 var previous: Key?
                 for index in 0..<count {
@@ -410,19 +412,31 @@ public struct BebopViewReader: Sendable {
             return
         }
         if case .strings = validation {
-            try encoded.withUnsafeBytes { bytes in
-                for index in 0..<column.count {
-                    let slot = column.slot(index, in: bytes)
-                    guard !slot.isEmpty else { throw BebopDecodingError.unexpectedEndOfData }
-                    let terminator = slot.upperBound - 1
-                    guard bytes[terminator] == 0 else { throw BebopDecodingError.invalidStringTerminator }
-                    try validateStringUTF8(UnsafeRawBufferPointer(rebasing: bytes[slot.lowerBound..<terminator]))
-                }
-            }
+            try validateStringColumn(column, sorted: false)
             return
         }
         for index in 0..<column.count {
             _ = try readSlot(column, at: index, decode)
+        }
+    }
+
+    private func validateStringColumn(_ column: BoundaryTable, sorted: Bool) throws {
+        try encoded.withUnsafeBytes { bytes in
+            var previous: UnsafeRawBufferPointer?
+            for index in 0..<column.count {
+                let slot = column.slot(index, in: bytes)
+                guard !slot.isEmpty else { throw BebopDecodingError.unexpectedEndOfData }
+                let terminator = slot.upperBound - 1
+                guard bytes[terminator] == 0 else { throw BebopDecodingError.invalidStringTerminator }
+                let current = UnsafeRawBufferPointer(rebasing: bytes[slot.lowerBound..<terminator])
+                try validateStringUTF8(current)
+                if sorted {
+                    if let previous, compareMapBytes(previous, current) >= 0 {
+                        throw BebopDecodingError.duplicateMapKey
+                    }
+                    previous = current
+                }
+            }
         }
     }
 
@@ -485,6 +499,26 @@ public struct BebopMapView<Key: BebopMapKey, Value: Sendable>: Sendable, Sequenc
     public typealias Element = (key: Key, value: Value)
     let keyColumn: BoundaryTable
     let values: BebopArrayView<Value>
+    let keyPrefix: Int
+
+    init(keyColumn: BoundaryTable, values: BebopArrayView<Value>) {
+        self.keyColumn = keyColumn
+        self.values = values
+        if Key.self == BebopStringView.self, keyColumn.count > 0 {
+            keyPrefix = values.encoded.withUnsafeBytes { bytes in
+                let first = keyColumn.slot(0, in: bytes)
+                let last = keyColumn.slot(keyColumn.count - 1, in: bytes)
+                let limit = Swift.min(first.count, last.count) - 1
+                var prefix = 0
+                while prefix < limit, bytes[first.lowerBound + prefix] == bytes[last.lowerBound + prefix] {
+                    prefix += 1
+                }
+                return prefix
+            }
+        } else {
+            keyPrefix = 0
+        }
+    }
 
     public var count: Int { keyColumn.count }
     public var isEmpty: Bool { count == 0 }
@@ -521,28 +555,51 @@ public struct BebopMapView<Key: BebopMapKey, Value: Sendable>: Sendable, Sequenc
 
     private func find(_ compare: (UnsafeRawBufferPointer) -> Int) -> Value? {
         let index = values.encoded.withUnsafeBytes { bytes -> Int? in
-            var lower = 0
-            var upper = count
-            while lower < upper {
-                let middle = lower + (upper - lower) / 2
+            searchMapKeys(count: count) { middle in
                 let slot = keyColumn.slot(middle, in: bytes)
-                let order = compare(UnsafeRawBufferPointer(rebasing: bytes[slot]))
-                if order < 0 {
-                    lower = middle + 1
-                } else if order > 0 {
-                    upper = middle
-                } else {
-                    return middle
-                }
+                return compare(UnsafeRawBufferPointer(rebasing: bytes[slot]))
             }
-            return nil
         }
         guard let index else { return nil }
         return values[index]
     }
 
     public subscript(key: Key) -> Value? {
-        find { Key.compareMapKey($0, to: key) }
+        if keyColumn.stride != nil {
+            let index = values.encoded.withUnsafeBytes { bytes in
+                Key.findFixedMapKey(key, in: UnsafeRawBufferPointer(rebasing: bytes[keyColumn.payload]))
+            }
+            guard let index else { return nil }
+            return values[index]
+        }
+        if let string = key as? BebopStringView {
+            return string.rawBytes.withUnsafeBytes(findStringKey)
+        }
+        return find { Key.compareMapKey($0, to: key) }
+    }
+
+    private func findStringKey(_ key: UnsafeRawBufferPointer) -> Value? {
+        guard key.count >= keyPrefix else { return nil }
+        let index = values.encoded.withUnsafeBytes { bytes -> Int? in
+            let start = keyColumn.payload.lowerBound
+            if keyPrefix > 0 {
+                let prefix = UnsafeRawBufferPointer(start: bytes.baseAddress! + start, count: keyPrefix)
+                guard compareMapBytes(prefix, UnsafeRawBufferPointer(rebasing: key.prefix(keyPrefix))) == 0 else {
+                    return nil
+                }
+            }
+            let suffix = UnsafeRawBufferPointer(rebasing: key.dropFirst(keyPrefix))
+            return searchMapKeys(count: count) { position in
+                let slot = keyColumn.slot(position, in: bytes)
+                let candidate = UnsafeRawBufferPointer(
+                    start: bytes.baseAddress! + slot.lowerBound + keyPrefix,
+                    count: slot.count - keyPrefix - 1
+                )
+                return compareMapBytes(candidate, suffix)
+            }
+        }
+        guard let index else { return nil }
+        return values[index]
     }
 }
 
@@ -550,12 +607,7 @@ public extension BebopMapView where Key == BebopStringView {
     subscript(key: String) -> Value? {
         var key = key
         return key.withUTF8 { keyBytes in
-            find { candidate in
-                compareMapBytes(
-                    UnsafeRawBufferPointer(rebasing: candidate.dropLast()),
-                    UnsafeRawBufferPointer(keyBytes)
-                )
-            }
+            findStringKey(UnsafeRawBufferPointer(keyBytes))
         }
     }
 }
