@@ -361,13 +361,11 @@ static char* sb_steal(gen_sb_t* sb)
   return result;
 }
 
-static void sb_escape_string(gen_sb_t* sb, const char* s)
+static void sb_escape_string_n(gen_sb_t* sb, const char* s, size_t length)
 {
-  if (!s) {
-    return;
-  }
-  for (; *s; s++) {
-    switch (*s) {
+  for (size_t i = 0; i < length; ++i) {
+    const unsigned char value = (unsigned char)s[i];
+    switch (value) {
       case '\\':
         sb_puts(sb, "\\\\");
         break;
@@ -384,9 +382,20 @@ static void sb_escape_string(gen_sb_t* sb, const char* s)
         sb_puts(sb, "\\t");
         break;
       default:
-        sb_putc(sb, *s);
+        if (value < 32 || value >= 127) {
+          sb_printf(sb, "\\%03o", value);
+        } else {
+          sb_putc(sb, (char)value);
+        }
         break;
     }
+  }
+}
+
+static void sb_escape_string(gen_sb_t* sb, const char* s)
+{
+  if (s) {
+    sb_escape_string_n(sb, s, strlen(s));
   }
 }
 
@@ -2166,6 +2175,111 @@ static void gen_integer_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   emit(ctx, "#endif");
 }
 
+static uint64_t round_shift_even(uint64_t value, unsigned shift)
+{
+  if (shift >= 64) {
+    return 0;
+  }
+  const uint64_t half = UINT64_C(1) << (shift - 1);
+  const uint64_t remainder = value & ((half << 1) - 1);
+  uint64_t result = value >> shift;
+  if (remainder > half || (remainder == half && (result & 1))) {
+    ++result;
+  }
+  return result;
+}
+
+static uint16_t binary16_bits(double value, unsigned exponent_bits, unsigned fraction_bits)
+{
+  uint64_t bits;
+  memcpy(&bits, &value, sizeof(bits));
+  const uint16_t sign = (uint16_t)((bits >> 48) & UINT16_C(0x8000));
+  const unsigned exponent = (unsigned)((bits >> 52) & UINT64_C(0x7ff));
+  const uint64_t fraction = bits & UINT64_C(0xfffffffffffff);
+  const unsigned max_exponent = (1u << exponent_bits) - 1;
+  if (exponent == 0x7ff) {
+    uint16_t result = (uint16_t)(sign | (max_exponent << fraction_bits));
+    if (fraction != 0) {
+      result |= (uint16_t)(1u << (fraction_bits - 1));
+    }
+    return result;
+  }
+  if (exponent == 0) {
+    return sign;
+  }
+  int target_exponent = (int)exponent - 1023 + (int)((1u << (exponent_bits - 1)) - 1);
+  const uint64_t significand = fraction | (UINT64_C(1) << 52);
+  if (target_exponent <= 0) {
+    const unsigned shift = (unsigned)(53 - (int)fraction_bits - target_exponent);
+    return (uint16_t)(sign | round_shift_even(significand, shift));
+  }
+  uint64_t rounded = round_shift_even(significand, 52 - fraction_bits);
+  if (rounded == (UINT64_C(1) << (fraction_bits + 1))) {
+    rounded >>= 1;
+    ++target_exponent;
+  }
+  if (target_exponent >= (int)max_exponent) {
+    return (uint16_t)(sign | (max_exponent << fraction_bits));
+  }
+  return (uint16_t)(sign | ((unsigned)target_exponent << fraction_bits)
+                    | (rounded & ((UINT64_C(1) << fraction_bits) - 1)));
+}
+
+static void emit_float_literal(gen_ctx_t* ctx, double value)
+{
+  if (isnan(value)) {
+    if (signbit(value)) {
+      sb_putc(&ctx->out, '-');
+    }
+    sb_puts(&ctx->out, "BEBOP_FLOAT64_NAN");
+  } else if (isinf(value)) {
+    if (signbit(value)) {
+      sb_putc(&ctx->out, '-');
+    }
+    sb_puts(&ctx->out, "BEBOP_FLOAT64_INFINITY");
+  } else {
+    sb_printf(&ctx->out, "%a", value);
+  }
+}
+
+static void gen_float_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
+{
+  const char* name = type_name(ctx, bebop_descriptor_def_fqn(def));
+  const bebop_type_kind_t kind = bebop_descriptor_type_kind(bebop_descriptor_def_const_type(def));
+  const type_info_t* info = type_info(kind);
+  const double value = bebop_descriptor_literal_as_float(bebop_descriptor_def_const_value(def));
+  const char* native_guard = NULL;
+  unsigned exponent_bits = 0;
+  unsigned fraction_bits = 0;
+  if (kind == BEBOP_TYPE_FLOAT16) {
+    native_guard = "BEBOP_WIRE_HAS_F16";
+    exponent_bits = 5;
+    fraction_bits = 10;
+  } else if (kind == BEBOP_TYPE_BFLOAT16) {
+    native_guard = "BEBOP_WIRE_HAS_BF16";
+    exponent_bits = 8;
+    fraction_bits = 7;
+  }
+  if (native_guard) {
+    emit(ctx, "#if %s", native_guard);
+  }
+  sb_indent(&ctx->out, ctx->indent);
+  sb_printf(&ctx->out, "const %s %s = (%s)", info->ctype, name, info->ctype);
+  emit_float_literal(ctx, value);
+  sb_puts(&ctx->out, ";\n");
+  if (native_guard) {
+    emit(ctx, "#else");
+    emit(
+        ctx,
+        "const %s %s = UINT16_C(0x%04x);",
+        info->ctype,
+        name,
+        binary16_bits(value, exponent_bits, fraction_bits)
+    );
+    emit(ctx, "#endif");
+  }
+}
+
 static void gen_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
   const char* fqn = bebop_descriptor_def_fqn(def);
@@ -2184,11 +2298,15 @@ static void gen_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     if (lk == BEBOP_LITERAL_INT) {
       gen_integer_const(ctx, def);
     } else if (lk == BEBOP_LITERAL_FLOAT) {
-      emit(ctx, "extern const double %s;", name);
+      const type_info_t* info =
+          type_info(bebop_descriptor_type_kind(bebop_descriptor_def_const_type(def)));
+      emit(ctx, "extern const %s %s;", info->ctype, name);
     } else if (lk == BEBOP_LITERAL_BOOL) {
       emit(ctx, "extern const bool %s;", name);
     } else if (lk == BEBOP_LITERAL_STRING) {
-      emit(ctx, "extern const char %s[];", name);
+      size_t length;
+      bebop_descriptor_literal_as_string_n(lit, &length);
+      emit(ctx, "extern const char %s[%zu];", name, length + 1);
     } else if (lk == BEBOP_LITERAL_UUID) {
       emit(ctx, "extern const Bebop_UUID %s;", name);
     } else if (lk == BEBOP_LITERAL_BYTES) {
@@ -2206,22 +2324,7 @@ static void gen_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   if (lk == BEBOP_LITERAL_INT) {
     gen_integer_const(ctx, def);
   } else if (lk == BEBOP_LITERAL_FLOAT) {
-    const double value = bebop_descriptor_literal_as_float(lit);
-    if (isnan(value)) {
-      if (signbit(value)) {
-        emit(ctx, "const double %s = -BEBOP_FLOAT64_NAN;", name);
-      } else {
-        emit(ctx, "const double %s = BEBOP_FLOAT64_NAN;", name);
-      }
-    } else if (isinf(value)) {
-      if (signbit(value)) {
-        emit(ctx, "const double %s = -BEBOP_FLOAT64_INFINITY;", name);
-      } else {
-        emit(ctx, "const double %s = BEBOP_FLOAT64_INFINITY;", name);
-      }
-    } else {
-      emit(ctx, "const double %s = %a;", name, value);
-    }
+    gen_float_const(ctx, def);
   } else if (lk == BEBOP_LITERAL_BOOL) {
     emit(
         ctx, "const bool %s = %s;", name, bebop_descriptor_literal_as_bool(lit) ? "true" : "false"
@@ -2229,7 +2332,9 @@ static void gen_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   } else if (lk == BEBOP_LITERAL_STRING) {
     gen_sb_t escaped;
     sb_init(&escaped);
-    sb_escape_string(&escaped, bebop_descriptor_literal_as_string(lit));
+    size_t length;
+    const char* text = bebop_descriptor_literal_as_string_n(lit, &length);
+    sb_escape_string_n(&escaped, text, length);
     emit(ctx, "const char %s[] = \"%s\";", name, escaped.data ? escaped.data : "");
     sb_free(&escaped);
   } else if (lk == BEBOP_LITERAL_UUID) {

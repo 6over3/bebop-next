@@ -251,7 +251,7 @@ Bebop_Duration;
 #pragma pack(pop)
 #endif
 
-#if defined(__FLT16_MAX__) \
+#if !defined(BEBOP_WIRE_NO_F16) && defined(__FLT16_MAX__) \
     && (defined(__cplusplus) || (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L) \
         || defined(__clang__) || !defined(__GNUC__))
 #define BEBOP_WIRE_HAS_F16 1
@@ -261,7 +261,8 @@ typedef _Float16 Bebop_Float16;
 typedef uint16_t Bebop_Float16;
 #endif
 
-#if !(defined(__apple_build_version__) && __clang_major__ == 21 \
+#if !defined(BEBOP_WIRE_NO_BF16) \
+    && !(defined(__apple_build_version__) && __clang_major__ == 21 \
       && (defined(__x86_64__) || defined(__i386__))) \
     && (defined(__BFLT16_MAX__) \
         || (defined(__clang__) \

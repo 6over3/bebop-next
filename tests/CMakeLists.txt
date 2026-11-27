@@ -455,7 +455,8 @@ add_test(NAME c_constants COMMAND test_c_constants)
 add_executable(test_c_constants_fallback test_c_constants.c "${BEBOP_C_NUMERIC_SOURCE}")
 add_dependencies(test_c_constants_fallback c_numeric_generated)
 target_include_directories(test_c_constants_fallback PRIVATE "${BEBOP_C_NUMERIC_DIR}")
-target_compile_definitions(test_c_constants_fallback PRIVATE BEBOP_WIRE_NO_I128=1)
+target_compile_definitions(test_c_constants_fallback PRIVATE
+    BEBOP_WIRE_NO_I128=1 BEBOP_WIRE_NO_F16=1 BEBOP_WIRE_NO_BF16=1)
 target_link_libraries(test_c_constants_fallback PRIVATE bebop::bebop unity)
 add_test(NAME c_constants_fallback COMMAND test_c_constants_fallback)
 
