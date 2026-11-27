@@ -83,7 +83,7 @@ enum {
   BSQL_VALUE_SPEC_OFFSET = BSQL_FLAGS_OFFSET + 2,
   BSQL_VALUE_PAYLOAD_OFFSET = BSQL_VALUE_SPEC_OFFSET + 4,
   BSQL_VALUE_HEADER_BYTES = BSQL_VALUE_PAYLOAD_OFFSET + 8,
-  BSQL_FORMAT_VERSION = 1,
+  BSQL_FORMAT_VERSION = 2,
   BSQL_TAG_BYTES = 1,
   BSQL_TAG_SLOTS = UINT8_MAX + 1,
   BSQL_UNION_HEADER_BYTES = BEBOP_WIRE_SIZE_LEN + BSQL_TAG_BYTES,
@@ -280,6 +280,7 @@ struct BsqlView {
   const BsqlType *pType;           /* NULL for unknown message/union fields. */
   Bebop_View bytes;               /* Bounded wire slice. */
   int bPresent;                   /* False means a missing path. */
+  int bSlot;                      /* Byte range supplied by a containing value. */
 };
 
 /* SQLite serializes callbacks on a serialized connection. NOMUTEX users must
@@ -403,6 +404,7 @@ static BsqlView bsqlView(
   view.pType = pType;
   view.bytes = bytes;
   view.bPresent = bPresent;
+  view.bSlot = 0;
   return view;
 }
 
@@ -2442,19 +2444,74 @@ static int64_t bsqlSignedLe(const uint8_t *a, unsigned nByte){
   return value;
 }
 
-/*
-** Consume a bounded wire slice. Zero-length slices need no pointer arithmetic.
-*/
-static int bsqlTake(
-  Bebop_View *pInput, size_t n, Bebop_View *pOut, BsqlWork *pWork
-){
-  if( n > pInput->length || (n && !pInput->data) ){
-    return bsqlFail(&pWork->error, BSQL_INVALID, "truncated Bebop value");
+static size_t bsqlWireStride(const BsqlSchema *pSchema, const BsqlType *pType){
+  const BsqlDefinition *pDef;
+  size_t count;
+  size_t stride;
+  unsigned kind;
+  kind = bsqlTypeKind(pType);
+  if( kind > 0 && kind < BSQL_COUNT(bsqlPrimitives) ){
+    stride = bsqlPrimitives[kind].nWire;
+    return stride ? stride : SIZE_MAX;
   }
-  *pOut = bebop_view(pInput->data, n);
-  if( n ){
-    pInput->data += n;
-    pInput->length -= n;
+  if( kind == BEBOP_TYPE_KIND_FIXED_ARRAY ){
+    count = pType->fixed_array_size.value;
+    if( !count ){
+      return 0;
+    }
+    stride = bsqlWireStride(pSchema, bsqlElement(pType));
+    if( stride <= UINT32_MAX / count ){
+      return stride * count;
+    }
+  }else if( kind == BEBOP_TYPE_KIND_DEFINED ){
+    pDef = bsqlDefinitionFind(pSchema, pType->defined_fqn.value);
+    if( pDef && pDef->struct_def.has_value
+             && pDef->struct_def.value->fixed_size.has_value ){
+      return pDef->struct_def.value->fixed_size.value;
+    }
+    if( pDef && pDef->enum_def.has_value ){
+      kind = (unsigned)pDef->enum_def.value->base_type.value;
+      if( kind > 0 && kind < BSQL_COUNT(bsqlPrimitives) ){
+        return bsqlPrimitives[kind].nWire;
+      }
+    }
+  }
+  return SIZE_MAX;
+}
+
+static unsigned bsqlSlotPrefix(const BsqlType *pType){
+  if( bsqlTypeKind(pType) == BEBOP_TYPE_KIND_STRING ||
+      (bsqlTypeKind(pType) == BEBOP_TYPE_KIND_ARRAY && bsqlIsBytes(pType)) ){
+    return BEBOP_WIRE_SIZE_LEN;
+  }
+  return 0;
+}
+
+static int bsqlReadColumn(
+  Bebop_Reader *pReader, size_t count, size_t stride, Bebop_SequenceView *pOut,
+  BsqlWork *pWork
+){
+  uint32_t width = 0;
+  if( stride != SIZE_MAX ){
+    width = (uint32_t)stride;
+  }
+  if( bebop_reader_read_column(pReader, (uint32_t)count, width, stride == SIZE_MAX,
+        pOut) != BEBOP_RESULT_OK ){
+    return bsqlFail(&pWork->error, BSQL_INVALID, "malformed collection column");
+  }
+  return 1;
+}
+
+static int bsqlColumnAt(
+  const Bebop_SequenceView *pColumn, size_t index, size_t stride,
+  Bebop_View *pOut, BsqlWork *pWork
+){
+  uint32_t width = 0;
+  if( stride != SIZE_MAX ){
+    width = (uint32_t)stride;
+  }
+  if( bebop_column_at(pColumn, (uint32_t)index, width, pOut) != BEBOP_RESULT_OK ){
+    return bsqlFail(&pWork->error, BSQL_INVALID, "malformed collection slot");
   }
   return 1;
 }
@@ -2465,7 +2522,16 @@ static int bsqlTake(
 typedef struct BsqlIterator BsqlIterator;
 struct BsqlIterator {
   BsqlView parent;                /* Container being traversed. */
-  Bebop_View remaining;           /* Unconsumed sequential fields. */
+  Bebop_View remaining;           /* Bytes following the encoded value. */
+  Bebop_SequenceView keys;
+  Bebop_SequenceView values;
+  Bebop_BoundaryTable segments;
+  Bebop_View body;
+  size_t keyStride;
+  size_t valueStride;
+  size_t iSegment;
+  size_t iFieldByte;
+  size_t trailingWidth;
   Bebop_MessageIndex message;     /* Parsed indexed-message directory. */
   Bebop_MessageFieldIterator tags;/* Iterator over wire message tags. */
   const BsqlDefinition *pDefinition; /* Resolved definition, if applicable. */
@@ -2494,13 +2560,22 @@ static int bsqlMeasure(BsqlView, int, unsigned, size_t *, BsqlWork *);
 static int bsqlIteratorInit(
   BsqlView view, BsqlIterator *p, BsqlWork *pWork
 ){
-  Bebop_View count;
+  Bebop_Reader reader;
   size_t iDefinition;
-  uint64_t nBody;
+  size_t stride;
+  uint32_t count;
+  uint32_t size;
+  uint32_t variable;
+  static const uint8_t empty = 0;
   memset(p, 0, sizeof(*p));
   p->parent = view;
   p->remaining = view.bytes;
   p->eKind = bsqlViewKind(view);
+  reader = (Bebop_Reader){&empty, &empty, &empty, 0};
+  if( view.bytes.data &&
+      bebop_reader_init(&reader, 0, view.bytes) != BEBOP_RESULT_OK ){
+    return bsqlFail(&pWork->error, BSQL_INVALID, "invalid wire size");
+  }
   if( bsqlTypeKind(view.pType) == BEBOP_TYPE_KIND_DEFINED ){
     iDefinition = bsqlDefinitionIndex(view.pSchema,
                                       view.pType->defined_fqn.value);
@@ -2514,48 +2589,78 @@ static int bsqlIteratorInit(
   switch( p->eKind ){
     case BEBOP_TYPE_KIND_ARRAY:
     case BEBOP_TYPE_KIND_MAP:
-      if( !bsqlTake(&p->remaining, BEBOP_WIRE_SIZE_LEN, &count, pWork) ){
+    case BEBOP_TYPE_KIND_FIXED_ARRAY:
+      if( p->eKind == BEBOP_TYPE_KIND_FIXED_ARRAY ){
+        count = view.pType->fixed_array_size.value;
+      }else if( view.bSlot && bsqlIsBytes(view.pType) ){
+        count = (uint32_t)view.bytes.length;
+      }else if( bebop_reader_read_u32(&reader, &count) != BEBOP_RESULT_OK ){
+        return bsqlFail(&pWork->error, BSQL_INVALID, "truncated collection count");
+      }
+      if( count > BSQL_MAX_ITEMS ){
+        return bsqlFail(&pWork->error, BSQL_LIMIT, "container item limit exceeded");
+      }
+      p->nItem = count;
+      if( p->eKind == BEBOP_TYPE_KIND_MAP ){
+        p->keyStride = bsqlWireStride(view.pSchema, view.pType->map_key.value);
+        p->valueStride = bsqlWireStride(view.pSchema, view.pType->map_value.value);
+        if( !bsqlReadColumn(&reader, count, p->keyStride, &p->keys, pWork) ){
+          return 0;
+        }
+      }else{
+        p->valueStride = bsqlWireStride(view.pSchema, bsqlElement(view.pType));
+      }
+      if( !bsqlReadColumn(&reader, count, p->valueStride, &p->values, pWork) ){
         return 0;
       }
-      p->nItem = (size_t)bsqlLoadLe(count.data, BEBOP_WIRE_SIZE_LEN);
-      break;
-    case BEBOP_TYPE_KIND_FIXED_ARRAY:
-      p->nItem = view.pType->fixed_array_size.value;
       break;
     case BSQL_KIND_STRUCT:
       p->nItem = p->fields.length;
+      stride = bsqlWireStride(view.pSchema, view.pType);
+      if( stride != SIZE_MAX ){
+        if( stride > bebop_reader_remaining(&reader) ){
+          return bsqlFail(&pWork->error, BSQL_INVALID, "truncated struct");
+        }
+        p->body = bebop_view(reader.current, stride);
+        bebop_reader_skip(&reader, stride);
+      }else{
+        variable = 0;
+        for(size_t i=0; i<p->fields.length; ++i){
+          stride = bsqlWireStride(view.pSchema, p->fields.data[i].type.value);
+          if( stride == SIZE_MAX ){
+            ++variable;
+            p->trailingWidth = 0;
+          }else{
+            p->trailingWidth += stride;
+          }
+        }
+        if( bebop_reader_read_boundaries(&reader, variable, &p->segments)
+              != BEBOP_RESULT_OK ||
+            bebop_boundary_table_at(&p->segments, 0, &p->body) != BEBOP_RESULT_OK ){
+          return bsqlFail(&pWork->error, BSQL_INVALID, "malformed struct boundary table");
+        }
+      }
       break;
     case BSQL_KIND_MESSAGE:
+      if( bebop_reader_read_message_index(&reader, &p->message) != BEBOP_RESULT_OK ){
+        return bsqlFail(&pWork->error, BSQL_INVALID, "malformed message directory");
+      }
+      p->nItem = p->message.fields.count;
+      bebop_message_field_iterator_init(&p->tags, &p->message);
+      break;
     case BSQL_KIND_UNION:
-      if( view.bytes.length < BEBOP_WIRE_SIZE_LEN ){
-        return bsqlFail(&pWork->error, BSQL_INVALID, "truncated record length");
+      if( bebop_reader_read_u32(&reader, &size) != BEBOP_RESULT_OK || !size ||
+          size > bebop_reader_remaining(&reader) ){
+        return bsqlFail(&pWork->error, BSQL_INVALID, "malformed union");
       }
-      nBody = bsqlLoadLe(view.bytes.data, BEBOP_WIRE_SIZE_LEN);
-      if( nBody != view.bytes.length - BEBOP_WIRE_SIZE_LEN ){
-        return bsqlFail(&pWork->error, BSQL_INVALID, "invalid record length");
-      }
-      if( p->eKind == BSQL_KIND_MESSAGE ){
-        if( bebop_message_index_init(&p->message, view.bytes)
-            != BEBOP_RESULT_OK ){
-          return bsqlFail(&pWork->error, BSQL_INVALID,
-                           "malformed message directory");
-        }
-        p->nItem = p->message.field_count;
-        bebop_message_field_iterator_init(&p->tags, &p->message);
-      }else{
-        if( view.bytes.length < BSQL_UNION_HEADER_BYTES ||
-            view.bytes.data[BEBOP_WIRE_SIZE_LEN] == 0 ){
-          return bsqlFail(&pWork->error, BSQL_INVALID, "malformed union");
-        }
-        p->nItem = 1;
-      }
+      p->body = bebop_view(reader.current, size);
+      bebop_reader_skip(&reader, size);
+      p->nItem = 1;
       break;
     default:
       break;
   }
-  if( p->nItem > BSQL_MAX_ITEMS ){
-    return bsqlFail(&pWork->error, BSQL_LIMIT, "container item limit exceeded");
-  }
+  p->remaining = bebop_view(reader.current, bebop_reader_remaining(&reader));
   return 1;
 }
 
@@ -2569,9 +2674,10 @@ static int bsqlIteratorNext(
   const BsqlField *pField;
   const BsqlBranch *pBranch;
   Bebop_View bytes;
-  BsqlView child;
   BsqlView key;
-  size_t n;
+  size_t width;
+  size_t available;
+  int bSlot = 0;
   unsigned iTag;
   bool bPresent;
   memset(pEntry, 0, sizeof(*pEntry));
@@ -2585,6 +2691,7 @@ static int bsqlIteratorNext(
   bytes = bebop_view(0, 0);
   pEntry->iIndex = p->iPosition;
   if( p->eKind == BSQL_KIND_MESSAGE ){
+    bSlot = 1;
     bPresent = 0;
     if( bebop_message_field_iterator_next(&p->tags, &pEntry->tag,
           &bytes, &bPresent) != BEBOP_RESULT_OK || !bPresent ){
@@ -2598,9 +2705,8 @@ static int bsqlIteratorNext(
       pEntry->name = pField->name.value;
     }
   }else if( p->eKind == BSQL_KIND_UNION ){
-    pEntry->tag = p->parent.bytes.data[BEBOP_WIRE_SIZE_LEN];
-    bytes = bebop_view(p->parent.bytes.data + BSQL_UNION_HEADER_BYTES,
-                       p->parent.bytes.length - BSQL_UNION_HEADER_BYTES);
+    pEntry->tag = p->body.data[0];
+    bytes = bebop_view(p->body.data + 1, p->body.length - 1);
     iTag = p->pInfo->aTag[pEntry->tag];
     if( iTag ){
       pBranch = p->pDefinition->union_def.value->branches.value.data +
@@ -2608,68 +2714,91 @@ static int bsqlIteratorNext(
       pType = bsqlDefinitionType(p->parent.pSchema, bsqlBranchName(pBranch));
       pEntry->name = pBranch->name.value;
     }
+  }else if( p->eKind == BSQL_KIND_STRUCT ){
+    pField = p->fields.data + p->iPosition;
+    pType = pField->type.value;
+    pEntry->name = pField->name.value;
+    bSlot = p->segments.count != 0;
+    width = bsqlWireStride(p->parent.pSchema, pType);
+    available = p->body.length - p->iFieldByte;
+    if( width == SIZE_MAX ){
+      width = available;
+      if( p->iSegment + 1 == p->segments.count ){
+        if( width < p->trailingWidth ){
+          return bsqlFail(&pWork->error, BSQL_INVALID, "truncated struct field");
+        }
+        width -= p->trailingWidth;
+      }
+      bytes = bebop_view(p->body.data + p->iFieldByte, width);
+      ++p->iSegment;
+      if( p->iSegment < p->segments.count ){
+        if( bebop_boundary_table_at(&p->segments, (uint32_t)p->iSegment, &p->body)
+              != BEBOP_RESULT_OK ){
+          return bsqlFail(&pWork->error, BSQL_INVALID, "invalid struct segment");
+        }
+        p->iFieldByte = 0;
+      }else{
+        p->iFieldByte += width;
+      }
+    }else{
+      if( width > available ){
+        return bsqlFail(&pWork->error, BSQL_INVALID, "truncated struct field");
+      }
+      bytes = bebop_view(p->body.data + p->iFieldByte, width);
+      p->iFieldByte += width;
+    }
   }else{
-    if( p->eKind == BSQL_KIND_STRUCT ){
-      pField = p->fields.data + p->iPosition;
-      pType = pField->type.value;
-      pEntry->name = pField->name.value;
-    }else if( p->eKind == BEBOP_TYPE_KIND_MAP ){
-      key = bsqlView(p->parent.pSchema, p->parent.pType->map_key.value,
-                     p->remaining, 1);
-      if( !bsqlMeasure(key, 0, 0, &n, pWork) ||
-          !bsqlTake(&p->remaining, n, &key.bytes, pWork) ){
+    bSlot = 1;
+    if( p->eKind == BEBOP_TYPE_KIND_MAP ){
+      if( !bsqlColumnAt(&p->keys, p->iPosition, p->keyStride, &bytes, pWork) ){
         return 0;
       }
+      key = bsqlView(p->parent.pSchema, p->parent.pType->map_key.value, bytes, 1);
+      key.bSlot = 1;
       pEntry->key = key;
       pType = p->parent.pType->map_value.value;
     }else{
       pType = bsqlElement(p->parent.pType);
     }
-    child = bsqlView(p->parent.pSchema, pType, p->remaining, 1);
-    if( !bsqlMeasure(child, 0, 0, &n, pWork) ||
-        !bsqlTake(&p->remaining, n, &bytes, pWork) ){
+    if( !bsqlColumnAt(&p->values, p->iPosition, p->valueStride, &bytes, pWork) ){
       return 0;
     }
   }
   pEntry->value = bsqlView(p->parent.pSchema, pType, bytes, 1);
+  pEntry->value.bSlot = bSlot;
   ++p->iPosition;
   return 1;
 }
 
-/* Compare validated map-key encodings. Fixed-width integers and terminated
-** strings have a unique encoding for each representable key value.
-*/
-static int bsqlKeyViewCompare(const void *a, const void *b){
-  const Bebop_View *pa;
-  const Bebop_View *pb;
-  pa = a;
-  pb = b;
-  return bsqlStringCompare(
-    bebop_string_view((const char *)pa->data, pa->length),
-    bebop_string_view((const char *)pb->data, pb->length));
-}
-
-/* Sort caller-owned key views and reject duplicates without copying payloads.
-** No allocation occurs here. Cancellation is checked before and after sorting.
-*/
-static int bsqlUniqueKeyViews(Bebop_View *a, size_t n, BsqlWork *pWork){
+static int bsqlWireKeyCompare(unsigned kind, Bebop_View a, Bebop_View b){
   size_t i;
-  if( n < 2 ){
-    return pWork->error.eCode == BSQL_OK;
+  if( kind == BEBOP_TYPE_KIND_STRING ){
+    return bsqlStringCompare(
+      bebop_string_view((const char *)a.data, a.length - 1),
+      bebop_string_view((const char *)b.data, b.length - 1));
   }
-  if( !bsqlPoll(pWork) ){
-    return 0;
+  if( kind == BEBOP_TYPE_KIND_UUID ){
+    return memcmp(a.data, b.data, BEBOP_WIRE_SIZE_UUID);
   }
-  qsort(a, n, sizeof(*a), bsqlKeyViewCompare);
-  if( !bsqlPoll(pWork) ){
-    return 0;
+  if( kind == BEBOP_TYPE_KIND_BOOL ){
+    return (a.data[0] != 0) - (b.data[0] != 0);
   }
-  for(i=1; i<n; ++i){
-    if( bsqlKeyViewCompare(a + i - 1, a + i) == 0 ){
-      return bsqlFail(&pWork->error, BSQL_INVALID, "duplicate map key");
+  i = a.length;
+  if( kind == BEBOP_TYPE_KIND_INT_8 || kind == BEBOP_TYPE_KIND_INT_16 ||
+      kind == BEBOP_TYPE_KIND_INT_32 || kind == BEBOP_TYPE_KIND_INT_64 ||
+      kind == BEBOP_TYPE_KIND_INT_128 ){
+    int sign = (a.data[i-1] >> 7) - (b.data[i-1] >> 7);
+    if( sign ){
+      return -sign;
     }
   }
-  return 1;
+  while( i ){
+    --i;
+    if( a.data[i] != b.data[i] ){
+      return (int)a.data[i] - (int)b.data[i];
+    }
+  }
+  return 0;
 }
 
 /*
@@ -2719,50 +2848,45 @@ static int bsqlBooleansValid(
   return 1;
 }
 
-/* Measure one wire value in a larger slice, optionally validating all nested
-** contents. Scalar-array measurement is constant time; boolean validation is
-** word-wise. Map keys are captured during this traversal, not by traversing
-** every nested value a second time. Key views use bounded SQLite allocation.
-*/
 static int bsqlMeasure(
   BsqlView view, int bValidate, unsigned nDepth, size_t *pnSize,
   BsqlWork *pWork
 ){
   BsqlIterator it;
   BsqlEntry entry;
-  BsqlView child;
-  BsqlView key;
-  Bebop_View consumed;
-  Bebop_View *aKeys;
-  const BsqlType *pElement;
-  const BsqlType *pType;
+  Bebop_View previousKey = {0};
   unsigned kind;
-  unsigned elementKind;
+  unsigned keyKind;
   size_t n;
+  size_t prefix;
   size_t nString;
-  size_t nWidth;
-  size_t i;
-  uint64_t nBody;
-  int ok;
   if( !bsqlVisit(pWork, nDepth) ){
     return 0;
   }
   kind = bsqlStorageKind(view);
   if( kind > 0 && kind < BSQL_COUNT(bsqlPrimitives) ){
     if( kind == BEBOP_TYPE_KIND_STRING ){
-      if( view.bytes.length < BEBOP_WIRE_SIZE_LEN ){
-        return bsqlFail(&pWork->error, BSQL_INVALID, "truncated string length");
+      if( view.bSlot ){
+        if( !view.bytes.length ){
+          return bsqlFail(&pWork->error, BSQL_INVALID, "missing string terminator");
+        }
+        prefix = 0;
+        nString = view.bytes.length - 1;
+      }else{
+        prefix = BEBOP_WIRE_SIZE_LEN;
+        if( view.bytes.length <= prefix ){
+          return bsqlFail(&pWork->error, BSQL_INVALID, "truncated string length");
+        }
+        nString = (size_t)bsqlLoadLe(view.bytes.data, BEBOP_WIRE_SIZE_LEN);
       }
-      nString = (size_t)bsqlLoadLe(view.bytes.data, BEBOP_WIRE_SIZE_LEN);
-      n = view.bytes.length - BEBOP_WIRE_SIZE_LEN;
-      if( nString >= n ||
-          view.bytes.data[BEBOP_WIRE_SIZE_LEN + nString] != 0 ){
+      if( nString >= view.bytes.length - prefix ||
+          view.bytes.data[prefix + nString] != 0 ){
         return bsqlFail(&pWork->error, BSQL_INVALID, "malformed string");
       }
-      if( !bsqlUtf8Valid(view.bytes.data + BEBOP_WIRE_SIZE_LEN, nString) ){
+      if( bValidate && !bsqlUtf8Valid(view.bytes.data + prefix, nString) ){
         return bsqlFail(&pWork->error, BSQL_INVALID, "invalid UTF-8 string");
       }
-      *pnSize = BEBOP_WIRE_SIZE_LEN + nString + 1;
+      *pnSize = prefix + nString + 1;
       return 1;
     }
     *pnSize = bsqlPrimitives[kind].nWire;
@@ -2778,108 +2902,55 @@ static int bsqlMeasure(
     }
     return 1;
   }
-  if( kind == BSQL_KIND_MESSAGE || kind == BSQL_KIND_UNION ){
-    if( view.bytes.length < BEBOP_WIRE_SIZE_LEN ){
-      return bsqlFail(&pWork->error, BSQL_INVALID, "truncated record length");
-    }
-    nBody = bsqlLoadLe(view.bytes.data, BEBOP_WIRE_SIZE_LEN);
-    if( nBody > view.bytes.length - BEBOP_WIRE_SIZE_LEN ){
-      return bsqlFail(&pWork->error, BSQL_INVALID, "invalid record length");
-    }
-    *pnSize = BEBOP_WIRE_SIZE_LEN + (size_t)nBody;
-    view.bytes.length = *pnSize;
-    if( !bsqlIteratorInit(view, &it, pWork) ){
-      return 0;
-    }
-    if( !bValidate ){
-      return 1;
-    }
-    while( bsqlIteratorNext(&it, &entry, pWork) ){
-      if( entry.value.pType ){
-        if( !bsqlMeasure(entry.value, 1, nDepth + 1, &n, pWork) ){
-          return 0;
-        }
-        if( n != entry.value.bytes.length ){
-          return bsqlFail(&pWork->error, BSQL_INVALID, "trailing field bytes");
-        }
-      }
-    }
-    return pWork->error.eCode == BSQL_OK;
-  }
-  if( kind != BEBOP_TYPE_KIND_ARRAY && kind != BEBOP_TYPE_KIND_FIXED_ARRAY
-   && kind != BEBOP_TYPE_KIND_MAP && kind != BSQL_KIND_STRUCT ){
+  if( !bsqlIterable(view) ){
     return bsqlFail(&pWork->error, BSQL_INVALID, "unsupported data type");
   }
   if( !bsqlIteratorInit(view, &it, pWork) ){
     return 0;
   }
+  *pnSize = view.bytes.length - it.remaining.length;
+  if( !bValidate ){
+    return 1;
+  }
   if( kind == BEBOP_TYPE_KIND_ARRAY || kind == BEBOP_TYPE_KIND_FIXED_ARRAY ){
-    pElement = bsqlElement(view.pType);
-    child = bsqlView(view.pSchema, pElement, it.remaining, 1);
-    elementKind = bsqlStorageKind(child);
-    if( elementKind > 0 && elementKind < BSQL_COUNT(bsqlPrimitives)
-     && bsqlPrimitives[elementKind].nWire ){
-      nWidth = bsqlPrimitives[elementKind].nWire;
-      if( it.nItem > it.remaining.length / nWidth ){
-        return bsqlFail(&pWork->error, BSQL_INVALID, "truncated array");
+    const unsigned elementKind = bsqlStorageKind(
+      bsqlView(view.pSchema, bsqlElement(view.pType), it.values.elements, 1));
+    if( elementKind > 0 && elementKind < BSQL_COUNT(bsqlPrimitives) &&
+        bsqlPrimitives[elementKind].nWire ){
+      if( elementKind == BEBOP_TYPE_KIND_BOOL ){
+        return bsqlBooleansValid(it.values.elements.data, it.nItem, pWork);
       }
-      if( bValidate && elementKind == BEBOP_TYPE_KIND_BOOL &&
-          !bsqlBooleansValid(it.remaining.data, it.nItem, pWork) ){
+      if( elementKind != BEBOP_TYPE_KIND_TIMESTAMP &&
+          elementKind != BEBOP_TYPE_KIND_DURATION ){
+        return 1;
+      }
+    }
+  }
+  keyKind = 0;
+  if( kind == BEBOP_TYPE_KIND_MAP ){
+    keyKind = bsqlTypeKind(view.pType->map_key.value);
+  }
+  while( bsqlIteratorNext(&it, &entry, pWork) ){
+    if( keyKind ){
+      if( !bsqlMeasure(entry.key, 1, nDepth + 1, &n, pWork) ){
         return 0;
       }
-      if( bValidate && (elementKind == BEBOP_TYPE_KIND_TIMESTAMP ||
-                        elementKind == BEBOP_TYPE_KIND_DURATION) ){
-        for(i=0; i<it.nItem; ++i){
-          if( i % BSQL_INTERRUPT_INTERVAL == 0 && !bsqlPoll(pWork) ){
-            return 0;
-          }
-          if( !bsqlTemporalValid(elementKind, it.remaining.data + i*nWidth,
-                                 pWork) ){
-            return 0;
-          }
-        }
+      if( n != entry.key.bytes.length ||
+          (previousKey.data && bsqlWireKeyCompare(keyKind, previousKey, entry.key.bytes) >= 0) ){
+        return bsqlFail(&pWork->error, BSQL_INVALID, "map keys must be strictly increasing");
       }
-      *pnSize = (kind == BEBOP_TYPE_KIND_ARRAY ? BEBOP_WIRE_SIZE_LEN : 0)
-              + it.nItem * nWidth;
-      return 1;
+      previousKey = entry.key.bytes;
     }
-  }
-  aKeys = 0;
-  if( bValidate && kind == BEBOP_TYPE_KIND_MAP && it.nItem > 1 ){
-    aKeys = sqlite3_malloc64((sqlite3_uint64)it.nItem * sizeof(*aKeys));
-    if( !aKeys ){
-      return bsqlFail(&pWork->error, BSQL_NOMEM, "out of memory");
-    }
-  }
-  ok = 0;
-  for(i=0; i<it.nItem; ++i){
-    if( kind == BSQL_KIND_STRUCT ){
-      pType = it.fields.data[i].type.value;
-    }else{
-      pType = kind == BEBOP_TYPE_KIND_MAP ? view.pType->map_value.value :
-                                          bsqlElement(view.pType);
-    }
-    if( kind == BEBOP_TYPE_KIND_MAP ){
-      key = bsqlView(view.pSchema, view.pType->map_key.value, it.remaining, 1);
-      if( !bsqlMeasure(key, bValidate, nDepth + 1, &n, pWork) ||
-          !bsqlTake(&it.remaining, n, &consumed, pWork) ){
-        goto cleanup;
+    if( entry.value.pType ){
+      if( !bsqlMeasure(entry.value, 1, nDepth + 1, &n, pWork) ){
+        return 0;
       }
-      if( aKeys ){
-        aKeys[i] = consumed;
+      if( n != entry.value.bytes.length ){
+        return bsqlFail(&pWork->error, BSQL_INVALID, "trailing field bytes");
       }
     }
-    child = bsqlView(view.pSchema, pType, it.remaining, 1);
-    if( !bsqlMeasure(child, bValidate, nDepth + 1, &n, pWork) ||
-        !bsqlTake(&it.remaining, n, &consumed, pWork) ){
-      goto cleanup;
-    }
   }
-  *pnSize = view.bytes.length - it.remaining.length;
-  ok = !aKeys || bsqlUniqueKeyViews(aKeys, it.nItem, pWork);
-cleanup:
-  sqlite3_free(aKeys);
-  return ok;
+  return pWork->error.eCode == BSQL_OK;
 }
 
 /*
@@ -3082,17 +3153,54 @@ static int bsqlSpecForType(
   return 1;
 }
 
+static unsigned bsqlViewPrefix(BsqlView view){
+  return view.bSlot ? 0 : bsqlSlotPrefix(view.pType);
+}
+
+static int bsqlAppendView(
+  BsqlBuffer *pOut, BsqlView view, int bSlot, BsqlError *pError
+){
+  unsigned prefix = bsqlSlotPrefix(view.pType);
+  if( prefix && bSlot != view.bSlot ){
+    if( bSlot ){
+      if( view.bytes.length < prefix ){
+        return bsqlFail(pError, BSQL_INVALID, "truncated value prefix");
+      }
+      view.bytes = bebop_view(view.bytes.data + prefix, view.bytes.length - prefix);
+    }else{
+      size_t count = view.bytes.length;
+      if( bsqlTypeKind(view.pType) == BEBOP_TYPE_KIND_STRING ){
+        --count;
+      }
+      if( !bsqlAppendLe(pOut, count, prefix, pError) ){
+        return 0;
+      }
+    }
+  }
+  return bsqlAppend(pOut, view.bytes.data, view.bytes.length, pError);
+}
+
 /* Wrap a borrowed view as a typed result. Temporary spec storage is always
 ** released; pOut owns the SQLite allocation on success or partial failure.
 */
 static int bsqlTypedResult(BsqlView view, BsqlBuffer *pOut, BsqlWork *pWork){
   BsqlBuffer temporary;
   Bebop_View spec;
+  Bebop_View bytes;
+  BsqlBuffer standalone = {0};
   int ok;
   memset(&temporary, 0, sizeof(temporary));
   ok = bsqlSpecForType(view.pSchema, view.pType, &temporary, &spec,
-                       &pWork->error)
-    && bsqlWrapValue(spec, view.bytes, pOut, &pWork->error);
+                       &pWork->error);
+  bytes = view.bytes;
+  if( ok && view.bSlot && bsqlSlotPrefix(view.pType) ){
+    ok = bsqlAppendView(&standalone, view, 0, &pWork->error);
+    bytes = bebop_view(standalone.aData, standalone.nData);
+  }
+  if( ok ){
+    ok = bsqlWrapValue(spec, bytes, pOut, &pWork->error);
+  }
+  bsqlBufferClear(&standalone);
   bsqlBufferClear(&temporary);
   return ok;
 }
@@ -3377,8 +3485,9 @@ static int bsqlScalarResult(
   kind = bsqlStorageKind(view);
   a = view.bytes.data;
   if( kind == BEBOP_TYPE_KIND_STRING ){
-    sqlite3_result_text64(pContext, (const char *)a + BEBOP_WIRE_SIZE_LEN,
-      bsqlLoadLe(a, BEBOP_WIRE_SIZE_LEN), SQLITE_TRANSIENT, SQLITE_UTF8);
+    prefix = bsqlViewPrefix(view);
+    sqlite3_result_text64(pContext, (const char *)a + prefix,
+      view.bytes.length - prefix - 1, SQLITE_TRANSIENT, SQLITE_UTF8);
   }else if( kind == BEBOP_TYPE_KIND_BOOL || kind == BEBOP_TYPE_KIND_BYTE ||
             kind == BEBOP_TYPE_KIND_UINT_16
               || kind == BEBOP_TYPE_KIND_UINT_32 ){
@@ -3408,8 +3517,7 @@ static int bsqlScalarResult(
     n = bsqlTimeText(kind, a, zTime);
     sqlite3_result_text(pContext, zTime, (int)n, SQLITE_TRANSIENT);
   }else if( bsqlIsBytes(view.pType) ){
-    prefix = bsqlTypeKind(view.pType) == BEBOP_TYPE_KIND_ARRAY ?
-             BEBOP_WIRE_SIZE_LEN : 0;
+    prefix = bsqlViewPrefix(view);
     sqlite3_result_blob64(pContext, a + prefix,
       (sqlite3_uint64)(view.bytes.length - prefix), SQLITE_TRANSIENT);
   }else{
@@ -4160,8 +4268,8 @@ static int bsqlWriteJson(
     return bsqlAppend(pOut, zNumber, strlen(zNumber), &pWork->error);
   }
   if( kind == BEBOP_TYPE_KIND_STRING ){
-    return bsqlJsonQuote(pOut, a + BEBOP_WIRE_SIZE_LEN,
-      (size_t)bsqlLoadLe(a, BEBOP_WIRE_SIZE_LEN), pWork);
+    prefix = bsqlViewPrefix(view);
+    return bsqlJsonQuote(pOut, a + prefix, view.bytes.length - prefix - 1, pWork);
   }
   if( kind == BEBOP_TYPE_KIND_UUID ){
     n = bsqlUuidText(a, zUuid);
@@ -4172,8 +4280,7 @@ static int bsqlWriteJson(
     return bsqlJsonQuote(pOut, (const uint8_t *)zTime, n, pWork);
   }
   if( bsqlIsBytes(view.pType) ){
-    prefix = bsqlTypeKind(view.pType) == BEBOP_TYPE_KIND_ARRAY ?
-             BEBOP_WIRE_SIZE_LEN : 0;
+    prefix = bsqlViewPrefix(view);
     return bsqlBase64Json(pOut,
       bebop_view(a + prefix, view.bytes.length - prefix), pWork);
   }
@@ -4216,12 +4323,16 @@ static int bsqlWriteJson(
          bsqlAppend(pOut, bObject ? "}" : "]", 1, &pWork->error);
 }
 
-/* Record assembly keeps borrowed and newly encoded field values separately.
-** Arrays and maps use streaming/splicing paths instead of one part per item.
-*/
+/* Parts retain original slices or own newly encoded values. */
 typedef struct BsqlPart BsqlPart;
 struct BsqlPart {
   BsqlBuffer value;               /* Borrowed original or owned replacement. */
+  BsqlBuffer key;                 /* Map key, if applicable. */
+  const BsqlType *pType;
+  Bebop_View keySlot;              /* Bounded key for wire-order sorting. */
+  unsigned keyKind;
+  int bValueSlot;
+  int bKeySlot;
   size_t iField;                  /* Original struct-field order. */
   uint8_t tag;                    /* Message tag or union discriminator. */
 };
@@ -4231,23 +4342,24 @@ struct BsqlParts {
   BsqlPart *a;                    /* SQLite-owned vector. */
   size_t n;                      /* Initialized entries. */
   size_t nAlloc;                  /* Allocated entries. */
+  size_t nBytes;                  /* Accumulated standalone encoded bytes. */
 };
 
 /* Append one zeroed record part. Growth is bounded by the descriptor limit;
 ** SQLite OOM preserves the previous vector and records a work error.
 */
-static BsqlPart *bsqlPartsPush(BsqlParts *p, BsqlWork *pWork){
+static BsqlPart *bsqlPartsPush(BsqlParts *p, size_t limit, BsqlWork *pWork){
   size_t nAlloc;
   BsqlPart *aNew;
   BsqlPart *pPart;
-  if( p->n == BSQL_MAX_DEFINITIONS ){
-    bsqlFail(&pWork->error, BSQL_LIMIT, "too many record fields");
+  if( p->n == limit ){
+    bsqlFail(&pWork->error, BSQL_LIMIT, "too many encoded parts");
     return 0;
   }
   if( p->n == p->nAlloc ){
     nAlloc = p->nAlloc ? p->nAlloc * 2 : BSQL_MIN_PARTS;
-    if( nAlloc > BSQL_MAX_DEFINITIONS ){
-      nAlloc = BSQL_MAX_DEFINITIONS;
+    if( nAlloc > limit ){
+      nAlloc = limit;
     }
     aNew = sqlite3_realloc64(p->a, (sqlite3_uint64)nAlloc * sizeof(*p->a));
     if( !aNew ){
@@ -4262,11 +4374,21 @@ static BsqlPart *bsqlPartsPush(BsqlParts *p, BsqlWork *pWork){
   return pPart;
 }
 
+static int bsqlAccountPart(BsqlParts *p, const BsqlPart *pPart, BsqlWork *pWork){
+  size_t left = bsqlMaxValueBytes - p->nBytes;
+  if( pPart->key.nData > left || pPart->value.nData > left - pPart->key.nData ){
+    return bsqlFail(&pWork->error, BSQL_LIMIT, "value byte limit exceeded");
+  }
+  p->nBytes += pPart->key.nData + pPart->value.nData;
+  return 1;
+}
+
 /* Release owned field buffers and the vector. Borrowed field bytes survive. */
 static void bsqlPartsClear(BsqlParts *p){
   size_t i;
   for(i=0; i<p->n; ++i){
     bsqlBufferClear(&p->a[i].value);
+    bsqlBufferClear(&p->a[i].key);
   }
   sqlite3_free(p->a);
   memset(p, 0, sizeof(*p));
@@ -4290,62 +4412,179 @@ static int bsqlPartFieldCompare(const void *a, const void *b){
   return (x > y) - (x < y);
 }
 
-/* Message scratch is heap/arena-backed rather than a large automatic array. */
-typedef struct BsqlMessageScratch BsqlMessageScratch;
-struct BsqlMessageScratch {
-  uint8_t aTag[UINT8_MAX];        /* Sorted nonzero wire tags. */
-  /* Payload offsets checked before narrowing. */
-  uint32_t aOffset[UINT8_MAX];
-};
-
-/* Assemble record parts using one output reservation for structs/unions and
-** the Bebop indexed-message writer for messages. Temporary message storage
-** uses a separately bounded SQLite-backed arena, not the schema-arena limit.
-** Invalid tags, overflow, OOM, and interruption are reported without leaks.
-*/
-static int bsqlAssembleRecord(
-  BsqlView parent, BsqlParts *pParts, BsqlBuffer *pOut, BsqlWork *pWork
+static BsqlView bsqlPartView(
+  const BsqlSchema *pSchema, const BsqlType *pType, const BsqlBuffer *pBuffer,
+  int bSlot
 ){
-  unsigned kind;
-  size_t i;
-  size_t nPayload;
-  size_t offset;
-  BsqlAllocator allocator;
-  Bebop_Context *pArena;
-  Bebop_Writer *pWriter;
-  BsqlMessageScratch *pScratch;
-  Bebop_Bytes bytes;
-  Bebop_View encoded;
-  int ok;
-  kind = bsqlViewKind(parent);
-  nPayload = 0;
-  for(i=0; i<pParts->n; ++i){
-    if( pParts->a[i].value.nData > bsqlMaxValueBytes - nPayload ){
-      return bsqlFail(&pWork->error, BSQL_LIMIT, "record byte limit exceeded");
-    }
-    nPayload += pParts->a[i].value.nData;
+  BsqlView view = bsqlView(pSchema, pType, bebop_view(pBuffer->aData, pBuffer->nData), 1);
+  view.bSlot = bSlot;
+  return view;
+}
+
+static int bsqlBeginTable(
+  BsqlBuffer *pOut, size_t count, Bebop_BoundaryWriter *pTable, BsqlWork *pWork
+){
+  const size_t bytes = (count ? count : 1) * BEBOP_WIRE_SIZE_LEN;
+  if( !bsqlReserve(pOut, bytes, &pWork->error) ){
+    return 0;
   }
-  if( kind == BSQL_KIND_STRUCT ){
-    if( pParts->n != bsqlFields(bsqlDefinitionFind(parent.pSchema,
-                      parent.pType->defined_fqn.value)).length ){
-      return bsqlFail(&pWork->error, BSQL_INVALID,
-                       "missing required struct field");
+  pTable->length_position = pOut->nData;
+  pTable->payload_position = pOut->nData + bytes;
+  pTable->count = (uint32_t)count;
+  pOut->nData += bytes;
+  return 1;
+}
+
+static void bsqlMarkTable(
+  BsqlBuffer *pOut, const Bebop_BoundaryWriter *pTable, size_t completed
+){
+  if( completed < pTable->count ){
+    bsqlStoreLe(pOut->aOwned + pTable->length_position + completed * BEBOP_WIRE_SIZE_LEN,
+      pOut->nData - pTable->payload_position, BEBOP_WIRE_SIZE_LEN);
+  }
+}
+
+static void bsqlEndTable(BsqlBuffer *pOut, const Bebop_BoundaryWriter *pTable){
+  bsqlStoreLe(pOut->aOwned + pTable->length_position,
+    pOut->nData - pTable->payload_position, BEBOP_WIRE_SIZE_LEN);
+}
+
+static int bsqlPartMapCompare(const void *left, const void *right){
+  const BsqlPart *a = left;
+  const BsqlPart *b = right;
+  return bsqlWireKeyCompare(a->keyKind, a->keySlot, b->keySlot);
+}
+
+static int bsqlAssembleCollection(
+  const BsqlSchema *pSchema, const BsqlType *pType, BsqlParts *pParts,
+  BsqlBuffer *pOut, BsqlWork *pWork
+){
+  const unsigned kind = bsqlTypeKind(pType);
+  const int bMap = kind == BEBOP_TYPE_KIND_MAP;
+  const BsqlType *pValue = bMap ? pType->map_value.value : bsqlElement(pType);
+  const BsqlType *pKey = bMap ? pType->map_key.value : 0;
+  const int bVariableValue = bsqlWireStride(pSchema, pValue) == SIZE_MAX;
+  Bebop_BoundaryWriter table;
+  size_t i;
+  if( kind != BEBOP_TYPE_KIND_FIXED_ARRAY &&
+      !bsqlAppendLe(pOut, pParts->n, BEBOP_WIRE_SIZE_LEN, &pWork->error) ){
+    return 0;
+  }
+  if( !pParts->n ){
+    return 1;
+  }
+  if( bMap ){
+    const unsigned keyKind = bsqlTypeKind(pKey);
+    const int bVariableKey = bsqlWireStride(pSchema, pKey) == SIZE_MAX;
+    int sorted = 1;
+    for(i=0; i<pParts->n; ++i){
+      BsqlPart *pPart = pParts->a + i;
+      pPart->keyKind = keyKind;
+      pPart->keySlot = bebop_view(pPart->key.aData, pPart->key.nData);
+      if( !pPart->bKeySlot && bVariableKey ){
+        pPart->keySlot.data += BEBOP_WIRE_SIZE_LEN;
+        pPart->keySlot.length -= BEBOP_WIRE_SIZE_LEN;
+      }
+      if( i && bsqlPartMapCompare(pPart - 1, pPart) >= 0 ){
+        sorted = 0;
+      }
     }
-    if( !bsqlReserve(pOut, nPayload, &pWork->error) ){
+    if( !sorted ){
+      if( !bsqlPoll(pWork) ){
+        return 0;
+      }
+      qsort(pParts->a, pParts->n, sizeof(*pParts->a), bsqlPartMapCompare);
+      if( !bsqlPoll(pWork) ){
+        return 0;
+      }
+    }
+    if( bVariableKey && !bsqlBeginTable(pOut, pParts->n, &table, pWork) ){
       return 0;
     }
     for(i=0; i<pParts->n; ++i){
-      if( !bsqlAppend(pOut, pParts->a[i].value.aData,
-                       pParts->a[i].value.nData, &pWork->error) ){
+      const Bebop_View key = pParts->a[i].keySlot;
+      if( i && bsqlPartMapCompare(pParts->a+i-1, pParts->a+i) == 0 ){
+        return bsqlFail(&pWork->error, BSQL_INVALID, "duplicate map key");
+      }
+      if( !bsqlVisit(pWork, 0) || !bsqlAppend(pOut, key.data, key.length, &pWork->error) ){
         return 0;
       }
+      if( bVariableKey ){
+        bsqlMarkTable(pOut, &table, i + 1);
+      }
+    }
+    if( bVariableKey ){
+      bsqlEndTable(pOut, &table);
+    }
+  }
+  if( bVariableValue && !bsqlBeginTable(pOut, pParts->n, &table, pWork) ){
+    return 0;
+  }
+  for(i=0; i<pParts->n; ++i){
+    BsqlPart *pPart = pParts->a + i;
+    const BsqlView view = bsqlPartView(pSchema, pValue, &pPart->value, pPart->bValueSlot);
+    if( !bsqlVisit(pWork, 0) || !bsqlAppendView(pOut, view, 1, &pWork->error) ){
+      return 0;
+    }
+    if( bVariableValue ){
+      bsqlMarkTable(pOut, &table, i + 1);
+    }
+  }
+  if( bVariableValue ){
+    bsqlEndTable(pOut, &table);
+  }
+  return 1;
+}
+
+static int bsqlAssembleRecord(
+  BsqlView parent, BsqlParts *pParts, BsqlBuffer *pOut, BsqlWork *pWork
+){
+  const unsigned kind = bsqlViewKind(parent);
+  size_t i;
+  size_t nPayload;
+  size_t segments = 0;
+  size_t completed = 0;
+  Bebop_BoundaryWriter table;
+  BsqlAllocator allocator;
+  Bebop_Context *pArena;
+  Bebop_Writer *pWriter;
+  uint8_t tags[UINT8_MAX];
+  Bebop_View encoded;
+  int ok;
+  if( kind == BSQL_KIND_STRUCT ){
+    if( pParts->n != bsqlFields(bsqlDefinitionFind(parent.pSchema,
+                      parent.pType->defined_fqn.value)).length ){
+      return bsqlFail(&pWork->error, BSQL_INVALID, "missing required struct field");
+    }
+    for(i=0; i<pParts->n; ++i){
+      if( bsqlWireStride(parent.pSchema, pParts->a[i].pType) == SIZE_MAX ){
+        ++segments;
+      }
+    }
+    if( segments && !bsqlBeginTable(pOut, segments, &table, pWork) ){
+      return 0;
+    }
+    for(i=0; i<pParts->n; ++i){
+      const BsqlPart *pPart = pParts->a + i;
+      const BsqlView field = bsqlPartView(parent.pSchema, pPart->pType,
+        &pPart->value, pPart->bValueSlot);
+      if( !bsqlAppendView(pOut, field, segments != 0, &pWork->error) ){
+        return 0;
+      }
+      if( segments && bsqlWireStride(parent.pSchema, pPart->pType) == SIZE_MAX ){
+        bsqlMarkTable(pOut, &table, ++completed);
+      }
+    }
+    if( segments ){
+      bsqlEndTable(pOut, &table);
     }
     return 1;
   }
   if( kind == BSQL_KIND_UNION ){
-    if( pParts->n != 1 || pParts->a[0].tag == 0 ){
+    if( pParts->n != 1 ){
       return bsqlFail(&pWork->error, BSQL_INVALID, "union requires one branch");
     }
+    nPayload = pParts->a[0].value.nData;
     if( nPayload > bsqlMaxValueBytes - BSQL_UNION_HEADER_BYTES ){
       return bsqlFail(&pWork->error, BSQL_LIMIT, "record byte limit exceeded");
     }
@@ -4359,15 +4598,12 @@ static int bsqlAssembleRecord(
   if( kind != BSQL_KIND_MESSAGE || pParts->n > UINT8_MAX ){
     return bsqlFail(&pWork->error, BSQL_INVALID, "invalid record assembly");
   }
-  if( nPayload > bsqlMaxValueBytes - BEBOP_WIRE_SIZE_LEN ){
-    return bsqlFail(&pWork->error, BSQL_LIMIT, "record byte limit exceeded");
-  }
   if( pParts->n > 1 ){
     qsort(pParts->a, pParts->n, sizeof(*pParts->a), bsqlPartTagCompare);
   }
   for(i=0; i<pParts->n; ++i){
-    if( pParts->a[i].tag == 0 ||
-        (i && pParts->a[i-1].tag == pParts->a[i].tag) ){
+    tags[i] = pParts->a[i].tag;
+    if( !tags[i] || (i && tags[i-1] == tags[i]) ){
       return bsqlFail(&pWork->error, BSQL_INVALID, "invalid message tag");
     }
   }
@@ -4377,30 +4613,31 @@ static int bsqlAssembleRecord(
   if( !bsqlArenaInit(&allocator, &pArena, bsqlMaxValueBytes, &pWork->error) ){
     return 0;
   }
-  pScratch = bsqlArenaArray(pArena, 1, sizeof(*pScratch));
   pWriter = bebop_context_writer(pArena, 0);
-  if( !pScratch || !pWriter ||
-      bebop_writer_write_u32(pWriter, 0) != BEBOP_RESULT_OK ){
+  if( !pWriter || bebop_writer_begin_message(pWriter, tags, (uint8_t)pParts->n,
+        &table) != BEBOP_RESULT_OK ){
     goto cleanup;
   }
-  offset = 0;
   for(i=0; i<pParts->n; ++i){
-    if( !bsqlVisit(pWork, 0) ){
+    const BsqlPart *pPart = pParts->a + i;
+    unsigned prefix = 0;
+    if( !pPart->bValueSlot ){
+      prefix = bsqlSlotPrefix(pPart->pType);
+    }
+    if( prefix > pPart->value.nData || !bsqlVisit(pWork, 0) ){
       goto cleanup;
     }
-    pScratch->aTag[i] = pParts->a[i].tag;
-    pScratch->aOffset[i] = (uint32_t)offset;
-    memset(&bytes, 0, sizeof(bytes));
-    bytes.data = (uint8_t *)pParts->a[i].value.aData;
-    bytes.length = pParts->a[i].value.nData;
-    if( bebop_writer_write_fixed_bytes(pWriter, bytes) != BEBOP_RESULT_OK ){
+    if( pPart->value.nData > prefix &&
+        bebop_writer_write_fixed_bytes(pWriter, bebop_bytes(pPart->value.aData + prefix,
+          pPart->value.nData - prefix)) != BEBOP_RESULT_OK ){
       goto cleanup;
     }
-    offset += bytes.length;
+    if( i + 1 < pParts->n && bebop_writer_mark_boundary(pWriter, &table, (uint32_t)i)
+          != BEBOP_RESULT_OK ){
+      goto cleanup;
+    }
   }
-  if( bebop_writer_end_indexed_message(pWriter, 0, BEBOP_WIRE_SIZE_LEN,
-        pScratch->aTag, pScratch->aOffset, (uint8_t)pParts->n)
-      != BEBOP_RESULT_OK ){
+  if( bebop_writer_end_boundaries(pWriter, &table) != BEBOP_RESULT_OK ){
     goto cleanup;
   }
   encoded = bebop_writer_view(pWriter);
@@ -4413,7 +4650,6 @@ cleanup:
   return ok;
 }
 
-/* Reset and clear bindings before any borrowed atom backing may expire. */
 static void bsqlStatementRelease(sqlite3_stmt *pStatement){
   if( pStatement ){
     sqlite3_reset(pStatement);
@@ -4507,13 +4743,9 @@ static int bsqlEncodeJsonRow(
   return bsqlEncodeJson(pSchema, pType, atom, zKind, pOut, nDepth, pWork);
 }
 
-/* Encode exactly two map-pair elements directly into the output. The enclosing
-** streaming encoder restores its starting length on failure. Statements are
-** reused and reset before any row-backed input pointer can become invalid.
-*/
 static int bsqlEncodeJsonPair(
   const BsqlSchema *pSchema, const BsqlType *pType, BsqlAtom pair,
-  BsqlBuffer *pOut, unsigned nDepth, BsqlWork *pWork
+  BsqlPart *pPart, unsigned nDepth, BsqlWork *pWork
 ){
   sqlite3_stmt *pStatement;
   int rc;
@@ -4533,7 +4765,7 @@ static int bsqlEncodeJsonPair(
     goto cleanup;
   }
   if( !bsqlEncodeJsonRow(pSchema, pType->map_key.value, pStatement,
-                         pOut, nDepth + 1, pWork) ){
+                         &pPart->key, nDepth + 1, pWork) ){
     goto cleanup;
   }
   rc = sqlite3_step(pStatement);
@@ -4546,7 +4778,7 @@ static int bsqlEncodeJsonPair(
     goto cleanup;
   }
   if( !bsqlEncodeJsonRow(pSchema, pType->map_value.value, pStatement,
-                         pOut, nDepth + 1, pWork) ){
+                         &pPart->value, nDepth + 1, pWork) ){
     goto cleanup;
   }
   rc = sqlite3_step(pStatement);
@@ -4562,75 +4794,89 @@ cleanup:
   return ok;
 }
 
-/* Stream JSON arrays/maps into a single growable wire buffer. This avoids a
-** separate allocation and Part object for each element. Map-key uniqueness is
-** checked by bsqlFromJson's final validation. Failure rolls back nData.
-*/
 static int bsqlEncodeJsonSequence(
   const BsqlSchema *pSchema, const BsqlType *pType, BsqlAtom json,
   BsqlBuffer *pOut, unsigned nDepth, BsqlWork *pWork
 ){
   sqlite3_stmt *pStatement;
+  BsqlParts parts = {0};
+  BsqlPart *pPart;
   BsqlAtom pair;
   const char *zKind;
-  unsigned kind;
-  size_t start;
-  size_t nItem;
+  const unsigned kind = bsqlTypeKind(pType);
+  const int bMap = kind == BEBOP_TYPE_KIND_MAP;
+  const BsqlType *pElement = bMap ? 0 : bsqlElement(pType);
+  const int bPacked = pElement && bsqlWireStride(pSchema, pElement) != SIZE_MAX;
+  const size_t start = pOut->nData;
+  size_t count = 0;
   int rc;
-  int ok;
-  kind = bsqlTypeKind(pType);
-  start = pOut->nData;
-  nItem = 0;
-  ok = 0;
+  int ok = 0;
   pStatement = bsqlJsonStatement(json, nDepth, 0, pWork);
   if( !pStatement ){
     return 0;
   }
-  if( kind != BEBOP_TYPE_KIND_FIXED_ARRAY &&
+  if( bPacked && kind == BEBOP_TYPE_KIND_ARRAY &&
       !bsqlAppendLe(pOut, 0, BEBOP_WIRE_SIZE_LEN, &pWork->error) ){
     goto cleanup;
   }
   while( (rc = sqlite3_step(pStatement)) == SQLITE_ROW ){
-    if( nItem == BSQL_MAX_ITEMS ){
+    if( count == BSQL_MAX_ITEMS ){
       bsqlFail(&pWork->error, BSQL_LIMIT, "container item limit exceeded");
       goto cleanup;
     }
-    if( kind == BEBOP_TYPE_KIND_MAP ){
+    ++count;
+    if( bPacked ){
+      if( !bsqlEncodeJsonRow(pSchema, pElement, pStatement, pOut,
+                             nDepth + 1, pWork) ){
+        goto cleanup;
+      }
+      continue;
+    }
+    pPart = bsqlPartsPush(&parts, BSQL_MAX_ITEMS, pWork);
+    if( !pPart ){
+      goto cleanup;
+    }
+    if( bMap ){
       zKind = (const char *)sqlite3_column_text(pStatement, 2);
       if( !zKind ){
         bsqlFail(&pWork->error, BSQL_NOMEM, "out of memory");
         goto cleanup;
       }
       if( strcmp(zKind, "array") ){
-        bsqlFail(&pWork->error, BSQL_INVALID,
-                   "map entries require [key,value] pairs");
+        bsqlFail(&pWork->error, BSQL_INVALID, "map entries require [key,value] pairs");
         goto cleanup;
       }
       pair = bsqlSqlAtom(sqlite3_column_value(pStatement, 1), pWork);
-      if( !bsqlEncodeJsonPair(pSchema, pType, pair, pOut, nDepth, pWork) ){
+      if( !bsqlEncodeJsonPair(pSchema, pType, pair, pPart, nDepth, pWork) ){
         goto cleanup;
       }
-    }else if( !bsqlEncodeJsonRow(pSchema, bsqlElement(pType), pStatement,
-                                 pOut, nDepth + 1, pWork) ){
+    }else if( !bsqlEncodeJsonRow(pSchema, pElement, pStatement, &pPart->value,
+                                 nDepth + 1, pWork) ){
       goto cleanup;
     }
-    ++nItem;
+    if( !bsqlAccountPart(&parts, pPart, pWork) ){
+      goto cleanup;
+    }
   }
   if( rc != SQLITE_DONE ){
     bsqlSqlFail(pWork, rc, 0);
     goto cleanup;
   }
-  if( kind == BEBOP_TYPE_KIND_FIXED_ARRAY ){
-    if( nItem != pType->fixed_array_size.value ){
-      bsqlFail(&pWork->error, BSQL_INVALID, "fixed array length mismatch");
-      goto cleanup;
-    }
-  }else{
-    bsqlStoreLe(pOut->aOwned + start, nItem, BEBOP_WIRE_SIZE_LEN);
+  if( kind == BEBOP_TYPE_KIND_FIXED_ARRAY && count != pType->fixed_array_size.value ){
+    bsqlFail(&pWork->error, BSQL_INVALID, "fixed array length mismatch");
+    goto cleanup;
   }
-  ok = 1;
+  if( bPacked ){
+    if( kind == BEBOP_TYPE_KIND_ARRAY ){
+      bsqlStoreLe(pOut->aOwned + start, count, BEBOP_WIRE_SIZE_LEN);
+    }
+    ok = 1;
+  }else{
+    ok = bsqlAssembleCollection(pSchema, pType, &parts, pOut, pWork);
+  }
 cleanup:
   bsqlStatementRelease(pStatement);
+  bsqlPartsClear(&parts);
   if( !ok ){
     pOut->nData = start;
   }
@@ -4716,14 +4962,16 @@ static int bsqlEncodeJsonRecord(
         tag = (uint8_t)fields.data[iField].index.value;
       }
     }
-    pPart = bsqlPartsPush(&parts, pWork);
+    pPart = bsqlPartsPush(&parts, BSQL_MAX_DEFINITIONS, pWork);
     if( !pPart ){
       goto cleanup;
     }
     pPart->tag = tag;
     pPart->iField = iField;
+    pPart->pType = pChild;
     if( !bsqlEncodeJsonRow(pSchema, pChild, pStatement, &pPart->value,
-                           nDepth + 1, pWork) ){
+                           nDepth + 1, pWork) ||
+        !bsqlAccountPart(&parts, pPart, pWork) ){
       goto cleanup;
     }
   }
@@ -4971,55 +5219,63 @@ static int bsqlPathKey(
                    "path is incompatible with map key type");
 }
 
-/* Search a map once using an already encoded key. Optional offsets enclose the
-** entire key/value pair, including an empty value. A missing key has both
-** offsets at the end of the map. This also supports zero-copy mutation splices.
-*/
 static int bsqlMapLookup(
   BsqlView parent, Bebop_View encodedKey, BsqlView *pSelected,
-  size_t *piIndex, size_t *piBegin, size_t *piEnd, BsqlWork *pWork
+  size_t *piIndex, BsqlWork *pWork
 ){
   BsqlIterator it;
   BsqlEntry entry;
-  size_t begin;
+  size_t lower = 0;
+  size_t upper;
+  size_t index;
+  size_t measured;
+  const unsigned keyKind = bsqlTypeKind(parent.pType->map_key.value);
   *pSelected = bsqlView(parent.pSchema, 0, bebop_view(0, 0), 0);
   if( piIndex ){
     *piIndex = SIZE_MAX;
   }
-  if( piBegin ){
-    *piBegin = parent.bytes.length;
-  }
-  if( piEnd ){
-    *piEnd = parent.bytes.length;
-  }
-  if( bsqlTypeKind(parent.pType) != BEBOP_TYPE_KIND_MAP ){
-    return bsqlFail(&pWork->error, BSQL_INVALID, "expected a map");
-  }
   if( !bsqlIteratorInit(parent, &it, pWork) ){
     return 0;
   }
-  while( it.iPosition < it.nItem ){
-    begin = parent.bytes.length - it.remaining.length;
-    if( !bsqlIteratorNext(&it, &entry, pWork) ){
+  if( keyKind == BEBOP_TYPE_KIND_STRING ){
+    encodedKey.data += BEBOP_WIRE_SIZE_LEN;
+    encodedKey.length -= BEBOP_WIRE_SIZE_LEN;
+  }
+  upper = it.nItem;
+  while( lower < upper ){
+    int order;
+    index = lower + (upper - lower)/2;
+    it.iPosition = index;
+    if( !bsqlIteratorNext(&it, &entry, pWork) ||
+        !bsqlMeasure(entry.key, 0, 0, &measured, pWork) ){
       return 0;
     }
-    if( entry.key.bytes.length == encodedKey.length &&
-        (encodedKey.length == 0 ||
-         !memcmp(entry.key.bytes.data, encodedKey.data, encodedKey.length)) ){
+    order = bsqlWireKeyCompare(keyKind, entry.key.bytes, encodedKey);
+    if( order < 0 ){
+      lower = index + 1;
+    }else if( order > 0 ){
+      upper = index;
+    }else{
       *pSelected = entry.value;
       if( piIndex ){
-        *piIndex = entry.iIndex;
-      }
-      if( piBegin ){
-        *piBegin = begin;
-      }
-      if( piEnd ){
-        *piEnd = parent.bytes.length - it.remaining.length;
+        *piIndex = index;
       }
       return 1;
     }
   }
-  return pWork->error.eCode == BSQL_OK;
+  return 1;
+}
+
+static int bsqlArrayElement(
+  const BsqlIterator *pIt, size_t index, BsqlView *pOut, BsqlWork *pWork
+){
+  Bebop_View bytes;
+  if( !bsqlColumnAt(&pIt->values, index, pIt->valueStride, &bytes, pWork) ){
+    return 0;
+  }
+  *pOut = bsqlView(pIt->parent.pSchema, bsqlElement(pIt->parent.pType), bytes, 1);
+  pOut->bSlot = 1;
+  return 1;
 }
 
 /* Encode and look up a supplied SQL map key. Temporary SQLite storage is
@@ -5037,16 +5293,12 @@ static int bsqlMapFind(
   ok = bsqlEncodeAtom(parent.pSchema, parent.pType->map_key.value, key,
                        &encoded, pWork)
     && bsqlMapLookup(parent, bebop_view(encoded.aData, encoded.nData),
-                      pSelected, 0, 0, 0, pWork);
+                      pSelected, 0, pWork);
   bsqlBufferClear(&encoded);
   return ok;
 }
 
-/* Select one path component. Arrays with fixed-width scalar elements use
-** direct addressing; messages use indexed tags; record names use binary
-** search. piIndex receives the original field/element ordinal when known.
-** Returned views borrow input bytes. Only map-key encoding allocates memory.
-*/
+/* Select an array slot, message tag, record field, or sorted map key. */
 static int bsqlSelectStep(
   BsqlView parent, const BsqlPathStep *pStep, BsqlView *pSelected,
   size_t *piIndex, BsqlWork *pWork
@@ -5058,14 +5310,10 @@ static int bsqlSelectStep(
   const BsqlDefinition *pDefinition;
   const BsqlDefinitionInfo *pInfo;
   const BsqlField *pField;
-  const BsqlType *pElement;
   Bebop_FieldDescriptor_Array fields;
-  BsqlView element;
   size_t iDefinition;
   size_t iTarget;
-  size_t nWidth;
   unsigned kind;
-  unsigned elementKind;
   bool bPresent;
   int ok;
   *pSelected = bsqlView(parent.pSchema, 0, bebop_view(0, 0), 0);
@@ -5082,7 +5330,7 @@ static int bsqlSelectStep(
       && bsqlEncodeAtom(parent.pSchema, parent.pType->map_key.value,
                          key, &encoded, pWork)
       && bsqlMapLookup(parent, bebop_view(encoded.aData, encoded.nData),
-                        pSelected, piIndex, 0, 0, pWork);
+                        pSelected, piIndex, pWork);
     bsqlBufferClear(&encoded);
     return ok;
   }
@@ -5119,6 +5367,7 @@ static int bsqlSelectStep(
         return bsqlFail(&pWork->error, BSQL_INVALID, "malformed message");
       }
       pSelected->bPresent = bPresent;
+      pSelected->bSlot = 1;
       return 1;
     }
     while( bsqlIteratorNext(&it, &entry, pWork) ){
@@ -5164,26 +5413,10 @@ static int bsqlSelectStep(
   if( piIndex ){
     *piIndex = iTarget;
   }
-  pElement = bsqlElement(parent.pType);
-  element = bsqlView(parent.pSchema, pElement, it.remaining, 1);
-  elementKind = bsqlStorageKind(element);
-  if( elementKind > 0 && elementKind < BSQL_COUNT(bsqlPrimitives)
-   && bsqlPrimitives[elementKind].nWire ){
-    nWidth = bsqlPrimitives[elementKind].nWire;
-    if( it.nItem > it.remaining.length / nWidth ){
-      return bsqlFail(&pWork->error, BSQL_INVALID, "truncated array");
-    }
-    *pSelected = bsqlView(parent.pSchema, pElement,
-      bebop_view(it.remaining.data + iTarget*nWidth, nWidth), 1);
-    return 1;
+  if( piIndex ){
+    *piIndex = iTarget;
   }
-  while( bsqlIteratorNext(&it, &entry, pWork) ){
-    if( entry.iIndex == iTarget ){
-      *pSelected = entry.value;
-      return 1;
-    }
-  }
-  return pWork->error.eCode == BSQL_OK;
+  return bsqlArrayElement(&it, iTarget, pSelected, pWork);
 }
 
 /* Follow a parsed path without allocating path intermediates. Selection may
@@ -5322,106 +5555,41 @@ static int bsqlMutate(
   BsqlBuffer *, unsigned, BsqlWork *
 );
 
-/* Rebuild an array/map by copying the unchanged prefix and suffix once.
-** iBegin/iEnd include the old count prefix in their offsets. Only the changed
-** region needs an encoded buffer. Inputs must not alias pOut's allocation.
-** Reservation checks all arithmetic before any logical output is appended.
-*/
-static int bsqlSpliceSequence(
-  BsqlView root, size_t nItem, size_t iBegin, size_t iEnd,
-  Bebop_View key, Bebop_View replacement, BsqlBuffer *pOut, BsqlWork *pWork
-){
-  unsigned kind;
-  size_t prefix;
-  size_t nNeed;
-  kind = bsqlTypeKind(root.pType);
-  prefix = kind == BEBOP_TYPE_KIND_FIXED_ARRAY ? 0 : BEBOP_WIRE_SIZE_LEN;
-  if( iBegin < prefix || iEnd < iBegin || iEnd > root.bytes.length ){
-    return bsqlFail(&pWork->error, BSQL_INVALID, "invalid mutation slice");
-  }
-  if( nItem > BSQL_MAX_ITEMS ){
-    return bsqlFail(&pWork->error, BSQL_LIMIT, "container item limit exceeded");
-  }
-  nNeed = root.bytes.length - (iEnd - iBegin);
-  if( nNeed > bsqlMaxValueBytes || key.length > bsqlMaxValueBytes - nNeed ){
-    return bsqlFail(&pWork->error, BSQL_LIMIT, "value byte limit exceeded");
-  }
-  nNeed += key.length;
-  if( replacement.length > bsqlMaxValueBytes - nNeed ){
-    return bsqlFail(&pWork->error, BSQL_LIMIT, "value byte limit exceeded");
-  }
-  nNeed += replacement.length;
-  if( !bsqlReserve(pOut, nNeed, &pWork->error) ){
-    return 0;
-  }
-  return (!prefix ||
-           bsqlAppendLe(pOut, nItem, BEBOP_WIRE_SIZE_LEN, &pWork->error))
-      && bsqlAppend(pOut, root.bytes.data ? root.bytes.data + prefix : 0,
-                      iBegin - prefix, &pWork->error)
-      && bsqlAppend(pOut, key.data, key.length, &pWork->error)
-      && bsqlAppend(pOut, replacement.data, replacement.length, &pWork->error)
-      && bsqlAppend(pOut, root.bytes.data ? root.bytes.data + iEnd : 0,
-                      root.bytes.length - iEnd, &pWork->error);
-}
-
-/* Mutate one map entry after a single lookup. A non-NULL path recursively
-** mutates the selected value; otherwise perform the requested leaf operation.
-** The already validated map is spliced, not materialized as per-entry Parts.
-** New buffers use SQLite and are always released on failure or success.
-*/
 static int bsqlMutateMap(
-  BsqlView root, BsqlAtom key, BsqlAtom replacement,
-  BsqlFunctionKind operation, const BsqlPath *pPath, size_t iNext,
-  BsqlBuffer *pOut, unsigned nDepth, BsqlWork *pWork
+  BsqlView root, BsqlAtom key, BsqlAtom replacement, BsqlFunctionKind operation,
+  const BsqlPath *pPath, size_t iNext, BsqlBuffer *pOut,
+  unsigned nDepth, BsqlWork *pWork
 ){
-  BsqlBuffer encodedKey;
-  BsqlBuffer encodedValue;
+  BsqlBuffer encodedKey = {0};
+  BsqlBuffer encodedValue = {0};
+  BsqlParts parts = {0};
+  BsqlPart *pPart;
   BsqlView selected;
-  Bebop_View keyBytes;
-  Bebop_View valueBytes;
-  size_t begin;
-  size_t end;
-  size_t nItem;
-  int bRemove;
+  BsqlEntry entry;
+  BsqlIterator it;
+  size_t index;
+  const int bRemove = !pPath && (operation == BSQL_FN_REMOVE ||
+                                 operation == BSQL_FN_MAP_REMOVE);
   int ok;
   if( bsqlTypeKind(root.pType) != BEBOP_TYPE_KIND_MAP ){
     return bsqlFail(&pWork->error, BSQL_INVALID, "expected a map");
   }
-  memset(&encodedKey, 0, sizeof(encodedKey));
-  memset(&encodedValue, 0, sizeof(encodedValue));
-  ok = bsqlEncodeAtom(root.pSchema, root.pType->map_key.value, key,
-                       &encodedKey, pWork)
+  ok = bsqlEncodeAtom(root.pSchema, root.pType->map_key.value, key, &encodedKey, pWork)
     && bsqlMapLookup(root, bebop_view(encodedKey.aData, encodedKey.nData),
-                      &selected, 0, &begin, &end, pWork);
+                    &selected, &index, pWork);
   if( !ok ){
     goto cleanup;
   }
-  bRemove = !pPath && (operation == BSQL_FN_REMOVE ||
-                       operation == BSQL_FN_MAP_REMOVE);
   if( pPath && !selected.bPresent ){
     ok = bsqlFail(&pWork->error, BSQL_INVALID, "missing parent");
     goto cleanup;
   }
   if( !pPath && ((operation == BSQL_FN_INSERT && selected.bPresent) ||
       ((operation == BSQL_FN_REPLACE || bRemove) && !selected.bPresent)) ){
-    ok = bsqlAppend(pOut, root.bytes.data, root.bytes.length, &pWork->error);
+    ok = bsqlAppendView(pOut, root, 0, &pWork->error);
     goto cleanup;
   }
-  nItem = (size_t)bsqlLoadLe(root.bytes.data, BEBOP_WIRE_SIZE_LEN);
-  if( bRemove ){
-    assert(nItem > 0);
-    --nItem;
-    keyBytes = bebop_view(0, 0);
-    valueBytes = bebop_view(0, 0);
-  }else{
-    if( !selected.bPresent ){
-      if( nItem == BSQL_MAX_ITEMS ){
-        ok = bsqlFail(&pWork->error, BSQL_LIMIT,
-                       "container item limit exceeded");
-        goto cleanup;
-      }
-      ++nItem;
-    }
+  if( !bRemove ){
     if( pPath ){
       ok = bsqlMutate(selected, pPath, iNext, operation, replacement,
                        &encodedValue, nDepth + 1, pWork);
@@ -5429,68 +5597,105 @@ static int bsqlMutateMap(
       ok = bsqlEncodeAtom(root.pSchema, root.pType->map_value.value,
                            replacement, &encodedValue, pWork);
     }
-    if( !ok ){
+  }
+  if( !ok || !bsqlIteratorInit(root, &it, pWork) ){
+    ok = 0;
+    goto cleanup;
+  }
+  while( bsqlIteratorNext(&it, &entry, pWork) ){
+    if( bRemove && index == entry.iIndex ){
+      continue;
+    }
+    pPart = bsqlPartsPush(&parts, BSQL_MAX_ITEMS, pWork);
+    if( !pPart ){
+      ok = 0;
       goto cleanup;
     }
-    keyBytes = bebop_view(encodedKey.aData, encodedKey.nData);
-    valueBytes = bebop_view(encodedValue.aData, encodedValue.nData);
+    pPart->key = bsqlBorrow(entry.key.bytes);
+    pPart->bKeySlot = 1;
+    if( index == entry.iIndex ){
+      pPart->value = bsqlBorrow(bebop_view(encodedValue.aData, encodedValue.nData));
+    }else{
+      pPart->value = bsqlBorrow(entry.value.bytes);
+      pPart->bValueSlot = entry.value.bSlot;
+      pPart->bValueSlot = 1;
+    }
   }
-  ok = bsqlSpliceSequence(root, nItem, begin, end, keyBytes, valueBytes,
-                           pOut, pWork);
+  if( pWork->error.eCode != BSQL_OK ){
+    ok = 0;
+    goto cleanup;
+  }
+  if( !selected.bPresent ){
+    pPart = bsqlPartsPush(&parts, BSQL_MAX_ITEMS, pWork);
+    if( !pPart ){
+      ok = 0;
+      goto cleanup;
+    }
+    pPart->key = bsqlBorrow(bebop_view(encodedKey.aData, encodedKey.nData));
+    pPart->value = bsqlBorrow(bebop_view(encodedValue.aData, encodedValue.nData));
+  }
+  ok = bsqlAssembleCollection(root.pSchema, root.pType, &parts, pOut, pWork);
 cleanup:
+  bsqlPartsClear(&parts);
   bsqlBufferClear(&encodedKey);
   bsqlBufferClear(&encodedValue);
   return ok;
 }
 
-/* Locate an array element's byte interval. Scalar elements use arithmetic;
-** variable-width elements are scanned only up to the selected ordinal.
-** Caller has already validated the entire array before mutation.
-*/
-static int bsqlArraySlice(
-  BsqlView root, BsqlIterator *pIterator, size_t iTarget,
-  BsqlView *pSelected, size_t *piBegin, size_t *piEnd, BsqlWork *pWork
+static int bsqlSpliceArray(
+  const BsqlIterator *pIt, size_t index, size_t count, const BsqlBuffer *pChanged,
+  BsqlBuffer *pOut, BsqlWork *pWork
 ){
-  const BsqlType *pElement;
-  BsqlEntry entry;
-  unsigned kind;
-  size_t nWidth;
-  size_t prefix;
-  pElement = bsqlElement(root.pType);
-  kind = bsqlStorageKind(bsqlView(root.pSchema, pElement,
-                                 pIterator->remaining, 1));
-  if( kind > 0 && kind < BSQL_COUNT(bsqlPrimitives)
-   && bsqlPrimitives[kind].nWire ){
-    nWidth = bsqlPrimitives[kind].nWire;
-    if( pIterator->nItem > pIterator->remaining.length / nWidth ){
-      return bsqlFail(&pWork->error, BSQL_INVALID, "truncated array");
-    }
-    prefix = root.bytes.length - pIterator->remaining.length;
-    *piBegin = prefix + iTarget * nWidth;
-    *piEnd = *piBegin + nWidth;
-    *pSelected = bsqlView(root.pSchema, pElement,
-      bebop_view(root.bytes.data + *piBegin, nWidth), 1);
+  const int insert = count > pIt->nItem;
+  const int remove = count < pIt->nItem;
+  const BsqlView root = pIt->parent;
+  const BsqlType *pElement = bsqlElement(root.pType);
+  Bebop_BoundaryWriter table;
+  if( pIt->eKind != BEBOP_TYPE_KIND_FIXED_ARRAY &&
+      !bsqlAppendLe(pOut, count, BEBOP_WIRE_SIZE_LEN, &pWork->error) ){
+    return 0;
+  }
+  if( !count ){
     return 1;
   }
-  while( pIterator->iPosition <= iTarget ){
-    *piBegin = root.bytes.length - pIterator->remaining.length;
-    if( !bsqlIteratorNext(pIterator, &entry, pWork) ){
-      return pWork->error.eCode != BSQL_OK ? 0 :
-        bsqlFail(&pWork->error, BSQL_INVALID, "missing array element");
-    }
-    if( entry.iIndex == iTarget ){
-      *piEnd = root.bytes.length - pIterator->remaining.length;
-      *pSelected = entry.value;
-      return 1;
-    }
+  if( pIt->valueStride != SIZE_MAX ){
+    const size_t stride = pIt->valueStride;
+    const Bebop_View values = pIt->values.elements;
+    const size_t first = index * stride;
+    const size_t last = first + (insert ? 0 : stride);
+    return bsqlAppend(pOut, values.data, first, &pWork->error)
+        && bsqlAppend(pOut, pChanged->aData, pChanged->nData, &pWork->error)
+        && bsqlAppend(pOut, values.data + last, values.length - last, &pWork->error);
   }
-  return bsqlFail(&pWork->error, BSQL_INVALID, "invalid array index");
+  if( !bsqlBeginTable(pOut, count, &table, pWork) ){
+    return 0;
+  }
+  for(size_t i=0; i<count; ++i){
+    BsqlView slot;
+    if( i == index && !remove ){
+      slot = bsqlPartView(root.pSchema, pElement, pChanged, 0);
+    }else{
+      size_t old = i;
+      if( i >= index ){
+        if( remove ){
+          ++old;
+        }else if( insert ){
+          --old;
+        }
+      }
+      if( !bsqlArrayElement(pIt, old, &slot, pWork) ){
+        return 0;
+      }
+    }
+    if( !bsqlVisit(pWork, 0) || !bsqlAppendView(pOut, slot, 1, &pWork->error) ){
+      return 0;
+    }
+    bsqlMarkTable(pOut, &table, i + 1);
+  }
+  bsqlEndTable(pOut, &table);
+  return 1;
 }
 
-/* Mutate an array through one encoded replacement plus a prefix/suffix splice.
-** Fixed arrays cannot resize. Explicit append/from-end/index behavior matches
-** the public path operations. No allocation is proportional to element count.
-*/
 static int bsqlMutateArray(
   BsqlView root, const BsqlPath *pPath, size_t iPosition,
   BsqlFunctionKind operation, BsqlAtom replacement, BsqlBuffer *pOut,
@@ -5502,8 +5707,6 @@ static int bsqlMutateArray(
   const BsqlPathStep *pStep;
   const BsqlType *pElement;
   size_t target;
-  size_t begin;
-  size_t end;
   size_t nItem;
   int bAppendHere;
   int bLeaf;
@@ -5558,11 +5761,9 @@ static int bsqlMutateArray(
         "container item limit exceeded");
     }
     ++nItem;
-    begin = root.bytes.length;
-    end = begin;
     ok = bsqlEncodeAtom(root.pSchema, pElement, replacement, &encoded, pWork);
   }else{
-    if( !bsqlArraySlice(root, &it, target, &selected, &begin, &end, pWork) ){
+    if( !bsqlArrayElement(&it, target, &selected, pWork) ){
       return 0;
     }
     if( bLeaf && (operation == BSQL_FN_REMOVE || operation == BSQL_FN_INSERT) ){
@@ -5579,7 +5780,6 @@ static int bsqlMutateArray(
                            "container item limit exceeded");
         }
         ++nItem;
-        end = begin;
         ok = bsqlEncodeAtom(root.pSchema, pElement, replacement,
                              &encoded, pWork);
       }
@@ -5589,18 +5789,13 @@ static int bsqlMutateArray(
     }
   }
   if( ok ){
-    ok = bsqlSpliceSequence(root, nItem, begin, end, bebop_view(0, 0),
-      bebop_view(encoded.aData, encoded.nData), pOut, pWork);
+    ok = bsqlSpliceArray(&it, target, nItem, &encoded, pOut, pWork);
   }
   bsqlBufferClear(&encoded);
   return ok;
 }
 
-/* Mutate a validated value at a parsed path. Arrays/maps use streaming splices;
-** records borrow unchanged fields and rebuild only the record envelope.
-** Identity is an ordinal/tag, not pointer equality, so zero-width fields are
-** handled correctly. Recursion, allocation, and cleanup remain bounded.
-*/
+/* Rebuild the path to an edited value, borrowing unchanged slots. */
 static int bsqlMutate(
   BsqlView root, const BsqlPath *pPath, size_t iPosition,
   BsqlFunctionKind operation, BsqlAtom replacement, BsqlBuffer *pOut,
@@ -5696,26 +5891,29 @@ static int bsqlMutate(
     if( bMatch && bLeaf && operation == BSQL_FN_REMOVE ){
       continue;
     }
-    pPart = bsqlPartsPush(&parts, pWork);
+    pPart = bsqlPartsPush(&parts, BSQL_MAX_DEFINITIONS, pWork);
     if( !pPart ){
       ok = 0;
       break;
     }
     pPart->tag = entry.tag;
     pPart->iField = entry.iIndex;
+    pPart->pType = entry.value.pType;
     if( bMatch ){
       ok = bsqlMutate(entry.value, pPath, iPosition + 1, operation,
                        replacement, &pPart->value, nDepth + 1, pWork);
     }else{
       pPart->value = bsqlBorrow(entry.value.bytes);
+      pPart->bValueSlot = entry.value.bSlot;
     }
   }
   if( ok && pWork->error.eCode == BSQL_OK && !selected.bPresent ){
-    pPart = bsqlPartsPush(&parts, pWork);
+    pPart = bsqlPartsPush(&parts, BSQL_MAX_DEFINITIONS, pWork);
     if( !pPart ){
       ok = 0;
     }else{
       pPart->tag = targetTag;
+      pPart->pType = pTarget;
       pPart->iField = iSelected;
       ok = bsqlEncodeAtom(root.pSchema, pTarget, replacement,
                            &pPart->value, pWork);
@@ -5838,7 +6036,7 @@ static void bsqlLengthResult(
   BsqlIterator it;
   if( bsqlTypeKind(view.pType) == BEBOP_TYPE_KIND_STRING ){
     sqlite3_result_int64(pContext,
-      (sqlite3_int64)bsqlLoadLe(view.bytes.data, BEBOP_WIRE_SIZE_LEN));
+      (sqlite3_int64)(view.bytes.length - bsqlViewPrefix(view) - 1));
   }else if( bsqlIterable(view) ){
     if( bsqlIteratorInit(view, &it, pWork) ){
       sqlite3_result_int64(pContext, (sqlite3_int64)it.nItem);
@@ -6172,65 +6370,30 @@ struct BsqlKeyOffset {
   size_t nByte;                  /* Encoded key length. */
 };
 
-/* Aggregate rows append directly to the eventual typed result. Finalization
-** only patches count/length fields and transfers the allocation to SQLite.
-*/
 typedef struct BsqlAggregate BsqlAggregate;
 struct BsqlAggregate {
-  BsqlSchema *pSchema;            /* Retained specification for the group. */
-  BsqlBuffer value;              /* Complete envelope plus growing payload. */
-  BsqlKeyOffset *aKey;            /* Map key positions, NULL for arrays. */
-  size_t nKeyAlloc;               /* Capacity of aKey. */
-  size_t nItem;                   /* Successfully encoded input rows. */
-  size_t iPayload;                /* Count prefix within value. */
-  size_t nRemaining;              /* Group-wide traversal budget. */
-  BsqlError error;                /* Retained first step failure. */
-  int bFailed;                    /* Later steps cannot publish partial data. */
+  BsqlSchema *pSchema;
+  BsqlBuffer value;
+  BsqlParts parts;
+  size_t iPayload;
+  size_t nItem;
+  size_t nRemaining;
+  int bPacked;
+  int bFailed;
+  BsqlError error;
 };
 
-/* Ensure room for one map key offset. SQLite OOM leaves old storage intact. */
-static int bsqlAggregateKeyReserve(BsqlAggregate *p, BsqlWork *pWork){
-  size_t nAlloc;
-  BsqlKeyOffset *a;
-  if( p->nItem < p->nKeyAlloc ){
-    return 1;
-  }
-  nAlloc = p->nKeyAlloc ? p->nKeyAlloc * 2 : BSQL_MIN_KEYS;
-  if( nAlloc > BSQL_MAX_ITEMS ){
-    nAlloc = BSQL_MAX_ITEMS;
-  }
-  if( nAlloc <= p->nItem ){
-    return bsqlFail(&pWork->error, BSQL_LIMIT,
-      "aggregate element limit exceeded");
-  }
-  a = sqlite3_realloc64(p->aKey, (sqlite3_uint64)nAlloc * sizeof(*a));
-  if( !a ){
-    return bsqlFail(&pWork->error, BSQL_NOMEM, "out of memory");
-  }
-  p->aKey = a;
-  p->nKeyAlloc = nAlloc;
-  return 1;
-}
-
-/* Encode one aggregate row. The first row retains the schema and creates the
-** final envelope; later rows must supply the identical specification. Payload
-** and key-index storage use SQLite. The first failure is saved for xFinal.
-*/
 static void bsqlAggregateStep(
   sqlite3_context *pContext, int argc, sqlite3_value **argv
 ){
-  BsqlFunction *pFunction;
-  BsqlAggregate *p;
-  BsqlWork work;
+  BsqlFunction *pFunction = sqlite3_user_data(pContext);
+  BsqlWork work = bsqlWork(pFunction->pConnection->db);
+  BsqlAggregate *p = sqlite3_aggregate_context(pContext, (int)sizeof(*p));
+  const int bMap = pFunction->eKind == BSQL_FN_GROUP_MAP;
   const BsqlType *pType;
+  BsqlPart *pPart;
   BsqlAtom atom;
   Bebop_View spec;
-  uint8_t countBytes[BEBOP_WIRE_SIZE_LEN];
-  size_t start;
-  int bMap;
-  pFunction = sqlite3_user_data(pContext);
-  work = bsqlWork(pFunction->pConnection->db);
-  p = sqlite3_aggregate_context(pContext, (int)sizeof(*p));
   if( !p ){
     sqlite3_result_error_nomem(pContext);
     return;
@@ -6238,7 +6401,6 @@ static void bsqlAggregateStep(
   if( p->bFailed ){
     return;
   }
-  bMap = pFunction->eKind == BSQL_FN_GROUP_MAP;
   if( !bsqlBlobArgument(argv[argc-1], &spec, &work.error) ){
     goto failed;
   }
@@ -6247,23 +6409,23 @@ static void bsqlAggregateStep(
     if( !p->pSchema ){
       goto failed;
     }
-    if( bsqlTypeKind(&p->pSchema->root) !=
-        (bMap ? BEBOP_TYPE_KIND_MAP : BEBOP_TYPE_KIND_ARRAY) ){
-      bsqlFail(&work.error, BSQL_INVALID,
-                 "aggregate specification has wrong container type");
+    pType = &p->pSchema->root;
+    if( bsqlTypeKind(pType) != (bMap ? BEBOP_TYPE_KIND_MAP : BEBOP_TYPE_KIND_ARRAY) ){
+      bsqlFail(&work.error, BSQL_INVALID, "aggregate specification has wrong container type");
       goto failed;
     }
-    memset(countBytes, 0, sizeof(countBytes));
-    if( !bsqlWrapValue(spec, bebop_view(countBytes, sizeof(countBytes)),
-                        &p->value, &work.error) ){
-      goto failed;
+    p->bPacked = !bMap && bsqlWireStride(p->pSchema, bsqlElement(pType)) != SIZE_MAX;
+    if( p->bPacked ){
+      const uint8_t prefix[BEBOP_WIRE_SIZE_LEN] = {0};
+      if( !bsqlWrapValue(spec, bebop_view(prefix, sizeof(prefix)), &p->value, &work.error) ){
+        goto failed;
+      }
+      p->iPayload = BSQL_VALUE_HEADER_BYTES + spec.length;
     }
-    p->iPayload = BSQL_VALUE_HEADER_BYTES + spec.length;
     p->nRemaining = BSQL_MAX_VISITS;
   }else if( spec.length != p->pSchema->nKey ||
             memcmp(spec.data, p->pSchema->aKey, spec.length) ){
-    bsqlFail(&work.error, BSQL_INVALID,
-               "aggregate specification changed within group");
+    bsqlFail(&work.error, BSQL_INVALID, "aggregate specification changed within group");
     goto failed;
   }
   work.nRemaining = p->nRemaining;
@@ -6275,55 +6437,52 @@ static void bsqlAggregateStep(
     goto failed;
   }
   pType = &p->pSchema->root;
-  if( bMap ){
-    if( !bsqlAggregateKeyReserve(p, &work) ){
-      goto failed;
-    }
-    start = p->value.nData;
+  if( p->bPacked ){
     atom = bsqlSqlAtom(argv[0], &work);
-    if( !bsqlEncodeAtom(p->pSchema, pType->map_key.value, atom,
-                         &p->value, &work) ){
+    if( !bsqlEncodeAtom(p->pSchema, bsqlElement(pType), atom, &p->value, &work) ){
       goto failed;
     }
-    p->aKey[p->nItem].iByte = start;
-    p->aKey[p->nItem].nByte = p->value.nData - start;
-  }
-  atom = bsqlSqlAtom(argv[bMap ? 1 : 0], &work);
-  if( !bsqlEncodeAtom(p->pSchema, bMap ? pType->map_value.value :
-                                        bsqlElement(pType),
-                       atom, &p->value, &work) ){
-    goto failed;
+  }else{
+    pPart = bsqlPartsPush(&p->parts, BSQL_MAX_ITEMS, &work);
+    if( !pPart ){
+      goto failed;
+    }
+    if( bMap ){
+      atom = bsqlSqlAtom(argv[0], &work);
+      if( !bsqlEncodeAtom(p->pSchema, pType->map_key.value, atom, &pPart->key, &work) ){
+        goto failed;
+      }
+    }
+    atom = bsqlSqlAtom(argv[bMap ? 1 : 0], &work);
+    if( !bsqlEncodeAtom(p->pSchema, bMap ? pType->map_value.value : bsqlElement(pType),
+          atom, &pPart->value, &work) || !bsqlAccountPart(&p->parts, pPart, &work) ){
+      goto failed;
+    }
   }
   ++p->nItem;
   p->nRemaining = work.nRemaining;
+  bsqlWorkClear(&work);
   return;
 failed:
   p->bFailed = 1;
   p->error = work.error;
   p->nRemaining = work.nRemaining;
   bsqlResultError(pContext, &p->error);
+  bsqlWorkClear(&work);
 }
 
-/* Validate aggregate key uniqueness, patch envelope/count lengths, and transfer
-** the already assembled result. No second full-sized payload/result copy is
-** created. Empty groups return NULL because no row supplied a specification.
-** All retained state is released even after step failures or finalization OOM.
-*/
 static void bsqlAggregateFinal(sqlite3_context *pContext){
-  BsqlFunction *pFunction;
-  BsqlAggregate *p;
+  BsqlFunction *pFunction = sqlite3_user_data(pContext);
+  BsqlAggregate *p = sqlite3_aggregate_context(pContext, 0);
   BsqlWork work;
-  Bebop_View *aKeys;
-  size_t i;
-  pFunction = sqlite3_user_data(pContext);
-  p = sqlite3_aggregate_context(pContext, 0);
+  BsqlBuffer payload = {0};
+  Bebop_View spec;
   if( !p ){
     sqlite3_result_null(pContext);
     return;
   }
   work = bsqlWork(pFunction->pConnection->db);
   work.nRemaining = p->nRemaining;
-  aKeys = 0;
   if( p->bFailed ){
     bsqlResultError(pContext, &p->error);
     goto cleanup;
@@ -6332,36 +6491,28 @@ static void bsqlAggregateFinal(sqlite3_context *pContext){
     sqlite3_result_null(pContext);
     goto cleanup;
   }
-  if( p->aKey && p->nItem > 1 ){
-    aKeys = sqlite3_malloc64((sqlite3_uint64)p->nItem * sizeof(*aKeys));
-    if( !aKeys ){
-      bsqlFail(&work.error, BSQL_NOMEM, "out of memory");
-      goto failed;
-    }
-    for(i=0; i<p->nItem; ++i){
-      aKeys[i] = bebop_view(p->value.aData + p->aKey[i].iByte,
-                            p->aKey[i].nByte);
-    }
-    if( !bsqlUniqueKeyViews(aKeys, p->nItem, &work) ){
-      goto failed;
-    }
-  }
   if( !bsqlPoll(&work) ){
     goto failed;
   }
-  assert(p->value.nData >= p->iPayload + BEBOP_WIRE_SIZE_LEN);
-  bsqlStoreLe(p->value.aOwned + p->iPayload, p->nItem, BEBOP_WIRE_SIZE_LEN);
-  bsqlStoreLe(p->value.aOwned + BSQL_VALUE_PAYLOAD_OFFSET,
-               p->value.nData - p->iPayload, sizeof(uint64_t));
+  if( p->bPacked ){
+    bsqlStoreLe(p->value.aOwned + p->iPayload, p->nItem, BEBOP_WIRE_SIZE_LEN);
+    bsqlStoreLe(p->value.aOwned + BSQL_VALUE_PAYLOAD_OFFSET,
+                 p->value.nData - p->iPayload, sizeof(uint64_t));
+  }else{
+    spec = bebop_view(p->pSchema->aKey, p->pSchema->nKey);
+    if( !bsqlAssembleCollection(p->pSchema, &p->pSchema->root, &p->parts, &payload, &work) ||
+        !bsqlWrapValue(spec, bebop_view(payload.aData, payload.nData), &p->value, &work.error) ){
+      goto failed;
+    }
+  }
   bsqlResultTake(pContext, &p->value, 0);
   goto cleanup;
 failed:
   bsqlResultError(pContext, &work.error);
 cleanup:
-  sqlite3_free(aKeys);
+  bsqlBufferClear(&payload);
   bsqlBufferClear(&p->value);
-  sqlite3_free(p->aKey);
-  p->aKey = 0;
+  bsqlPartsClear(&p->parts);
   bsqlSchemaRelease(p->pSchema);
   p->pSchema = 0;
   bsqlWorkClear(&work);
@@ -6674,8 +6825,8 @@ static int bsqlEntryPath(
     kind = bsqlTypeKind(pEntry->key.pType);
     if( kind == BEBOP_TYPE_KIND_STRING ){
       name = bebop_string_view(
-        (const char *)pEntry->key.bytes.data + BEBOP_WIRE_SIZE_LEN,
-        (size_t)bsqlLoadLe(pEntry->key.bytes.data, BEBOP_WIRE_SIZE_LEN));
+        (const char *)pEntry->key.bytes.data,
+        pEntry->key.bytes.length - 1);
       return bsqlPathNameAppend(p, name);
     }
     if( kind < BEBOP_TYPE_KIND_BYTE || kind > BEBOP_TYPE_KIND_UINT_128 ){
