@@ -493,9 +493,9 @@ function byteMapSearch(
   }
   const data = keys.payload;
   const wire = keys.view;
-  const boundaryAt = keys.boundaryAt;
-  const last = boundaryAt(count - 1);
-  const limit = Math.min(boundaryAt(1), data.length - last) - suffixBytes;
+  const boundary = keys.boundaryReader();
+  const last = boundary(count - 1);
+  const limit = Math.min(boundary(1), data.length - last) - suffixBytes;
   let prefix = 0;
   while (prefix < limit && data[prefix] === data[last + prefix]) {
     prefix++;
@@ -510,8 +510,8 @@ function byteMapSearch(
         | (target[prefix + 2]! << 8) | target[prefix + 3]!) >>> 0;
     }
     return searchKeyColumn(count, (index) => {
-      const start = boundaryAt(index) + prefix;
-      const end = boundaryAt(index + 1) - suffixBytes;
+      const start = boundary(index) + prefix;
+      const end = boundary(index + 1) - suffixBytes;
       if (firstWord !== undefined && end >= start + 4) {
         const order = wire.getUint32(start) - firstWord;
         if (order !== 0) {
