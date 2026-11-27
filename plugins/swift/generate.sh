@@ -69,4 +69,11 @@ cp "$TMPDIR/test/test_service.bb.swift" "$SWIFT_DIR/Tests/SwiftBebopTests/"
   -q 2>/dev/null
 cp "$TMPDIR/test/deprecated_fields.bb.swift" "$SWIFT_DIR/Tests/SwiftBebopTests/"
 
+"$BEBOPC" build \
+  "$REPO_ROOT/tests/schemas/literals.bop" \
+  --plugin=swift="$PLUGIN" \
+  --swift_out="$TMPDIR/test" \
+  -q 2>/dev/null
+cp "$TMPDIR/test/literals.bb.swift" "$SWIFT_DIR/Tests/SwiftBebopTests/"
+
 echo "Done."

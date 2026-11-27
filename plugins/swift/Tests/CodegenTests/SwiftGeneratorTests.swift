@@ -837,7 +837,7 @@ struct SwiftGeneratorTests {
                     value: LiteralValue(kind: .uuid, uuidValue: id)
                 )
             ))
-        #expect(code.contains("public let testId: BebopUUID = BebopUUID(uuidString:"))
+        #expect(code.contains("public let testId: BebopUUID = BebopUUID(uuid:"))
     }
 
     @Test func constStringEscaping() throws {
