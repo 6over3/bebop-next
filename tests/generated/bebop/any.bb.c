@@ -21,9 +21,8 @@
 const char Bebop_TYPE_URL_PREFIX[] = "type.bebop.sh/";
 
 BEBOP_WIRE_PURE size_t Bebop_Any_encoded_size(const Bebop_Any *v) {
-    size_t size = 0;
-    size += BEBOP_WIRE_SIZE_LEN + v->type_url.length + BEBOP_WIRE_SIZE_NUL;
-    size += BEBOP_WIRE_SIZE_LEN;
+    size_t size = 2 * sizeof(uint32_t);
+    size += v->type_url.length + BEBOP_WIRE_SIZE_NUL;
     size += v->value.length * BEBOP_WIRE_SIZE_BYTE;
     return size;
 }
@@ -31,10 +30,15 @@ BEBOP_WIRE_PURE size_t Bebop_Any_encoded_size(const Bebop_Any *v) {
 BEBOP_WIRE_HOT Bebop_Result Bebop_Any_encode(Bebop_Writer *w, const Bebop_Any *v) {
     // @@bebop_insertion_point(encode_start:Bebop_Any)
     Bebop_Result r;
-    if (BEBOP_WIRE_UNLIKELY((r = bebop_writer_write_string(w, v->type_url)) != BEBOP_RESULT_OK)) return r;
-    if (BEBOP_WIRE_UNLIKELY((r = bebop_writer_write_u8_array(w, v->value.data, v->value.length)) != BEBOP_RESULT_OK)) return r;
+    Bebop_BoundaryWriter table;
+    if ((r = bebop_writer_begin_boundaries(w, 2, &table)) != BEBOP_RESULT_OK) return r;
+    if (BEBOP_WIRE_UNLIKELY((r = bebop_writer_write_string_body(w, v->type_url)) != BEBOP_RESULT_OK)) return r;
+    if ((r = bebop_writer_mark_boundary(w, &table, 0)) != BEBOP_RESULT_OK) return r;
+    if (v->value.length != 0) {
+        if (BEBOP_WIRE_UNLIKELY((r = bebop_writer_write_fixed_bytes(w, (Bebop_Bytes) {v->value.data, v->value.length})) != BEBOP_RESULT_OK)) return r;
+    }
     // @@bebop_insertion_point(encode_end:Bebop_Any)
-    return BEBOP_RESULT_OK;
+    return bebop_writer_end_boundaries(w, &table);
 }
 
 static Bebop_Result Bebop_Any_decode_body(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Any *v) {
@@ -42,15 +46,33 @@ static Bebop_Result Bebop_Any_decode_body(Bebop_Context *ctx, Bebop_Reader *rd, 
     // @@bebop_insertion_point(decode_start:Bebop_Any)
     BEBOP_WIRE_PREFETCH_R(bebop_reader_data(rd) + 64);
     Bebop_Result r;
-    if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &v->type_url))) != BEBOP_RESULT_OK)) return r;
+    Bebop_BoundaryTable table;
+    if ((r = bebop_reader_read_boundaries(rd, 2, &table)) != BEBOP_RESULT_OK) return r;
+    Bebop_Reader *outer_reader = rd;
     {
-        uint32_t _len0;
-        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_u32(rd, &_len0)) != BEBOP_RESULT_OK)) return r;
-        if (BEBOP_WIRE_UNLIKELY((size_t)_len0 > bebop_reader_remaining(rd) / BEBOP_WIRE_SIZE_BYTE)) return BEBOP_RESULT_MALFORMED;
-        BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->length = _len0;
-        BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->data = BEBOP_WIRE_CASTPTR(uint8_t *, bebop_reader_data(rd));
-        BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->capacity = 0;
-        bebop_reader_skip(rd, (size_t)_len0 * BEBOP_WIRE_SIZE_BYTE);
+        Bebop_View slot;
+        if ((r = bebop_boundary_table_at(&table, 0, &slot)) != BEBOP_RESULT_OK) return r;
+        Bebop_Reader field_reader = {slot.data, slot.data, slot.data + slot.length, ctx};
+        rd = &field_reader;
+        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string_body(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &v->type_url))) != BEBOP_RESULT_OK)) return r;
+        if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+        rd = outer_reader;
+    }
+    {
+        Bebop_View slot;
+        if ((r = bebop_boundary_table_at(&table, 1, &slot)) != BEBOP_RESULT_OK) return r;
+        Bebop_Reader field_reader = {slot.data, slot.data, slot.data + slot.length, ctx};
+        rd = &field_reader;
+        {
+            const size_t _len0 = bebop_reader_remaining(rd);
+            if (BEBOP_WIRE_UNLIKELY((size_t)_len0 > bebop_reader_remaining(rd) / BEBOP_WIRE_SIZE_BYTE)) return BEBOP_RESULT_MALFORMED;
+            BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->length = _len0;
+            BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->data = BEBOP_WIRE_CASTPTR(uint8_t *, bebop_reader_data(rd));
+            BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->capacity = 0;
+            bebop_reader_skip(rd, (size_t)_len0 * BEBOP_WIRE_SIZE_BYTE);
+        }
+        if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+        rd = outer_reader;
     }
     // @@bebop_insertion_point(decode_end:Bebop_Any)
     return BEBOP_RESULT_OK;
@@ -79,12 +101,28 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Any_view_read(Bebop_Reader *rd, Bebop_Any_View
     const uint8_t *start = bebop_reader_data(rd);
     Bebop_Result r;
     BEBOP_WIRE_UNUSED(r);
-    Bebop_String ignored0;
-    if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
-    uint32_t count1;
-    if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_u32(rd, &count1)) != BEBOP_RESULT_OK)) return r;
-    if (BEBOP_WIRE_UNLIKELY((size_t)count1 > bebop_reader_remaining(rd) / 1)) return BEBOP_RESULT_MALFORMED;
-    bebop_reader_skip(rd, (size_t)count1 * 1);
+    Bebop_BoundaryTable table;
+    if ((r = bebop_reader_read_boundaries(rd, 2, &table)) != BEBOP_RESULT_OK) return r;
+    Bebop_Reader *outer_reader = rd;
+    {
+        Bebop_View slot;
+        if ((r = bebop_boundary_table_at(&table, 0, &slot)) != BEBOP_RESULT_OK) return r;
+        Bebop_Reader field = {slot.data, slot.data, slot.data + slot.length, NULL};
+        rd = &field;
+        Bebop_String ignored0;
+        if ((r = bebop_reader_read_string_body(rd, &ignored0)) != BEBOP_RESULT_OK) return r;
+        if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+        rd = outer_reader;
+    }
+    {
+        Bebop_View slot;
+        if ((r = bebop_boundary_table_at(&table, 1, &slot)) != BEBOP_RESULT_OK) return r;
+        Bebop_Reader field = {slot.data, slot.data, slot.data + slot.length, NULL};
+        rd = &field;
+        rd->current = rd->end;
+        if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+        rd = outer_reader;
+    }
     out->data = start;
     out->length = (size_t)(bebop_reader_data(rd) - start);
     return BEBOP_RESULT_OK;
@@ -116,13 +154,19 @@ static Bebop_Result Bebop_Any_view_type_url(const Bebop_Any_View *view, Bebop_St
     Bebop_Result r = bebop_reader_init(&reader, NULL, bebop_view(view->data, view->length));
     if (r != BEBOP_RESULT_OK) return r;
     Bebop_Reader *rd = &reader;
-    if ((r = bebop_reader_read_string(rd, out)) != BEBOP_RESULT_OK) return r;
+    Bebop_BoundaryTable table;
+    if ((r = bebop_reader_read_boundaries(rd, 2, &table)) != BEBOP_RESULT_OK) return r;
+    Bebop_View slot;
+    if ((r = bebop_boundary_table_at(&table, 0, &slot)) != BEBOP_RESULT_OK) return r;
+    if ((r = bebop_reader_init(rd, NULL, slot)) != BEBOP_RESULT_OK) return r;
+    if ((r = bebop_reader_read_string_body(rd, out)) != BEBOP_RESULT_OK) return r;
+    if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
     return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_String Bebop_Any_type_url(Bebop_Any_View view) {
     Bebop_String out = {0};
-    (void)Bebop_Any_view_type_url(&view, &out);
+    if (Bebop_Any_view_type_url(&view, &out) != BEBOP_RESULT_OK) return (Bebop_String) {0};
     return out;
 }
 
@@ -132,21 +176,21 @@ static Bebop_Result Bebop_Any_view_value(const Bebop_Any_View *view, Bebop_Bytes
     Bebop_Result r = bebop_reader_init(&reader, NULL, bebop_view(view->data, view->length));
     if (r != BEBOP_RESULT_OK) return r;
     Bebop_Reader *rd = &reader;
-    Bebop_String ignored0;
-    if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
-    uint32_t count1;
-    if ((r = bebop_reader_read_u32(rd, &count1)) != BEBOP_RESULT_OK) return r;
-    const uint8_t *start1 = bebop_reader_data(rd);
-    if (bebop_reader_remaining(rd) < count1) return BEBOP_RESULT_MALFORMED;
-    bebop_reader_skip(rd, count1);
-    (out)->data = start1;
-    (out)->length = count1;
+    Bebop_BoundaryTable table;
+    if ((r = bebop_reader_read_boundaries(rd, 2, &table)) != BEBOP_RESULT_OK) return r;
+    Bebop_View slot;
+    if ((r = bebop_boundary_table_at(&table, 1, &slot)) != BEBOP_RESULT_OK) return r;
+    if ((r = bebop_reader_init(rd, NULL, slot)) != BEBOP_RESULT_OK) return r;
+    (out)->data = rd->current;
+    (out)->length = bebop_reader_remaining(rd);
+    rd->current = rd->end;
+    if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
     return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_Bytes Bebop_Any_value(Bebop_Any_View view) {
     Bebop_Bytes out = {0};
-    (void)Bebop_Any_view_value(&view, &out);
+    if (Bebop_Any_view_value(&view, &out) != BEBOP_RESULT_OK) return (Bebop_Bytes) {0};
     return out;
 }
 

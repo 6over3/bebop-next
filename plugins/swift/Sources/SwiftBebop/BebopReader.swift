@@ -179,8 +179,14 @@ public struct BebopReader {
     // MARK: - String
 
     @inlinable
-    public mutating func readString() throws -> String {
-        let length = try Int(readUInt32())
+    public mutating func readString(bounded: Bool = false) throws -> String {
+        let length: Int
+        if bounded {
+            length = remaining - 1
+        } else {
+            length = Int(try readUInt32())
+        }
+        guard length >= 0 else { throw BebopDecodingError.unexpectedEndOfData }
         try ensureBytes(length + 1)
         guard base.load(fromByteOffset: offset + length, as: UInt8.self) == 0 else {
             throw BebopDecodingError.invalidStringTerminator
@@ -296,70 +302,62 @@ public struct BebopReader {
         return result
     }
 
-    /// Read a fixed-size `InlineArray` of non-trivial elements using a per-element closure.
-    @inlinable
-    public mutating func readFixedInlineArray< let N: Int, T > (
-        _ body: (inout BebopReader) throws -> T
+    public mutating func readFixedInlineArray<let N: Int, T>(
+        stride: Int?, _ decode: (inout BebopReader) throws -> T
     ) throws -> InlineArray<N, T> {
-        var reader = self
-        let result = try InlineArray<N, T> { _ in try body(&reader) }
-        self = reader
-        return result
+        try checkCollectionCount(N, limits: decodeLimits)
+        let column = try readColumn(count: N, stride: stride)
+        return try InlineArray<N, T> { index in
+            try readSlot(column, at: index, decode)
+        }
     }
 
-    // MARK: - Collection helpers (closure-based, for nested containers)
-
-    /// Read a fixed-count array using a per-element closure.
-    @inlinable
-    public mutating func readFixedArray<T>(
-        _ count: Int, _ body: (inout BebopReader) throws -> T
-    ) throws -> [T] {
-        guard count >= 0, UInt64(count) <= UInt64(decodeLimits.maxCollectionElements) else {
-            throw BebopDecodingError.limitExceeded
+    public mutating func readByteArray(bounded: Bool) throws -> [UInt8] {
+        let count: Int
+        if bounded {
+            count = remaining
+        } else {
+            count = Int(try readUInt32())
         }
-        var result = [T]()
-        result.reserveCapacity(min(count, remaining))
-        for _ in 0 ..< count {
-            try result.append(body(&self))
-        }
-        return result
+        try checkCollectionCount(count, limits: decodeLimits)
+        return try readBytes(count)
     }
 
-    /// Read a length-prefixed array using a per-element closure.
-    @inlinable
     public mutating func readDynamicArray<T>(
-        _ body: (inout BebopReader) throws -> T
+        stride: Int?, _ decode: (inout BebopReader) throws -> T
     ) throws -> [T] {
-        let wireCount = try readUInt32()
-        guard wireCount <= decodeLimits.maxCollectionElements else {
-            throw BebopDecodingError.limitExceeded
-        }
-        let count = Int(wireCount)
-        var result = [T]()
-        result.reserveCapacity(min(count, remaining))
-        for _ in 0 ..< count {
-            try result.append(body(&self))
+        let count = Int(try readUInt32())
+        try checkCollectionCount(count, limits: decodeLimits)
+        let column = try readColumn(count: count, stride: stride)
+        var result: [T] = []
+        result.reserveCapacity(count)
+        for index in 0..<count {
+            result.append(try readSlot(column, at: index, decode))
         }
         return result
     }
 
-    /// Read a length-prefixed map using a per-entry closure that returns a key-value pair.
-    @inlinable
     public mutating func readDynamicMap<K: Hashable, V>(
-        _ body: (inout BebopReader) throws -> (K, V)
+        keyStride: Int?, valueStride: Int?, less: (K, K) -> Bool,
+        key: (inout BebopReader) throws -> K,
+        value: (inout BebopReader) throws -> V
     ) throws -> [K: V] {
-        let wireCount = try readUInt32()
-        guard wireCount <= decodeLimits.maxCollectionElements else {
-            throw BebopDecodingError.limitExceeded
-        }
-        let count = Int(wireCount)
-        var result = [K: V](minimumCapacity: min(count, remaining))
-        for _ in 0 ..< count {
-            let (k, v) = try body(&self)
-            guard result.index(forKey: k) == nil else {
+        let count = Int(try readUInt32())
+        try checkCollectionCount(count, limits: decodeLimits)
+        let keys = try readColumn(count: count, stride: keyStride)
+        let values = try readColumn(count: count, stride: valueStride)
+        var result = [K: V](minimumCapacity: count)
+        var previous: K?
+        for index in 0..<count {
+            let decodedKey = try readSlot(keys, at: index, key)
+            if let previous, !less(previous, decodedKey) {
                 throw BebopDecodingError.duplicateMapKey
             }
-            result[k] = v
+            guard result.index(forKey: decodedKey) == nil else {
+                throw BebopDecodingError.duplicateMapKey
+            }
+            result[decodedKey] = try readSlot(values, at: index, value)
+            previous = decodedKey
         }
         return result
     }
@@ -400,16 +398,9 @@ public struct BebopReader {
             ) throws -> Void
         ) throws -> Result
     ) throws -> Result {
-        try ensureBytes(4)
-        let bodyLength = Int(UInt32(
-            littleEndian: base.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
-        guard bodyLength > 0, bodyLength <= limit - offset - 4 else {
-            throw BebopDecodingError.unexpectedEndOfData
-        }
-        let count = bodyLength + 4
-        let bytes = UnsafeRawBufferPointer(start: base + offset, count: count)
+        let bytes = UnsafeRawBufferPointer(start: base + offset, count: remaining)
         let index = try parseMessageIndex(bytes)
-        advance(by: count)
+        advance(by: index.fields.payload.upperBound)
         return try body { tag, decode in
             guard let rank = messageFieldRank(tag: tag, index: index, bytes: bytes) else {
                 return

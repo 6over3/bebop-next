@@ -805,6 +805,7 @@ struct bebop_def {
       bebop_field_t* fields;
       uint32_t field_count;
       bool is_mutable;
+      bool fixed_layout;
       uint32_t fixed_size;
     } struct_def;
 
@@ -1237,6 +1238,8 @@ void bebop__context_set_error(bebop_context_t* ctx, const bebop_error_t error, c
 #include "bebop_emit.c"
 #endif
 #ifndef CLANGD_TU_bebop_validate
+static bool bebop__type_fixed_wire_size(const bebop_type_t* type, uint32_t* out);
+
 #include "bebop_validate.c"
 #endif
 #ifndef CLANGD_TU_bebop_wire
@@ -3055,135 +3058,95 @@ static uint32_t bebop__scalar_fixed_size(const bebop_type_kind_t kind)
   }
 }
 
-bool bebop_type_is_fixed(const bebop_type_t* type)
+static bool bebop__type_fixed_wire_size(const bebop_type_t* type, uint32_t* out)
 {
-  while (type) {
-    switch (type->kind) {
-      case BEBOP_TYPE_BOOL:
-      case BEBOP_TYPE_BYTE:
-      case BEBOP_TYPE_INT8:
-      case BEBOP_TYPE_INT16:
-      case BEBOP_TYPE_UINT16:
-      case BEBOP_TYPE_INT32:
-      case BEBOP_TYPE_UINT32:
-      case BEBOP_TYPE_INT64:
-      case BEBOP_TYPE_UINT64:
-      case BEBOP_TYPE_INT128:
-      case BEBOP_TYPE_UINT128:
-      case BEBOP_TYPE_FLOAT16:
-      case BEBOP_TYPE_FLOAT32:
-      case BEBOP_TYPE_FLOAT64:
-      case BEBOP_TYPE_BFLOAT16:
-      case BEBOP_TYPE_UUID:
-      case BEBOP_TYPE_TIMESTAMP:
-      case BEBOP_TYPE_DURATION:
-        return true;
-      case BEBOP_TYPE_STRING:
-      case BEBOP_TYPE_ARRAY:
-      case BEBOP_TYPE_MAP:
-        return false;
-      case BEBOP_TYPE_FIXED_ARRAY:
-        type = type->fixed_array.element;
-        continue;
-      case BEBOP_TYPE_DEFINED:
-        if (!type->defined.resolved) {
-          return false;
-        }
-        if (type->defined.resolved->kind == BEBOP_DEF_ENUM) {
-          return true;
-        }
-        if (type->defined.resolved->kind == BEBOP_DEF_STRUCT) {
-          return type->defined.resolved->struct_def.fixed_size > 0;
-        }
-        return false;
-      case BEBOP_TYPE_UNKNOWN:
-        BEBOP_UNREACHABLE();
+  if (!type) {
+    return false;
+  }
+  uint32_t size = bebop__scalar_fixed_size(type->kind);
+  if (size != 0) {
+    *out = size;
+    return true;
+  }
+  if (type->kind == BEBOP_TYPE_FIXED_ARRAY) {
+    if (type->fixed_array.size == 0) {
+      *out = 0;
+      return true;
     }
-    break;
+    if (!bebop__type_fixed_wire_size(type->fixed_array.element, &size)
+        || BEBOP_MUL_WOULD_OVERFLOW_U32(size, type->fixed_array.size))
+    {
+      return false;
+    }
+    *out = size * type->fixed_array.size;
+    return true;
+  }
+  if (type->kind != BEBOP_TYPE_DEFINED || !type->defined.resolved) {
+    return false;
+  }
+  const bebop_def_t* def = type->defined.resolved;
+  if (def->kind == BEBOP_DEF_ENUM) {
+    *out = bebop__scalar_fixed_size(def->enum_def.base_type);
+    return true;
+  }
+  if (def->kind == BEBOP_DEF_STRUCT && def->struct_def.fixed_layout) {
+    *out = def->struct_def.fixed_size;
+    return true;
   }
   return false;
 }
 
+bool bebop_type_is_fixed(const bebop_type_t* type)
+{
+  uint32_t size;
+  return bebop__type_fixed_wire_size(type, &size);
+}
+
 uint32_t bebop_type_fixed_size(const bebop_type_t* type)
 {
-  uint32_t multiplier = 1;
-  while (type) {
-    const uint32_t scalar_size = bebop__scalar_fixed_size(type->kind);
-    if (scalar_size > 0) {
-      if (BEBOP_MUL_WOULD_OVERFLOW_U32(scalar_size, multiplier)) {
-        return 0;
-      }
-      return scalar_size * multiplier;
-    }
-    if (type->kind == BEBOP_TYPE_FIXED_ARRAY) {
-      if (BEBOP_MUL_WOULD_OVERFLOW_U32(multiplier, type->fixed_array.size)) {
-        return 0;
-      }
-      multiplier *= type->fixed_array.size;
-      type = type->fixed_array.element;
-      continue;
-    }
-    if (type->kind == BEBOP_TYPE_DEFINED && type->defined.resolved) {
-      uint32_t base = 0;
-      if (type->defined.resolved->kind == BEBOP_DEF_ENUM) {
-        base = bebop__scalar_fixed_size(type->defined.resolved->enum_def.base_type);
-      } else if (type->defined.resolved->kind == BEBOP_DEF_STRUCT) {
-        base = type->defined.resolved->struct_def.fixed_size;
-      }
-      if (base == 0) {
-        return 0;
-      }
-      if (BEBOP_MUL_WOULD_OVERFLOW_U32(base, multiplier)) {
-        return 0;
-      }
-      return base * multiplier;
-    }
+  uint32_t size = 0;
+  bebop__type_fixed_wire_size(type, &size);
+  return size;
+}
+
+static uint32_t bebop__type_min_wire_size(const bebop_type_t* type, bool bounded)
+{
+  if (!type) {
     return 0;
   }
-  return 0;
+  uint32_t size;
+  if (bebop__type_fixed_wire_size(type, &size)) {
+    return size;
+  }
+  switch (type->kind) {
+    case BEBOP_TYPE_STRING:
+      return bounded ? 1 : 5;
+    case BEBOP_TYPE_ARRAY:
+      if (bounded && type->array.element->kind == BEBOP_TYPE_BYTE) {
+        return 0;
+      }
+      return 4;
+    case BEBOP_TYPE_FIXED_ARRAY: {
+      const uint32_t count = type->fixed_array.size;
+      const uint64_t stride =
+          4 + (uint64_t)bebop__type_min_wire_size(type->fixed_array.element, true);
+      if (stride > UINT32_MAX || (count != 0 && stride > UINT32_MAX / count)) {
+        return 0;
+      }
+      return (uint32_t)(stride * count);
+    }
+    case BEBOP_TYPE_MAP:
+      return 4;
+    case BEBOP_TYPE_DEFINED:
+      return bebop_def_min_wire_size(type->defined.resolved);
+    default:
+      return 0;
+  }
 }
 
 uint32_t bebop_type_min_wire_size(const bebop_type_t* type)
 {
-  uint32_t multiplier = 1;
-  while (type) {
-    const uint32_t fixed = bebop_type_fixed_size(type);
-    if (fixed > 0) {
-      if (BEBOP_MUL_WOULD_OVERFLOW_U32(fixed, multiplier)) {
-        return 0;
-      }
-      return fixed * multiplier;
-    }
-    switch (type->kind) {
-      case BEBOP_TYPE_STRING:
-        return 5 * multiplier;
-      case BEBOP_TYPE_ARRAY:
-        return 4 * multiplier;
-      case BEBOP_TYPE_FIXED_ARRAY:
-        if (BEBOP_MUL_WOULD_OVERFLOW_U32(multiplier, type->fixed_array.size)) {
-          return 0;
-        }
-        multiplier *= type->fixed_array.size;
-        type = type->fixed_array.element;
-        continue;
-      case BEBOP_TYPE_MAP:
-        return 4 * multiplier;
-      case BEBOP_TYPE_DEFINED:
-        if (!type->defined.resolved) {
-          return 0;
-        }
-        if (type->defined.resolved->kind == BEBOP_DEF_MESSAGE) {
-          return 4 * multiplier;
-        }
-        if (type->defined.resolved->kind == BEBOP_DEF_UNION) {
-          return 5 * multiplier;
-        }
-        return 0;
-      default:
-        return 0;
-    }
-  }
-  return 0;
+  return bebop__type_min_wire_size(type, false);
 }
 
 static inline bool bebop__offset_in_span(uint32_t offset, bebop_span_t span)
@@ -3495,14 +3458,7 @@ bool bebop_def_is_fixed_size(const bebop_def_t* def)
   }
   switch (def->kind) {
     case BEBOP_DEF_STRUCT:
-      // Empty struct or struct with all fixed-size fields
-      // Check if any field is variable size
-      for (uint32_t i = 0; i < def->struct_def.field_count; i++) {
-        if (!bebop_type_is_fixed(def->struct_def.fields[i].type)) {
-          return false;
-        }
-      }
-      return true;
+      return def->struct_def.fixed_layout;
     case BEBOP_DEF_ENUM:
       return true;
     default:
@@ -3532,18 +3488,26 @@ uint32_t bebop_def_min_wire_size(const bebop_def_t* def)
   }
   switch (def->kind) {
     case BEBOP_DEF_STRUCT: {
-      if (def->struct_def.fixed_size > 0) {
+      if (def->struct_def.fixed_layout) {
         return def->struct_def.fixed_size;
       }
-      // Calculate minimum size from fields
-      uint32_t size = 0;
+      uint64_t size = 0;
       for (uint32_t i = 0; i < def->struct_def.field_count; i++) {
-        size += bebop_type_min_wire_size(def->struct_def.fields[i].type);
+        const bebop_type_t* type = def->struct_def.fields[i].type;
+        uint32_t stride;
+        if (bebop__type_fixed_wire_size(type, &stride)) {
+          size += stride;
+        } else {
+          size += 4 + (uint64_t)bebop__type_min_wire_size(type, true);
+        }
+        if (size > UINT32_MAX) {
+          return 0;
+        }
       }
-      return size;
+      return (uint32_t)size;
     }
     case BEBOP_DEF_MESSAGE:
-      return 4;  // Length prefix
+      return 6;  // Indexed message header
     case BEBOP_DEF_UNION:
       return 5;  // Length prefix + discriminator
     case BEBOP_DEF_ENUM:

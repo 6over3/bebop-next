@@ -753,12 +753,33 @@ class Generator {
         return "std::unordered_map<" + key + ", " + value + ", ::bebop::Hash<" +
                key + ">>";
       }
-      if (pmr_) {
-        if (map_kind == "flat_map") {
-          return "std::flat_map<" + key + ", " + value + ", std::less<" + key +
-                 ">, std::pmr::vector<" + key + ">, std::pmr::vector<" + value +
-                 ">>";
+      if (map_kind == "flat_map") {
+        const bool bool_key =
+            descriptor::Kind(type->map_key.get()) == TypeKind::kBool;
+        const bool bool_value =
+            descriptor::Kind(type->map_value.get()) == TypeKind::kBool;
+        if (!pmr_ && !bool_key && !bool_value) {
+          return std::format("std::flat_map<{}, {}>", key, value);
         }
+        const auto container = [&](const std::string& element, bool boolean) {
+          std::string_view sequence = "vector";
+          if (boolean) {
+            sequence = "deque";
+          }
+          std::string_view owner = "std::";
+          if (pmr_) {
+            owner = "std::pmr::";
+          }
+          return std::format("{}{}<{}>", owner, sequence, element);
+        };
+        return std::format("std::flat_map<{}, {}, std::less<{}>, {}, {}>",
+            key,
+            value,
+            key,
+            container(key, bool_key),
+            container(value, bool_value));
+      }
+      if (pmr_) {
         return "std::pmr::map<" + key + ", " + value + ">";
       }
       return "std::" + std::string(map_kind) + "<" + key + ", " + value + ">";
@@ -1669,15 +1690,20 @@ class Generator {
   void EmitCodecDeclaration(
       Output& out, Definition definition, bool borrowed) const {
     const auto type = QualifiedType(definition, borrowed);
-    std::uint32_t minimum = descriptor::FixedSize(definition);
-    if (IsMessage(definition) ||
-        descriptor::Kind(definition) == DefinitionKind::kUnion) {
+    auto stride = FixedRecordSize(definition);
+    std::size_t minimum = stride.value_or(4 * VariableFields(definition));
+    if (IsMessage(definition)) {
+      minimum = 6;
+    } else if (descriptor::Kind(definition) == DefinitionKind::kUnion) {
       minimum = 5;
     }
     out.Line("template <>");
     out.Struct(std::format("Codec<{}>", type), [&] {
       out.Line("static constexpr bool kRecord = true;");
       out.Line("static constexpr std::size_t kMinSize = {};", minimum);
+      if (stride) {
+        out.Line("static constexpr std::size_t kWireStride = {};", *stride);
+      }
       out.Line();
       out.Declaration(
           "[[nodiscard]] static Result<std::size_t> Size(const {}& "
@@ -1744,6 +1770,7 @@ class Generator {
   void EmitSize(Output& out, Definition definition, bool borrowed) const {
     const auto type = QualifiedType(definition, borrowed);
     const auto fields = WireFields(definition);
+    const auto segments = VariableFields(definition);
     out.Function(
            "inline Result<std::size_t> Codec<{}>::Size({}, "
            "internal::Traversal& context)",
@@ -1751,7 +1778,7 @@ class Generator {
            Parameter(std::format("const {}&", type), "value", !fields.empty()))
         .Body([&] {
           Enter(out);
-          out.Line("std::size_t size = 0;");
+          out.Line("std::size_t size = {};", 4 * segments);
           if (IsMessage(definition)) {
             out.Line("std::array<std::uint8_t, {}> tags{{}};", fields.size());
             out.Line("std::size_t count = 0;");
@@ -1765,10 +1792,16 @@ class Generator {
                 }
                 const auto field_size = std::format("field_size{}", index);
                 const auto total = std::format("total{}", index);
-                out.Line("auto {} = {}::Size({}, context);",
-                    field_size,
-                    FieldCodec(access),
-                    access);
+                if (IsMessage(definition) || segments != 0) {
+                  out.Line("auto {} = internal::SizeSlot({}, context);",
+                      field_size,
+                      access);
+                } else {
+                  out.Line("auto {} = {}::Size({}, context);",
+                      field_size,
+                      FieldCodec(access),
+                      access);
+                }
                 CheckResult(out, field_size);
                 out.Line("auto {} = internal::AddSize(size, *{});",
                     total,
@@ -1788,6 +1821,7 @@ class Generator {
   void EmitEncode(Output& out, Definition definition, bool borrowed) const {
     const auto type = QualifiedType(definition, borrowed);
     const auto fields = WireFields(definition);
+    const auto segments = VariableFields(definition);
     const bool writer_used = IsMessage(definition) || !fields.empty();
     out.Function(
            "inline Result<void> Codec<{}>::Encode({}, {}, "
@@ -1798,43 +1832,62 @@ class Generator {
         .Body([&] {
           Enter(out);
           if (IsMessage(definition)) {
-            out.Line("const std::size_t start = writer.position();");
-            out.Line("auto prefix = writer.Write(std::uint32_t{0});");
-            CheckResult(out, "prefix");
             out.Line("std::array<std::uint8_t, {}> tags{{}};", fields.size());
-            out.Line(
-                "std::array<std::uint32_t, {}> offsets{{}};", fields.size());
             out.Line("std::size_t count = 0;");
+            PresentFields(out,
+                definition,
+                borrowed,
+                [&](Field field, const std::string&, std::size_t) {
+                  out.Line("tags[count++] = {};", field->index.value_or(0));
+                });
+            out.Line(
+                "auto boundaries = internal::BeginMessage(writer, "
+                "std::span(tags).first(count));");
+            CheckResult(out, "boundaries");
+            if (!fields.empty()) {
+              out.Line("std::size_t written = 0;");
+            }
+          } else if (segments != 0) {
+            out.Line("auto boundaries = internal::BeginBoundaries(writer, {});",
+                segments);
+            CheckResult(out, "boundaries");
           }
+
+          std::size_t completed = 0;
           PresentFields(out,
               definition,
               borrowed,
               [&](Field field, const std::string& access, std::size_t index) {
                 if (IsMessage(definition)) {
                   out.Line(
-                      "const std::size_t offset = writer.position() - start - "
-                      "4;");
-                  out.If("offset > std::numeric_limits<std::uint32_t>::max()",
-                      [&] {
-                        out.Return(
-                            "std::unexpected(Error{ErrorCode::kOverflow, "
-                            "writer.position()})");
-                      });
-                  out.Line("tags[count] = {};", field->index.value_or(0));
-                  out.Line(
-                      "offsets[count++] = static_cast<std::uint32_t>(offset);");
+                      "auto marked = boundaries->Mark(writer, written++);");
+                  CheckResult(out, "marked");
                 }
                 const auto result = std::format("result{}", index);
-                out.Line("auto {} = {}::Encode(writer, {}, context);",
-                    result,
-                    FieldCodec(access),
-                    access);
+                if (IsMessage(definition) || segments != 0) {
+                  out.Line(
+                      "auto {} = internal::EncodeSlot(writer, {}, context);",
+                      result,
+                      access);
+                } else {
+                  out.Line("auto {} = {}::Encode(writer, {}, context);",
+                      result,
+                      FieldCodec(access),
+                      access);
+                }
                 CheckResult(out, result);
+                if (segments != 0 &&
+                    VariableWireType(descriptor::Pointer(field->type)) &&
+                    ++completed < segments) {
+                  const auto marked = std::format("marked{}", completed);
+                  out.Line("auto {} = boundaries->Mark(writer, {});",
+                      marked,
+                      completed);
+                  CheckResult(out, marked);
+                }
               });
-          if (IsMessage(definition)) {
-            out.Return(
-                "FinishMessage(writer, start, std::span(tags).first(count), "
-                "std::span(offsets).first(count))");
+          if (IsMessage(definition) || segments != 0) {
+            out.Return("boundaries->Finish(writer)");
           } else {
             out.Return("{}");
           }
@@ -1845,6 +1898,7 @@ class Generator {
   void EmitDecode(Output& out, Definition definition) const {
     const auto type = QualifiedType(definition, false);
     const auto fields = WireFields(definition);
+    const auto segments = VariableFields(definition);
     const bool reader_used = IsMessage(definition) || !fields.empty();
     out.Function(
            "inline Result<void> Codec<{}>::Decode({}, {}, "
@@ -1856,25 +1910,23 @@ class Generator {
           Enter(out);
           ClearDeprecatedFields(out, definition);
           if (IsMessage(definition)) {
-            out.Line("const auto bytes = reader.remaining_bytes();");
-            out.Line("const std::size_t start = reader.absolute_position();");
-            out.Line("auto length = reader.Read<std::uint32_t>();");
-            CheckResult(out, "length");
-            out.Line("auto body = reader.ReadBytes(*length);");
-            CheckResult(out, "body");
+            if (!fields.empty()) {
+              out.Line("const auto bytes = reader.remaining_bytes();");
+              out.Line("const auto start = reader.absolute_position();");
+            }
+            out.Line("auto index = MessageIndex::Read(reader);");
+            CheckResult(out, "index");
+          } else if (segments != 0) {
             out.Line(
-                "auto index = MessageIndex::Parse(bytes.first(4 + "
-                "static_cast<std::size_t>(*length)));");
-            out.If("!index", [&] {
-              out.Line("Error error = index.error();");
-              out.Line("error.offset += start;");
-              out.Return("std::unexpected(error)");
-            });
+                "auto boundaries = internal::ReadSizedBoundaries(reader, {});",
+                segments);
+            CheckResult(out, "boundaries");
           }
           std::size_t index = 0;
           for (Field field : fields) {
             const auto access = Access(definition, field, false);
-            const auto result = std::format("result{}", index++);
+            const auto result = std::format("result{}", index);
+            const auto field_index = index++;
             if (IsMessage(definition)) {
               out.Line("{}.reset();", access);
               out.If(std::format("auto field = index->Field({})",
@@ -1886,9 +1938,10 @@ class Generator {
                         "bytes.data()));");
                     out.Line("internal::EmplaceDecoded({}, context);", access);
                     const auto target = '*' + access;
-                    out.Line("auto {} = {}::Decode(field_reader, {}, context);",
+                    out.Line(
+                        "auto {} = internal::DecodeSlot(field_reader, {}, "
+                        "context);",
                         result,
-                        FieldCodec(target),
                         target);
                     CheckResult(out, result);
                     out.If("field_reader.remaining() != 0", [&] {
@@ -1897,6 +1950,18 @@ class Generator {
                           "field_reader.absolute_position()})");
                     });
                   });
+            } else if (segments != 0) {
+              const auto slot = std::format("slot{}", field_index);
+              out.Line("auto {} = internal::StructReader(*boundaries, {});",
+                  slot,
+                  SlotArguments(
+                      StructSlot(definition, field_index), "internal::"));
+              CheckResult(out, slot);
+              out.Line("auto {} = internal::DecodeSlot(*{}, {}, context);",
+                  result,
+                  slot,
+                  access);
+              CheckResult(out, result);
             } else {
               out.Line("auto {} = {}::Decode(reader, {}, context);",
                   result,
@@ -2038,9 +2103,6 @@ class Generator {
 
   void RejectKnownTag(
       Output& out, Definition definition, std::string_view expression) const {
-    out.If(std::format("{} == 0", expression), [&] {
-      out.Return("std::unexpected(Error{ErrorCode::kInvalidUnion})");
-    });
     out.Switch(expression, [&] {
       for (std::uint32_t i = 0; i < descriptor::Branches(definition).size();
           ++i) {
@@ -2188,11 +2250,6 @@ class Generator {
           CheckResult(out, "region");
           out.Line("auto tag = region->Read<std::uint8_t>();");
           CheckResult(out, "tag");
-          out.If("*tag == 0", [&] {
-            out.Return(
-                "std::unexpected(Error{ErrorCode::kInvalidUnion, "
-                "region->absolute_position() - 1})");
-          });
           out.Switch("*tag", [&] {
             for (std::uint32_t i = 0; i < count; ++i) {
               const auto* branch =
@@ -2245,85 +2302,134 @@ class Generator {
     return Qualified(definition) + "View";
   }
 
-  bool VariableWireType(Type type) const {
+  static std::size_t ScalarWireSize(TypeKind kind) {
+    static constexpr std::array<std::size_t, 20> sizes{
+        0, 1, 1, 1, 2, 2, 4, 4, 8, 8, 16, 16, 2, 4, 8, 2, 0, 16, 16, 12};
+    return sizes.at(static_cast<std::size_t>(kind));
+  }
+
+  std::optional<std::size_t> FixedWireSize(Type type) const {
     const auto kind = descriptor::Kind(type);
     if (kind == TypeKind::kDefined) {
       const auto target =
           definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
               .definition;
       if (descriptor::Kind(target) == DefinitionKind::kEnum) {
-        return false;
+        return ScalarWireSize(descriptor::BaseType(target));
       }
-      return descriptor::FixedSize(target) == 0;
+      return FixedRecordSize(target);
     }
     if (kind == TypeKind::kFixedArray) {
-      return type->fixed_array_size.value_or(0) != 0 &&
-             VariableWireType(descriptor::Element(type));
-    }
-    return kind == TypeKind::kString || kind == TypeKind::kArray ||
-           kind == TypeKind::kMap;
-  }
-
-  bool TypeNeedsViewIndex(Type type, std::set<Definition>& visited) const {
-    const auto kind = descriptor::Kind(type);
-    if (kind == TypeKind::kMap) {
-      return true;
-    }
-    if (kind == TypeKind::kArray || kind == TypeKind::kFixedArray) {
-      if (kind == TypeKind::kFixedArray &&
-          type->fixed_array_size.value_or(0) == 0) {
-        return false;
+      const auto count = type->fixed_array_size.value_or(0);
+      if (count == 0) {
+        return 0;
       }
-      return VariableWireType(descriptor::Element(type));
+      auto stride = FixedWireSize(descriptor::Element(type));
+      if (stride) {
+        return count * *stride;
+      }
+      return std::nullopt;
     }
-    if (kind == TypeKind::kDefined) {
-      return NeedsViewIndex(
-          definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
-              .definition,
-          visited);
+    if (kind == TypeKind::kString || kind == TypeKind::kArray ||
+        kind == TypeKind::kMap) {
+      return std::nullopt;
     }
-    return false;
+    return ScalarWireSize(kind);
   }
 
-  bool NeedsViewIndex(
-      Definition definition, std::set<Definition>& visited) const {
-    const auto kind = descriptor::Kind(definition);
-    if (kind == DefinitionKind::kStruct) {
-      return descriptor::FixedSize(definition) == 0 &&
-             !Fields(definition).empty();
+  std::optional<std::size_t> FixedRecordSize(Definition definition) const {
+    if (descriptor::Kind(definition) != DefinitionKind::kStruct) {
+      return std::nullopt;
     }
-    if (!IsRecord(definition) || !visited.insert(definition).second) {
-      return false;
+    if (const auto size = descriptor::FixedSize(definition); size != 0) {
+      return size;
     }
-    for (Field field : Fields(definition)) {
-      if (DeprecatedUsage(field) == nullptr &&
-          TypeNeedsViewIndex(descriptor::Pointer(field->type), visited)) {
-        return true;
+    std::size_t total = 0;
+    for (auto field : WireFields(definition)) {
+      auto size = FixedWireSize(descriptor::Pointer(field->type));
+      if (!size) {
+        return std::nullopt;
+      }
+      total += *size;
+    }
+    return total;
+  }
+
+  bool VariableWireType(Type type) const {
+    return !FixedWireSize(type);
+  }
+
+  std::size_t VariableFields(Definition definition) const {
+    if (descriptor::Kind(definition) != DefinitionKind::kStruct) {
+      return 0;
+    }
+    std::size_t count = 0;
+    for (Field field : WireFields(definition)) {
+      if (VariableWireType(descriptor::Pointer(field->type))) {
+        ++count;
       }
     }
-    for (const auto& branch : descriptor::Branches(definition)) {
-      if (NeedsViewIndex(
-              BranchInfo(std::addressof(branch)).definition, visited)) {
-        return true;
+    return count;
+  }
+
+  struct FieldSlot {
+    std::size_t segment = 0;
+    std::size_t offset = 0;
+    std::size_t trailing = 0;
+    std::optional<std::size_t> width;
+    bool from_end = false;
+  };
+
+  FieldSlot StructSlot(Definition definition, std::size_t index) const {
+    const auto fields = WireFields(definition);
+    FieldSlot slot;
+    for (std::size_t i = 0; i < index; ++i) {
+      auto width = FixedWireSize(descriptor::Pointer(fields[i]->type));
+      if (width) {
+        slot.offset += *width;
+      } else {
+        ++slot.segment;
+        slot.offset = 0;
       }
     }
-    return false;
+    slot.width = FixedWireSize(descriptor::Pointer(fields[index]->type));
+    const auto count = VariableFields(definition);
+    if (slot.segment == count) {
+      --slot.segment;
+      slot.from_end = true;
+    }
+    if (slot.from_end || (!slot.width && slot.segment + 1 == count)) {
+      for (std::size_t i = index + 1; i < fields.size(); ++i) {
+        slot.trailing += *FixedWireSize(descriptor::Pointer(fields[i]->type));
+      }
+    }
+    return slot;
   }
 
-  bool TypeNeedsViewIndex(Type type) const {
-    std::set<Definition> visited;
-    return TypeNeedsViewIndex(type, visited);
-  }
-
-  bool NeedsViewIndex(Definition definition) const {
-    std::set<Definition> visited;
-    return NeedsViewIndex(definition, visited);
+  static std::string SlotArguments(
+      const FieldSlot& slot, std::string_view qualifier = {}) {
+    std::string width = "kVariableWireSize";
+    if (slot.width) {
+      width = std::to_string(*slot.width);
+    }
+    std::string offset = std::to_string(slot.offset);
+    if (slot.from_end) {
+      offset = "kVariableWireSize";
+    }
+    if (!slot.width) {
+      width.insert(0, qualifier);
+    }
+    if (slot.from_end) {
+      offset.insert(0, qualifier);
+    }
+    return std::format(
+        "{}, {}, {}, {}", slot.segment, offset, slot.trailing, width);
   }
 
   std::string ViewFieldName(Field field) const {
     auto name = FieldName(field);
-    if (name == "Parse" || name == "encoded" || name == "Index" ||
-        name == "encoded_" || name == "index_" || name == "view_index_") {
+    if (name == "Parse" || name == "encoded" || name == "encoded_" ||
+        name == "index_") {
       while (name.back() == '_') {
         name.pop_back();
       }
@@ -2332,9 +2438,13 @@ class Generator {
     return name;
   }
 
+  std::string FieldViewValue(Field field) const {
+    return TypeName(descriptor::Pointer(field->type), MapKind(field));
+  }
+
   std::string FieldViewTraits(Field field) const {
-    return std::format("::bebop::internal::ViewTraits<{}>",
-        TypeName(descriptor::Pointer(field->type), MapKind(field)));
+    return std::format(
+        "::bebop::internal::ViewTraits<{}>", FieldViewValue(field));
   }
 
   std::string FieldViewType(Field field) const {
@@ -2429,15 +2539,10 @@ class Generator {
           out.Declaration(
               "static ::bebop::Result<{}> Parse(std::span<const "
               "std::byte> encoded, "
-              "::bebop::DecodeOptions options = {{}}, "
-              "std::span<std::size_t> scratch = {{}}) noexcept",
+              "::bebop::DecodeOptions options = {{}}) noexcept",
               name);
           out.Declaration(
               "std::span<const std::byte> encoded() const noexcept");
-          out.Declaration(
-              "::bebop::Result<{}> Index(::bebop::IndexBuffer& buffer, "
-              "::bebop::DecodeOptions options = {{}}) const noexcept",
-              name);
           if (is_union) {
             std::string alternatives;
             for (std::uint32_t i = 0;
@@ -2489,128 +2594,10 @@ class Generator {
             out.Line("std::span<const std::byte> encoded_;");
           }
           out.Line("friend struct ::bebop::internal::ViewTraits<{}>;", owner);
-          if (NeedsViewIndex(definition)) {
-            out.Line("::bebop::internal::ViewIndexRef view_index_;");
-            out.Line(
-                "friend struct ::bebop::internal::IndexTraits<{}>;", owner);
-          }
         });
         out.Line();
       });
     }
-  }
-
-  void EmitIndexTraits(
-      Output& out, const std::vector<Definition>& records) const {
-    for (Definition definition : records) {
-      const auto owner = Qualified(definition);
-      out.Line("template <>");
-      out.Struct(std::format("IndexTraits<{}>", owner), [&] {
-        const bool enabled = NeedsViewIndex(definition);
-        out.Line("static constexpr bool kEnabled = {};", enabled);
-        if (enabled) {
-          out.Line("using Type = {};", QualifiedView(definition));
-          out.Declaration(
-              "static Type Make(std::span<const std::byte> encoded, "
-              "ViewIndexRef index) noexcept");
-          out.Declaration(
-              "static Result<void> Push(IndexTraversal& machine, "
-              "std::span<const std::byte> encoded, std::size_t node)");
-        } else {
-          out.Line("using Type = {};", QualifiedView(definition));
-        }
-      });
-      out.Line();
-    }
-    for (Definition definition : records) {
-      if (!NeedsViewIndex(definition)) {
-        continue;
-      }
-      const auto owner = Qualified(definition);
-      out.Line("template <>");
-      out.Struct(std::format("IndexRecordFields<{}>", owner), [&] {
-        out.Line("static constexpr bool kMessage = {};", IsMessage(definition));
-        const bool is_union =
-            descriptor::Kind(definition) == DefinitionKind::kUnion;
-        out.Line("static constexpr bool kUnion = {};", is_union);
-        out.Block(
-            "static constexpr auto kFields = std::tuple",
-            [&] {
-              if (is_union) {
-                for (const auto& branch : descriptor::Branches(definition)) {
-                  out.Line("IndexField<{}, {}>{{}},",
-                      branch.discriminator.value_or(0),
-                      Qualified(BranchInfo(std::addressof(branch)).definition));
-                }
-              } else {
-                for (Field field : Fields(definition)) {
-                  out.Line("IndexField<{}, {}, {}>{{}},",
-                      field->index.value_or(0),
-                      TypeName(
-                          descriptor::Pointer(field->type), MapKind(field)),
-                      DeprecatedUsage(field) != nullptr);
-                }
-              }
-            },
-            ";");
-      });
-      out.Line();
-    }
-  }
-
-  void EmitIndexDefinitions(Output& out,
-      Schema schema,
-      const std::vector<Definition>& records) const {
-    out.Namespace("bebop::internal", [&] {
-      for (Definition definition : records) {
-        if (!NeedsViewIndex(definition)) {
-          continue;
-        }
-        const auto owner = Qualified(definition);
-        out.Function(
-               "inline Result<void> IndexTraits<{}>::Push(IndexTraversal& "
-               "machine, std::span<const std::byte> encoded, std::size_t node)",
-               owner)
-            .Body([&] {
-              out.Return(
-                  "machine.stack.Push<RecordIndexFrame<{}>>(encoded, node)",
-                  owner);
-            });
-        out.Function(
-               "inline IndexTraits<{}>::Type "
-               "IndexTraits<{}>::Make(std::span<const std::byte> encoded, "
-               "ViewIndexRef index) noexcept",
-               owner,
-               owner)
-            .Body([&] {
-              out.Line(
-                  "auto view = ViewTraits<{}>::FromValidated(encoded);", owner);
-              out.Line("view.view_index_ = index;");
-              out.Return("view");
-            });
-        out.Line();
-      }
-    });
-    out.Namespace(FamilyNamespace(schema), [&] {
-      for (Definition definition : records) {
-        InDefinitionNamespace(out, definition, [&] {
-          const auto owner = Qualified(definition);
-          const auto name = Info(definition).name + "View";
-          out.Function(
-                 "inline ::bebop::Result<{}> {}::Index(::bebop::IndexBuffer& "
-                 "buffer, "
-                 "::bebop::DecodeOptions options) const noexcept",
-                 name,
-                 name)
-              .Body([&] {
-                out.Return(
-                    "::bebop::internal::IndexView<{}>(*this, buffer, options)",
-                    owner);
-              });
-          out.Line();
-        });
-      }
-    });
   }
 
   void EmitStructViewRead(Output& out, Definition definition) const {
@@ -2633,13 +2620,32 @@ class Generator {
           }
           Enter(out);
           out.Line("const auto encoded = reader.remaining_bytes();");
+          const auto segments = VariableFields(definition);
+          if (segments != 0) {
+            out.Line(
+                "auto boundaries = ReadSizedBoundaries(reader, {});", segments);
+            CheckResult(out, "boundaries");
+          }
           std::size_t index = 0;
-          for (Field field : Fields(definition)) {
-            const auto result = std::format("field{}", index++);
-            out.Line("auto {} = {}::Read(reader, context);",
-                result,
-                FieldViewTraits(field));
+          for (Field field : WireFields(definition)) {
+            const auto result = std::format("field{}", index);
+            if (segments != 0) {
+              const auto slot = std::format("slot{}", index);
+              out.Line("auto {} = StructReader(*boundaries, {});",
+                  slot,
+                  SlotArguments(StructSlot(definition, index)));
+              CheckResult(out, slot);
+              out.Line("auto {} = ReadViewSlot<{}>(*{}, context);",
+                  result,
+                  FieldViewValue(field),
+                  slot);
+            } else {
+              out.Line("auto {} = {}::Read(reader, context);",
+                  result,
+                  FieldViewTraits(field));
+            }
             CheckResult(out, result);
+            ++index;
           }
           out.Return(
               "Type(encoded.first(encoded.size() - reader.remaining()))");
@@ -2664,20 +2670,12 @@ class Generator {
             return;
           }
           Enter(out);
-          out.Line("const auto encoded = reader.remaining_bytes();");
-          out.Line("const std::size_t start = reader.absolute_position();");
-          out.Line("auto length = reader.Read<std::uint32_t>();");
-          CheckResult(out, "length");
-          out.Line("auto message_bytes = reader.ReadBytes(*length);");
-          CheckResult(out, "message_bytes");
-          out.Line(
-              "auto index = MessageIndex::Parse(encoded.first(4 + "
-              "static_cast<std::size_t>(*length)));");
-          out.If("!index", [&] {
-            out.Line("Error error = index.error();");
-            out.Line("error.offset += start;");
-            out.Return("std::unexpected(error)");
-          });
+          if (!WireFields(definition).empty()) {
+            out.Line("const auto encoded = reader.remaining_bytes();");
+            out.Line("const std::size_t start = reader.absolute_position();");
+          }
+          out.Line("auto index = MessageIndex::Read(reader);");
+          CheckResult(out, "index");
           for (Field field : WireFields(definition)) {
             out.If(std::format("auto field_bytes = index->Field({})",
                        field->index.value_or(0)),
@@ -2686,8 +2684,9 @@ class Generator {
                       "Reader field_reader(*field_bytes, start + "
                       "static_cast<std::size_t>(field_bytes->data() - "
                       "encoded.data()));");
-                  out.Line("auto field = {}::Read(field_reader, context);",
-                      FieldViewTraits(field));
+                  out.Line(
+                      "auto field = ReadViewSlot<{}>(field_reader, context);",
+                      FieldViewValue(field));
                   CheckResult(out, "field");
                   out.If("field_reader.remaining() != 0", [&] {
                     out.Return(
@@ -2732,11 +2731,6 @@ class Generator {
           CheckResult(out, "region");
           out.Line("auto tag = region->Read<std::uint8_t>();");
           CheckResult(out, "tag");
-          out.If("*tag == 0", [&] {
-            out.Return(
-                "std::unexpected(Error{ErrorCode::kInvalidUnion, "
-                "region->absolute_position() - 1})");
-          });
           out.Switch("*tag", [&] {
             for (std::uint32_t i = 0;
                 i < descriptor::Branches(definition).size();
@@ -2791,7 +2785,8 @@ class Generator {
            owner)
         .Body([&] {
           if (IsMessage(definition)) {
-            out.Line("auto index = MessageIndex::Parse(encoded);");
+            out.Line("Reader reader(encoded);");
+            out.Line("auto index = MessageIndex::Read(reader, false);");
             out.If("!index", [&] {
               out.Line("std::unreachable();");
             });
@@ -2805,19 +2800,23 @@ class Generator {
            "inline void ViewTraits<{}>::SkipTrusted(Reader& reader) noexcept",
            owner)
         .Body([&] {
-          if (descriptor::Kind(definition) != DefinitionKind::kStruct) {
+          if (IsMessage(definition)) {
+            out.If("!MessageIndex::Read(reader, false)", [&] {
+              out.Line("std::unreachable();");
+            });
+          } else if (descriptor::Kind(definition) == DefinitionKind::kUnion) {
             out.Line(
                 "const auto length = "
                 "ViewTraits<std::uint32_t>::ReadTrusted(reader);");
             out.Line("AdvanceTrusted(reader, length);");
-          } else if (descriptor::FixedSize(definition) != 0 ||
-                     Fields(definition).empty()) {
-            out.Line("AdvanceTrusted(reader, {});",
-                descriptor::FixedSize(definition));
+          } else if (auto size = FixedRecordSize(definition)) {
+            out.Line("AdvanceTrusted(reader, {});", *size);
           } else {
-            for (Field field : Fields(definition)) {
-              out.Line("{}::SkipTrusted(reader);", FieldViewTraits(field));
-            }
+            out.If(std::format("!ReadSizedBoundaries(reader, {}, false)",
+                       VariableFields(definition)),
+                [&] {
+                  out.Line("std::unreachable();");
+                });
           }
         });
     out.Line();
@@ -2852,13 +2851,11 @@ class Generator {
         out.Function(
                "inline ::bebop::Result<{}> {}::Parse(std::span<const "
                "std::byte> encoded, "
-               "::bebop::DecodeOptions options, "
-               "std::span<std::size_t> scratch) noexcept",
+               "::bebop::DecodeOptions options) noexcept",
                name,
                name)
             .Body([&] {
-              out.Return(
-                  "::bebop::ParseView<{}>(encoded, options, scratch)", owner);
+              out.Return("::bebop::ParseView<{}>(encoded, options)", owner);
             });
         out.Line();
         out.Function(
@@ -2892,34 +2889,13 @@ class Generator {
                         std::to_string(branch->discriminator.value_or(0)), [&] {
                           const auto branch_definition =
                               BranchInfo(branch).definition;
-                          if (NeedsViewIndex(branch_definition)) {
-                            std::size_t slot = 0;
-                            for (std::uint32_t preceding = 0; preceding < i;
-                                ++preceding) {
-                              const auto* prior = std::addressof(
-                                  descriptor::Branches(definition)[preceding]);
-                              if (NeedsViewIndex(
-                                      BranchInfo(prior).definition)) {
-                                ++slot;
-                              }
-                            }
-                            out.Return(
-                                "Variant(std::in_place_index<{}>, "
-                                "::bebop::internal::MakeView<{}>("
-                                "reader.remaining_bytes(), "
-                                "view_index_.Child({})))",
-                                i,
-                                Qualified(branch_definition),
-                                slot);
-                          } else {
-                            out.Return(
-                                "Variant(std::in_place_index<{}>, "
-                                "::bebop::internal::ViewTraits<{}>::"
-                                "FromValidated("
-                                "reader.remaining_bytes()))",
-                                i,
-                                Qualified(branch_definition));
-                          }
+                          out.Return(
+                              "Variant(std::in_place_index<{}>, "
+                              "::bebop::internal::ViewTraits<{}>::"
+                              "FromValidated("
+                              "reader.remaining_bytes()))",
+                              i,
+                              Qualified(branch_definition));
                         });
                   }
                   out.Default([&] {
@@ -2957,7 +2933,9 @@ class Generator {
           return;
         }
         const auto fields = Fields(definition);
+        const auto segments = VariableFields(definition);
         std::size_t field_index = 0;
+        std::size_t fixed_offset = 0;
         for (Field field : fields) {
           out.Function("inline {} {}::{}() const noexcept",
                  FieldViewType(field),
@@ -2966,57 +2944,44 @@ class Generator {
               .Body([&] {
                 if (DeprecatedUsage(field) != nullptr) {
                   out.Return("std::nullopt");
-                  return;
-                }
-                if (IsMessage(definition)) {
+                } else if (IsMessage(definition)) {
                   out.Line("auto bytes = index_.Field({});",
                       field->index.value_or(0));
                   out.If("!bytes", [&] {
                     out.Return("std::nullopt");
                   });
-                  if (TypeNeedsViewIndex(descriptor::Pointer(field->type))) {
-                    std::size_t slot = 0;
-                    for (std::size_t preceding = 0; preceding < field_index;
-                        ++preceding) {
-                      if (DeprecatedUsage(fields[preceding]) == nullptr &&
-                          TypeNeedsViewIndex(
-                              descriptor::Pointer(fields[preceding]->type))) {
-                        ++slot;
-                      }
-                    }
-                    out.Return(
-                        "::bebop::internal::MakeView<{}>(*bytes, "
-                        "view_index_.Child({}))",
-                        TypeName(
-                            descriptor::Pointer(field->type), MapKind(field)),
-                        slot);
-                  } else {
-                    out.Return(
-                        "{}::FromValidated(*bytes)", FieldViewTraits(field));
-                  }
-                } else {
-                  if (NeedsViewIndex(definition)) {
-                    out.If("view_index_", [&] {
-                      out.Return(
-                          "::bebop::internal::ReadViewField<{}, {}>(encoded_, "
-                          "view_index_)",
-                          owner,
-                          field_index);
-                    });
-                  }
+                  out.Return("::bebop::internal::FromViewSlot<{}>(*bytes)",
+                      FieldViewValue(field));
+                } else if (segments != 0) {
                   out.Line("::bebop::Reader reader(encoded_);");
-                  for (std::size_t preceding = 0; preceding < field_index;
-                      ++preceding) {
-                    out.Line("{}::SkipTrusted(reader);",
-                        FieldViewTraits(fields[preceding]));
-                  }
-                  if (field_index + 1 == fields.size()) {
-                    out.Return("{}::FromValidated(reader.remaining_bytes())",
-                        FieldViewTraits(field));
-                  } else {
-                    out.Return(
-                        "{}::ReadTrusted(reader)", FieldViewTraits(field));
-                  }
+                  out.Line(
+                      "auto boundaries = "
+                      "::bebop::internal::ReadSizedBoundaries(reader, {}, "
+                      "false);",
+                      segments);
+                  out.If("!boundaries", [&] {
+                    out.Line("std::unreachable();");
+                  });
+                  out.Line(
+                      "auto slot = "
+                      "::bebop::internal::StructReader(*boundaries, {});",
+                      SlotArguments(StructSlot(definition, field_index),
+                          "::bebop::internal::"));
+                  out.If("!slot", [&] {
+                    out.Line("std::unreachable();");
+                  });
+                  out.Return(
+                      "::bebop::internal::FromViewSlot<{}>(slot->remaining_"
+                      "bytes())",
+                      FieldViewValue(field));
+                } else {
+                  const auto width =
+                      *FixedWireSize(descriptor::Pointer(field->type));
+                  out.Return("{}::FromValidated(encoded_.subspan({}, {}))",
+                      FieldViewTraits(field),
+                      fixed_offset,
+                      width);
+                  fixed_offset += width;
                 }
               });
           out.Line();
@@ -3374,6 +3339,24 @@ class Generator {
       traits = "StructTraversal";
     }
     out.Struct(std::format("{}<{}>", traits, type), [&] {
+      if (kind == DefinitionKind::kStruct) {
+        const auto count = VariableFields(definition);
+        out.Line("static constexpr std::size_t kSegments = {};", count);
+        if (count != 0) {
+          const auto fields = WireFields(definition);
+          out.Block(
+              std::format(
+                  "static constexpr std::array<StructWireSlot, {}> kSlots",
+                  fields.size()),
+              [&] {
+                for (std::size_t index = 0; index < fields.size(); ++index) {
+                  out.Line("StructWireSlot{{{}}},",
+                      SlotArguments(StructSlot(definition, index)));
+                }
+              },
+              ";");
+        }
+      }
       if (!borrowed && IsMessage(definition) &&
           std::ranges::any_of(Fields(definition), [](Field field) {
             return DeprecatedUsage(field) != nullptr;
@@ -4051,7 +4034,6 @@ class Generator {
     if (options_.emit_view) {
       out.Namespace("bebop::internal", [&] {
         EmitViewTraitsDeclarations(out, records);
-        EmitIndexTraits(out, records);
       });
       out.Line();
       out.Namespace(FamilyNamespace(schema), [&] {
@@ -4065,7 +4047,6 @@ class Generator {
       out.Namespace(FamilyNamespace(schema), [&] {
         EmitViewAccessors(out, records);
       });
-      EmitIndexDefinitions(out, schema, records);
       out.Line();
     }
     out.Namespace("bebop", [&] {

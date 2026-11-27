@@ -77,89 +77,336 @@ static uint32_t bebop_wire_ctz32(uint32_t value)
 #endif
 }
 
-static uint32_t bebop_wire_load_le(const uint8_t* data, uint8_t width)
+static uint32_t bebop_wire_load_u32(const uint8_t* data)
 {
-  uint32_t value = data[0];
-  if (width > 1) {
-    value |= (uint32_t)data[1] << 8;
-    if (width > 2) {
-      value |= (uint32_t)data[2] << 16;
-      value |= (uint32_t)data[3] << 24;
-    }
-  }
+#if BEBOP_WIRE_ASSUME_LE
+  uint32_t value;
+  memcpy(&value, data, sizeof(value));
   return value;
+#else
+  return (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16)
+      | ((uint32_t)data[3] << 24);
+#endif
 }
 
-static void bebop_wire_store_le(uint8_t** destination, uint32_t value, uint8_t width)
+static void bebop_wire_store_u32(uint8_t* data, uint32_t value)
 {
-  uint8_t* out = *destination;
-  *out++ = (uint8_t)value;
-  if (width > 1) {
-    *out++ = (uint8_t)(value >> 8);
-    if (width > 2) {
-      *out++ = (uint8_t)(value >> 16);
-      *out++ = (uint8_t)(value >> 24);
-    }
-  }
-  *destination = out;
+#if BEBOP_WIRE_ASSUME_LE
+  memcpy(data, &value, sizeof(value));
+#else
+  data[0] = (uint8_t)value;
+  data[1] = (uint8_t)(value >> 8);
+  data[2] = (uint8_t)(value >> 16);
+  data[3] = (uint8_t)(value >> 24);
+#endif
 }
 
-typedef struct {
-  uint8_t kind;
-  uint8_t size;
-  uint8_t block_mask;
-} bebop_message_directory_layout_t;
-
-static bool bebop_message_tags_valid(const uint8_t* tags, uint8_t count)
+static uint32_t bebop_boundary_count(uint32_t count)
 {
   if (count == 0) {
-    return true;
+    return 0;
   }
-  if (!tags || tags[0] == 0) {
-    return false;
+  return count - 1;
+}
+
+Bebop_Result bebop_reader_read_boundaries(
+    Bebop_Reader* reader, uint32_t count, Bebop_BoundaryTable* out
+)
+{
+  if (!reader || !out) {
+    return BEBOP_RESULT_NULL;
   }
-  for (uint16_t i = 1; i < count; i++) {
-    if (tags[i] <= tags[i - 1]) {
+  const uint8_t* start = reader->current;
+  const size_t available = bebop_reader_remaining(reader);
+  const uint32_t offsets = bebop_boundary_count(count);
+  if (available < sizeof(uint32_t) || offsets > (available - sizeof(uint32_t)) / sizeof(uint32_t)) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  const size_t header = sizeof(uint32_t) + (size_t)offsets * sizeof(uint32_t);
+  const uint32_t length = bebop_wire_load_u32(start);
+  if (length > available - header || header > UINT32_MAX - length || (count == 0 && length != 0)) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  const uint8_t* payload = start + header;
+  *out = (Bebop_BoundaryTable) {
+      .payload = {payload, length},
+      .end_offsets = start + sizeof(uint32_t),
+      .count = count,
+  };
+  reader->current = payload + length;
+  return BEBOP_RESULT_OK;
+}
+
+Bebop_Result bebop_boundary_table_validate(const Bebop_BoundaryTable* table)
+{
+  if (!table) {
+    return BEBOP_RESULT_NULL;
+  }
+  const uint32_t offsets = bebop_boundary_count(table->count);
+  uint32_t previous = 0;
+  for (uint32_t i = 0; i < offsets; ++i) {
+    const uint32_t end = bebop_wire_load_u32(table->end_offsets + (size_t)i * sizeof(uint32_t));
+    if (end < previous || end > table->payload.length) {
+      return BEBOP_RESULT_MALFORMED;
+    }
+    previous = end;
+  }
+  return BEBOP_RESULT_OK;
+}
+
+Bebop_Result bebop_boundary_table_at(
+    const Bebop_BoundaryTable* table, uint32_t index, Bebop_View* out
+)
+{
+  if (!table || !out) {
+    return BEBOP_RESULT_NULL;
+  }
+  if (index >= table->count) {
+    return BEBOP_RESULT_INVALID;
+  }
+  uint32_t start = 0;
+  if (index != 0) {
+    start = bebop_wire_load_u32(table->end_offsets + (size_t)(index - 1) * sizeof(uint32_t));
+  }
+  size_t end = table->payload.length;
+  if (index + 1 != table->count) {
+    end = bebop_wire_load_u32(table->end_offsets + (size_t)index * sizeof(uint32_t));
+  }
+  if (end < start || end > table->payload.length) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  *out = (Bebop_View) {table->payload.data + start, end - start};
+  return BEBOP_RESULT_OK;
+}
+
+Bebop_Result bebop_reader_read_column(
+    Bebop_Reader* reader,
+    uint32_t count,
+    uint32_t stride,
+    bool has_boundaries,
+    Bebop_SequenceView* out
+)
+{
+  if (!reader || !out) {
+    return BEBOP_RESULT_NULL;
+  }
+  if (has_boundaries && count != 0) {
+    Bebop_BoundaryTable table;
+    const Bebop_Result result = bebop_reader_read_boundaries(reader, count, &table);
+    if (result == BEBOP_RESULT_OK) {
+      *out = (Bebop_SequenceView) {table.payload, table.end_offsets, count};
+    }
+    return result;
+  }
+  const uint64_t bytes = (uint64_t)count * stride;
+  if (bytes > UINT32_MAX || bytes > bebop_reader_remaining(reader)) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  *out = (Bebop_SequenceView) {{reader->current, (size_t)bytes}, NULL, count};
+  reader->current += (size_t)bytes;
+  return BEBOP_RESULT_OK;
+}
+
+Bebop_Result bebop_column_at(
+    const Bebop_SequenceView* column, uint32_t index, uint32_t stride, Bebop_View* out
+)
+{
+  if (!column || !out) {
+    return BEBOP_RESULT_NULL;
+  }
+  if (index >= column->count) {
+    return BEBOP_RESULT_INVALID;
+  }
+  if (column->end_offsets) {
+    const Bebop_BoundaryTable table = {column->elements, column->end_offsets, column->count};
+    return bebop_boundary_table_at(&table, index, out);
+  }
+  const uint64_t start = (uint64_t)index * stride;
+  if (!column->elements.data || start > column->elements.length
+      || stride > column->elements.length - start)
+  {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  *out = (Bebop_View) {column->elements.data + (size_t)start, stride};
+  return BEBOP_RESULT_OK;
+}
+
+static bool bebop_message_masks(
+    const uint8_t* tags, uint8_t count, uint32_t masks[8], uint8_t* block_mask
+)
+{
+  *block_mask = 0;
+  uint8_t previous = 0;
+  for (uint16_t i = 0; i < count; ++i) {
+    const uint8_t tag = tags[i];
+    if (tag <= previous) {
       return false;
     }
+    const uint8_t block = (tag - 1u) >> 5;
+    *block_mask |= (uint8_t)(1u << block);
+    if (masks) {
+      masks[block] |= UINT32_C(1) << ((tag - 1u) & 31u);
+    }
+    previous = tag;
   }
   return true;
 }
 
-static bebop_message_directory_layout_t bebop_message_directory_layout(
-    const uint8_t* tags, uint8_t count
+int bebop_wire_compare_map_key(Bebop_MapKeyKind kind, const void* left, const void* right)
+{
+#define BEBOP_COMPARE_KEY(key_kind, type) \
+  case key_kind: { \
+    const type a = *(const type*)left; \
+    const type b = *(const type*)right; \
+    return (a > b) - (a < b); \
+  }
+  switch (kind) {
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_BOOL, bool)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_I8, int8_t)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_U8, uint8_t)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_I16, int16_t)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_U16, uint16_t)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_I32, int32_t)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_U32, uint32_t)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_I64, int64_t)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_U64, uint64_t)
+#if BEBOP_WIRE_HAS_I128
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_I128, Bebop_Int128)
+    BEBOP_COMPARE_KEY(BEBOP_MAP_KEY_U128, Bebop_UInt128)
+#else
+    case BEBOP_MAP_KEY_I128: {
+      const Bebop_Int128 a = *(const Bebop_Int128*)left;
+      const Bebop_Int128 b = *(const Bebop_Int128*)right;
+      if (a.high != b.high) {
+        return (a.high > b.high) - (a.high < b.high);
+      }
+      return (a.low > b.low) - (a.low < b.low);
+    }
+    case BEBOP_MAP_KEY_U128: {
+      const Bebop_UInt128 a = *(const Bebop_UInt128*)left;
+      const Bebop_UInt128 b = *(const Bebop_UInt128*)right;
+      if (a.high != b.high) {
+        return (a.high > b.high) - (a.high < b.high);
+      }
+      return (a.low > b.low) - (a.low < b.low);
+    }
+#endif
+    case BEBOP_MAP_KEY_UUID: {
+      const Bebop_UUID* a = left;
+      const Bebop_UUID* b = right;
+      return memcmp(a->bytes, b->bytes, sizeof(a->bytes));
+    }
+    case BEBOP_MAP_KEY_STRING: {
+      const Bebop_String* a = left;
+      const Bebop_String* b = right;
+      size_t prefix = a->length;
+      if (b->length < prefix) {
+        prefix = b->length;
+      }
+      if (prefix != 0) {
+        const int order = memcmp(a->data, b->data, prefix);
+        if (order != 0) {
+          return order;
+        }
+      }
+      return (a->length > b->length) - (a->length < b->length);
+    }
+  }
+  return 0;
+#undef BEBOP_COMPARE_KEY
+}
+
+#define BEBOP_MAP_SORT_COMPARE(name, kind) \
+  static int bebop_map_sort_##name(const void* left, const void* right) \
+  { \
+    const Bebop_MapSlot* a = left; \
+    const Bebop_MapSlot* b = right; \
+    return bebop_wire_compare_map_key(kind, a->key, b->key); \
+  }
+BEBOP_MAP_SORT_COMPARE(boolean, BEBOP_MAP_KEY_BOOL)
+BEBOP_MAP_SORT_COMPARE(i8, BEBOP_MAP_KEY_I8)
+BEBOP_MAP_SORT_COMPARE(u8, BEBOP_MAP_KEY_U8)
+BEBOP_MAP_SORT_COMPARE(i16, BEBOP_MAP_KEY_I16)
+BEBOP_MAP_SORT_COMPARE(u16, BEBOP_MAP_KEY_U16)
+BEBOP_MAP_SORT_COMPARE(i32, BEBOP_MAP_KEY_I32)
+BEBOP_MAP_SORT_COMPARE(u32, BEBOP_MAP_KEY_U32)
+BEBOP_MAP_SORT_COMPARE(i64, BEBOP_MAP_KEY_I64)
+BEBOP_MAP_SORT_COMPARE(u64, BEBOP_MAP_KEY_U64)
+BEBOP_MAP_SORT_COMPARE(i128, BEBOP_MAP_KEY_I128)
+BEBOP_MAP_SORT_COMPARE(u128, BEBOP_MAP_KEY_U128)
+BEBOP_MAP_SORT_COMPARE(string, BEBOP_MAP_KEY_STRING)
+BEBOP_MAP_SORT_COMPARE(uuid, BEBOP_MAP_KEY_UUID)
+#undef BEBOP_MAP_SORT_COMPARE
+
+void bebop_writer_release_map_order(Bebop_Writer* writer, Bebop_MapSort* order)
+{
+  if (order->entries != order->local) {
+    bebop_wire_arena_impl_t* arena = writer->context->arena;
+    arena->alloc(order->entries, order->count * sizeof(Bebop_MapSlot), 0, arena->alloc_ctx);
+  }
+}
+
+Bebop_Result bebop_writer_sort_map(
+    Bebop_Writer* writer, const Bebop_Map* map, Bebop_MapKeyKind kind, Bebop_MapSort* out
 )
 {
-  bebop_message_directory_layout_t layout = {BEBOP_MESSAGE_DIRECTORY_EMPTY, 0, 0};
-  if (count == 0) {
-    return layout;
+  static int (*const compare[])(const void*, const void*) = {
+      [BEBOP_MAP_KEY_BOOL] = bebop_map_sort_boolean,
+      [BEBOP_MAP_KEY_I8] = bebop_map_sort_i8,
+      [BEBOP_MAP_KEY_U8] = bebop_map_sort_u8,
+      [BEBOP_MAP_KEY_I16] = bebop_map_sort_i16,
+      [BEBOP_MAP_KEY_U16] = bebop_map_sort_u16,
+      [BEBOP_MAP_KEY_I32] = bebop_map_sort_i32,
+      [BEBOP_MAP_KEY_U32] = bebop_map_sort_u32,
+      [BEBOP_MAP_KEY_I64] = bebop_map_sort_i64,
+      [BEBOP_MAP_KEY_U64] = bebop_map_sort_u64,
+      [BEBOP_MAP_KEY_I128] = bebop_map_sort_i128,
+      [BEBOP_MAP_KEY_U128] = bebop_map_sort_u128,
+      [BEBOP_MAP_KEY_STRING] = bebop_map_sort_string,
+      [BEBOP_MAP_KEY_UUID] = bebop_map_sort_uuid,
+  };
+  if (!writer || !map || !out) {
+    return BEBOP_RESULT_NULL;
+  }
+  if ((unsigned)kind >= BEBOP_ARRAY_COUNT(compare)) {
+    return BEBOP_RESULT_INVALID;
+  }
+  if (map->length > UINT32_MAX || map->length > SIZE_MAX / sizeof(Bebop_MapSlot)) {
+    return BEBOP_RESULT_OVERFLOW;
+  }
+  out->count = map->length;
+  out->entries = out->local;
+  if (out->count > BEBOP_ARRAY_COUNT(out->local)) {
+    bebop_wire_arena_impl_t* arena = writer->context->arena;
+    out->entries = arena->alloc(NULL, 0, out->count * sizeof(Bebop_MapSlot), arena->alloc_ctx);
+    if (!out->entries) {
+      return BEBOP_RESULT_OOM;
+    }
   }
 
-  uint8_t block_mask = 0;
-  for (uint16_t i = 0; i < count; i++) {
-    block_mask |= (uint8_t)(1u << ((tags[i] - 1u) >> 5));
+  Bebop_MapIter iter;
+  bebop_map_iter_init(&iter, map);
+  bool ordered = true;
+  for (size_t i = 0; i < out->count; ++i) {
+    Bebop_MapSlot* slot = &out->entries[i];
+    if (!bebop_map_iter_next(&iter, &slot->key, &slot->value)) {
+      bebop_writer_release_map_order(writer, out);
+      return BEBOP_RESULT_INVALID;
+    }
+    if (ordered && i != 0 && compare[kind](slot - 1, slot) >= 0) {
+      ordered = false;
+    }
   }
-  const uint8_t block_size = (uint8_t)(1u + 5u * bebop_wire_popcount32(block_mask));
-  layout =
-      (bebop_message_directory_layout_t) {BEBOP_MESSAGE_DIRECTORY_BLOCKS, block_size, block_mask};
-
-  const uint8_t max_tag = tags[count - 1];
-  if (max_tag <= 8 && 1 <= layout.size) {
-    layout.kind = BEBOP_MESSAGE_DIRECTORY_MASK8;
-    layout.size = 1;
-  } else if (max_tag <= 16 && 2 <= layout.size) {
-    layout.kind = BEBOP_MESSAGE_DIRECTORY_MASK16;
-    layout.size = 2;
-  } else if (max_tag <= 32 && 4 <= layout.size) {
-    layout.kind = BEBOP_MESSAGE_DIRECTORY_MASK32;
-    layout.size = 4;
+  if (!ordered) {
+    qsort(out->entries, out->count, sizeof(*out->entries), compare[kind]);
+    for (size_t i = 1; i < out->count; ++i) {
+      if (compare[kind](&out->entries[i - 1], &out->entries[i]) == 0) {
+        bebop_writer_release_map_order(writer, out);
+        return BEBOP_RESULT_INVALID;
+      }
+    }
   }
-
-  if (count <= 3 && count < layout.size) {
-    layout.kind = count;
-    layout.size = count;
-  }
-  return layout;
+  return BEBOP_RESULT_OK;
 }
 
 static inline size_t bebop_wire_arena_alignment(void)
@@ -498,6 +745,9 @@ Bebop_Result bebop_reader_init(Bebop_Reader* reader, Bebop_Context* context, Beb
   if (!reader || !source.data) {
     return BEBOP_RESULT_NULL;
   }
+  if (source.length > UINT32_MAX) {
+    return BEBOP_RESULT_OVERFLOW;
+  }
   reader->start = source.data;
   reader->current = source.data;
   reader->end = source.data + source.length;
@@ -507,7 +757,7 @@ Bebop_Result bebop_reader_init(Bebop_Reader* reader, Bebop_Context* context, Beb
 
 void bebop_reader_reset(Bebop_Reader* reader, Bebop_View source)
 {
-  if (!reader || !source.data) {
+  if (!reader || !source.data || source.length > UINT32_MAX) {
     return;
   }
   reader->start = source.data;
@@ -847,6 +1097,20 @@ Bebop_Result bebop_reader_read_string(Bebop_Reader* reader, Bebop_String* out)
   return BEBOP_RESULT_OK;
 }
 
+Bebop_Result bebop_reader_read_string_body(Bebop_Reader* reader, Bebop_String* out)
+{
+  if (!reader || !out) {
+    return BEBOP_RESULT_NULL;
+  }
+  const size_t remaining = bebop_reader_remaining(reader);
+  if (remaining == 0 || reader->end[-1] != 0) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  *out = (Bebop_String) {(const char*)reader->current, remaining - 1};
+  reader->current = reader->end;
+  return BEBOP_RESULT_OK;
+}
+
 Bebop_Result bebop_reader_read_bytes(Bebop_Reader* reader, Bebop_Bytes* out)
 {
   if (!reader || !out) {
@@ -881,344 +1145,97 @@ Bebop_Result bebop_reader_read_fixed_bytes(
   return BEBOP_RESULT_OK;
 }
 
-static Bebop_Result bebop_message_index_parse(Bebop_MessageIndex* out, Bebop_View encoded)
+static Bebop_Result bebop_message_index_read(
+    Bebop_Reader* reader, Bebop_MessageIndex* out, bool validate
+)
 {
-  if (!out || !encoded.data) {
+  if (!reader || !out) {
     return BEBOP_RESULT_NULL;
   }
-  if (encoded.length < BEBOP_WIRE_SIZE_LEN + 1) {
+  const uint8_t* start = reader->current;
+  const size_t length = bebop_reader_remaining(reader);
+  if (length < 6) {
     return BEBOP_RESULT_MALFORMED;
   }
 
-  const uint32_t body_length = bebop_wire_load_le(encoded.data, 4);
-  if ((size_t)body_length != encoded.length - BEBOP_WIRE_SIZE_LEN || body_length == 0) {
+  const uint32_t payload_size = bebop_wire_load_u32(start);
+  const uint8_t count = start[4];
+  const uint8_t block_mask = start[5];
+  const size_t block_size = 5u * bebop_wire_popcount32(block_mask);
+  const size_t header = 6u + block_size + 4u * bebop_boundary_count(count);
+  if (header > length || payload_size > length - header || header > UINT32_MAX - payload_size
+      || (count == 0 && (payload_size != 0 || block_mask != 0)) || (count != 0 && block_mask == 0))
+  {
     return BEBOP_RESULT_MALFORMED;
   }
 
-  const uint8_t* body = encoded.data + BEBOP_WIRE_SIZE_LEN;
-  const uint8_t* end = encoded.data + encoded.length;
-  const uint8_t control = end[-1];
-  const uint8_t width_code = control & 3u;
-  const uint8_t kind = (control >> 2) & 7u;
-  if ((control & 0xe0u) != 0 || width_code == 3) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-  const uint8_t width = (uint8_t)(1u << width_code);
-
-  size_t directory_size;
-  uint16_t field_count = 0;
-  switch (kind) {
-    case BEBOP_MESSAGE_DIRECTORY_EMPTY:
-      directory_size = 0;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_TINY1:
-    case BEBOP_MESSAGE_DIRECTORY_TINY2:
-    case BEBOP_MESSAGE_DIRECTORY_TINY3:
-      directory_size = kind;
-      field_count = kind;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK8:
-      directory_size = 1;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK16:
-      directory_size = 2;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK32:
-      directory_size = 4;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_BLOCKS:
-      if (body_length < 2) {
+  const uint8_t* blocks = start + 6;
+  const uint8_t* payload = start + header;
+  const Bebop_BoundaryTable fields = {{payload, payload_size}, blocks + block_size, count};
+  if (validate) {
+    uint32_t rank = 0;
+    const uint8_t* block = blocks;
+    for (uint32_t pending = block_mask; pending != 0; pending &= pending - 1) {
+      const uint32_t bits = bebop_wire_load_u32(block + 1);
+      if (block[0] != rank || bits == 0 || (pending == 0x80 && (bits & UINT32_C(0x80000000)) != 0))
+      {
         return BEBOP_RESULT_MALFORMED;
       }
-      directory_size = 1u + 5u * bebop_wire_popcount32(end[-2]);
-      break;
-    default:
-      return BEBOP_RESULT_MALFORMED;
-  }
-  if (directory_size + 1 > body_length) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-
-  const uint8_t* directory = end - 1 - directory_size;
-  if (kind >= BEBOP_MESSAGE_DIRECTORY_MASK8 && kind <= BEBOP_MESSAGE_DIRECTORY_MASK32) {
-    field_count =
-        (uint16_t)bebop_wire_popcount32(bebop_wire_load_le(directory, (uint8_t)directory_size));
-  } else if (kind == BEBOP_MESSAGE_DIRECTORY_BLOCKS) {
-    const uint8_t block_mask = directory[directory_size - 1];
-    if (block_mask == 0) {
+      rank += bebop_wire_popcount32(bits);
+      block += 5;
+    }
+    if (rank != count || bebop_boundary_table_validate(&fields) != BEBOP_RESULT_OK) {
       return BEBOP_RESULT_MALFORMED;
     }
-    const uint8_t* entry = directory;
-    uint16_t rank = 0;
-    for (uint8_t block = 0; block < 8; block++) {
-      if ((block_mask & (uint8_t)(1u << block)) == 0) {
-        continue;
-      }
-      if (entry[0] != rank) {
-        return BEBOP_RESULT_MALFORMED;
-      }
-      const uint32_t mask = bebop_wire_load_le(entry + 1, 4);
-      if (mask == 0 || (block == 7 && (mask & UINT32_C(0x80000000)) != 0)) {
-        return BEBOP_RESULT_MALFORMED;
-      }
-      rank += (uint16_t)bebop_wire_popcount32(mask);
-      entry += 5;
-    }
-    field_count = rank;
   }
 
-  if (field_count == 0 && kind != BEBOP_MESSAGE_DIRECTORY_EMPTY) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-  if (field_count != 0 && kind == BEBOP_MESSAGE_DIRECTORY_EMPTY) {
-    return BEBOP_RESULT_MALFORMED;
-  }
+  *out = (Bebop_MessageIndex) {.fields = fields, .blocks = blocks, .block_mask = block_mask};
+  reader->current = payload + payload_size;
+  return BEBOP_RESULT_OK;
+}
 
-  if (kind >= BEBOP_MESSAGE_DIRECTORY_TINY1 && kind <= BEBOP_MESSAGE_DIRECTORY_TINY3) {
-    if (directory[0] == 0) {
-      return BEBOP_RESULT_MALFORMED;
-    }
-    for (uint16_t i = 1; i < field_count; i++) {
-      if (directory[i] <= directory[i - 1]) {
-        return BEBOP_RESULT_MALFORMED;
-      }
-    }
+static Bebop_Result bebop_message_index_open(
+    Bebop_MessageIndex* out, Bebop_View encoded, bool validate
+)
+{
+  Bebop_Reader reader;
+  Bebop_Result result = bebop_reader_init(&reader, NULL, encoded);
+  if (result != BEBOP_RESULT_OK) {
+    return result;
   }
-
-  const size_t boundary_count = field_count == 0 ? 0 : field_count - 1;
-  if (boundary_count > (SIZE_MAX - directory_size - 1) / width) {
+  result = bebop_message_index_read(&reader, out, validate);
+  if (result != BEBOP_RESULT_OK) {
+    return result;
+  }
+  if (reader.current != reader.end) {
     return BEBOP_RESULT_MALFORMED;
   }
-  const size_t boundary_size = boundary_count * width;
-  if (boundary_size + directory_size + 1 > body_length) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-
-  const uint8_t* boundaries = directory - boundary_size;
-  const size_t payload_size = (size_t)(boundaries - body);
-  uint32_t previous = 0;
-  for (size_t i = 0; i < boundary_count; i++) {
-    const uint32_t boundary = bebop_wire_load_le(boundaries + i * width, width);
-    if (boundary < previous || boundary > payload_size) {
-      return BEBOP_RESULT_MALFORMED;
-    }
-    previous = boundary;
-  }
-  if (field_count == 0 && payload_size != 0) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-
-  *out = (Bebop_MessageIndex) {.encoded = encoded,
-                               .boundaries = boundaries,
-                               .directory = directory,
-                               .field_count = (uint8_t)field_count,
-                               .offset_width = width,
-                               .directory_kind = kind};
   return BEBOP_RESULT_OK;
 }
 
 Bebop_Result bebop_message_index_init(Bebop_MessageIndex* out, Bebop_View encoded)
 {
-  return bebop_message_index_parse(out, encoded);
-}
-
-Bebop_Result bebop_message_index_validate(const Bebop_MessageIndex* index)
-{
-  if (!index) {
-    return BEBOP_RESULT_NULL;
-  }
-  Bebop_MessageIndex validated;
-  return bebop_message_index_parse(&validated, index->encoded);
+  return bebop_message_index_open(out, encoded, true);
 }
 
 Bebop_Result bebop_message_index_begin(Bebop_MessageIndex* out, Bebop_View encoded)
 {
-  if (!out || !encoded.data) {
-    return BEBOP_RESULT_NULL;
-  }
-  if (encoded.length < BEBOP_WIRE_SIZE_LEN + 1) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-  const uint32_t body_length = bebop_wire_load_le(encoded.data, 4);
-  if ((size_t)body_length != encoded.length - BEBOP_WIRE_SIZE_LEN || body_length == 0) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-
-  const uint8_t* end = encoded.data + encoded.length;
-  const uint8_t control = end[-1];
-  const uint8_t width_code = control & 3u;
-  const uint8_t kind = (control >> 2) & 7u;
-  if ((control & 0xe0u) != 0 || width_code == 3) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-
-  const uint8_t width = (uint8_t)(1u << width_code);
-  size_t directory_size;
-  uint16_t field_count = 0;
-  switch (kind) {
-    case BEBOP_MESSAGE_DIRECTORY_EMPTY:
-      directory_size = 0;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_TINY1:
-    case BEBOP_MESSAGE_DIRECTORY_TINY2:
-    case BEBOP_MESSAGE_DIRECTORY_TINY3:
-      directory_size = kind;
-      field_count = kind;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK8:
-      directory_size = 1;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK16:
-      directory_size = 2;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK32:
-      directory_size = 4;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_BLOCKS:
-      if (body_length < 2 || end[-2] == 0) {
-        return BEBOP_RESULT_MALFORMED;
-      }
-      directory_size = 1u + 5u * bebop_wire_popcount32(end[-2]);
-      break;
-    default:
-      return BEBOP_RESULT_MALFORMED;
-  }
-  if ((size_t)directory_size + 1u > body_length) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-  const uint8_t* directory = end - 1 - directory_size;
-  if (kind >= BEBOP_MESSAGE_DIRECTORY_MASK8 && kind <= BEBOP_MESSAGE_DIRECTORY_MASK32) {
-    field_count =
-        (uint16_t)bebop_wire_popcount32(bebop_wire_load_le(directory, (uint8_t)directory_size));
-  } else if (kind == BEBOP_MESSAGE_DIRECTORY_BLOCKS) {
-    const uint8_t block_mask = directory[directory_size - 1u];
-    const uint8_t* entry = directory;
-    uint16_t rank = 0;
-    for (uint8_t block = 0; block < 8; block++) {
-      if ((block_mask & (uint8_t)(1u << block)) == 0) {
-        continue;
-      }
-      const uint32_t mask = bebop_wire_load_le(entry + 1, 4);
-      if (entry[0] != rank || mask == 0 || (block == 7 && (mask & UINT32_C(0x80000000)) != 0)) {
-        return BEBOP_RESULT_MALFORMED;
-      }
-      rank += (uint16_t)bebop_wire_popcount32(mask);
-      entry += 5;
-    }
-    field_count = rank;
-  }
-  if (field_count == 0 && kind != BEBOP_MESSAGE_DIRECTORY_EMPTY) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-  if (kind >= BEBOP_MESSAGE_DIRECTORY_TINY1 && kind <= BEBOP_MESSAGE_DIRECTORY_TINY3) {
-    if (directory[0] == 0) {
-      return BEBOP_RESULT_MALFORMED;
-    }
-    for (uint16_t i = 1; i < field_count; i++) {
-      if (directory[i] <= directory[i - 1]) {
-        return BEBOP_RESULT_MALFORMED;
-      }
-    }
-  }
-  const size_t boundary_size = field_count == 0 ? 0 : ((size_t)field_count - 1u) * width;
-  if (field_count == 0) {
-    if (body_length != 1) {
-      return BEBOP_RESULT_MALFORMED;
-    }
-  } else if (boundary_size + directory_size + 1u > body_length) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-
-  *out = (Bebop_MessageIndex) {.encoded = encoded,
-                               .boundaries = directory - boundary_size,
-                               .directory = directory,
-                               .field_count = (uint8_t)field_count,
-                               .offset_width = width,
-                               .directory_kind = kind};
-  return BEBOP_RESULT_OK;
+  return bebop_message_index_open(out, encoded, false);
 }
 
 Bebop_Result bebop_reader_read_message_index(Bebop_Reader* reader, Bebop_MessageIndex* out)
 {
-  if (!reader || !out) {
-    return BEBOP_RESULT_NULL;
-  }
-  const uint8_t* start = reader->current;
-  uint32_t body_length;
-  Bebop_Result result = bebop_reader_read_length(reader, &body_length);
-  if (result != BEBOP_RESULT_OK) {
-    reader->current = start;
-    return result;
-  }
-  if ((size_t)body_length > bebop_reader_remaining(reader)) {
-    reader->current = start;
-    return BEBOP_RESULT_MALFORMED;
-  }
-  const Bebop_View encoded = {start, (size_t)body_length + BEBOP_WIRE_SIZE_LEN};
-  result = bebop_message_index_parse(out, encoded);
-  if (result == BEBOP_RESULT_OK) {
-    reader->current = start + encoded.length;
-  }
-  return result;
-}
-
-Bebop_Result bebop_reader_begin_message_index(Bebop_Reader* reader, Bebop_MessageIndex* out)
-{
-  if (!reader || !out) {
-    return BEBOP_RESULT_NULL;
-  }
-  const uint8_t* start = reader->current;
-  uint32_t body_length;
-  Bebop_Result result = bebop_reader_read_length(reader, &body_length);
-  if (result != BEBOP_RESULT_OK) {
-    reader->current = start;
-    return result;
-  }
-  if ((size_t)body_length > bebop_reader_remaining(reader)) {
-    reader->current = start;
-    return BEBOP_RESULT_MALFORMED;
-  }
-  const Bebop_View encoded = {start, (size_t)body_length + BEBOP_WIRE_SIZE_LEN};
-  result = bebop_message_index_begin(out, encoded);
-  if (result == BEBOP_RESULT_OK) {
-    reader->current = start + encoded.length;
-  }
-  return result;
-}
-
-static Bebop_Result bebop_message_field_at_rank(
-    const Bebop_MessageIndex* index, uint8_t rank, Bebop_View* field
-)
-{
-  if (rank >= index->field_count) {
-    return BEBOP_RESULT_INVALID;
-  }
-  const uint8_t* body = index->encoded.data + BEBOP_WIRE_SIZE_LEN;
-  const uint32_t start = rank == 0
-      ? 0
-      : bebop_wire_load_le(
-            index->boundaries + ((size_t)rank - 1u) * index->offset_width, index->offset_width
-        );
-  const uint32_t end = (uint16_t)rank + 1u == index->field_count
-      ? (uint32_t)(index->boundaries - body)
-      : bebop_wire_load_le(
-            index->boundaries + (size_t)rank * index->offset_width, index->offset_width
-        );
-  if (end < start || end > (size_t)(index->boundaries - body)) {
-    return BEBOP_RESULT_MALFORMED;
-  }
-  *field = (Bebop_View) {body + start, end - start};
-  return BEBOP_RESULT_OK;
+  return bebop_message_index_read(reader, out, true);
 }
 
 Bebop_Result bebop_message_index_field_at(
     const Bebop_MessageIndex* index, uint8_t rank, Bebop_View* field
 )
 {
-  if (!index || !field) {
+  if (!index) {
     return BEBOP_RESULT_NULL;
   }
-  return bebop_message_field_at_rank(index, rank, field);
+  return bebop_boundary_table_at(&index->fields, rank, field);
 }
 
 Bebop_Result bebop_message_index_field(
@@ -1230,90 +1247,28 @@ Bebop_Result bebop_message_index_field(
   }
   *field = (Bebop_View) {NULL, 0};
   *present = false;
-  if (tag == 0 || index->field_count == 0) {
+  if (tag == 0) {
     return BEBOP_RESULT_OK;
   }
 
-  uint32_t rank;
-  switch (index->directory_kind) {
-    case BEBOP_MESSAGE_DIRECTORY_TINY1:
-    case BEBOP_MESSAGE_DIRECTORY_TINY2:
-    case BEBOP_MESSAGE_DIRECTORY_TINY3:
-      for (rank = 0; rank < index->field_count; rank++) {
-        if (index->directory[rank] == tag) {
-          break;
-        }
-        if (index->directory[rank] > tag) {
-          return BEBOP_RESULT_OK;
-        }
-      }
-      if (rank == index->field_count) {
-        return BEBOP_RESULT_OK;
-      }
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK8:
-    case BEBOP_MESSAGE_DIRECTORY_MASK16:
-    case BEBOP_MESSAGE_DIRECTORY_MASK32: {
-      const uint8_t mask_width =
-          (uint8_t)(1u << (index->directory_kind - BEBOP_MESSAGE_DIRECTORY_MASK8));
-      if (tag > mask_width * 8u) {
-        return BEBOP_RESULT_OK;
-      }
-      const uint32_t mask = bebop_wire_load_le(index->directory, mask_width);
-      const uint32_t bit = UINT32_C(1) << (tag - 1u);
-      if ((mask & bit) == 0) {
-        return BEBOP_RESULT_OK;
-      }
-      rank = bebop_wire_popcount32(mask & (bit - 1u));
-      break;
-    }
-    case BEBOP_MESSAGE_DIRECTORY_BLOCKS: {
-      const uint8_t block = (uint8_t)((tag - 1u) >> 5);
-      const uint8_t block_bit = (uint8_t)(1u << block);
-      const uint8_t top_mask = index->encoded.data[index->encoded.length - 2];
-      if ((top_mask & block_bit) == 0) {
-        return BEBOP_RESULT_OK;
-      }
-      const uint8_t* entry =
-          index->directory + 5u * bebop_wire_popcount32(top_mask & (block_bit - 1u));
-      const uint32_t mask = bebop_wire_load_le(entry + 1, 4);
-      const uint32_t bit = UINT32_C(1) << ((tag - 1u) & 31u);
-      if ((mask & bit) == 0) {
-        return BEBOP_RESULT_OK;
-      }
-      rank = entry[0] + bebop_wire_popcount32(mask & (bit - 1u));
-      break;
-    }
-    default:
-      return BEBOP_RESULT_MALFORMED;
+  const uint32_t block_bit = UINT32_C(1) << ((tag - 1u) >> 5);
+  if ((index->block_mask & block_bit) == 0) {
+    return BEBOP_RESULT_OK;
+  }
+  const uint8_t* block =
+      index->blocks + 5u * bebop_wire_popcount32(index->block_mask & (block_bit - 1u));
+  const uint32_t mask = bebop_wire_load_u32(block + 1);
+  const uint32_t bit = UINT32_C(1) << ((tag - 1u) & 31u);
+  if ((mask & bit) == 0) {
+    return BEBOP_RESULT_OK;
   }
 
-  Bebop_Result result = bebop_message_field_at_rank(index, (uint8_t)rank, field);
-  if (result != BEBOP_RESULT_OK) {
-    return result;
+  const uint32_t rank = block[0] + bebop_wire_popcount32(mask & (bit - 1u));
+  const Bebop_Result result = bebop_boundary_table_at(&index->fields, rank, field);
+  if (result == BEBOP_RESULT_OK) {
+    *present = true;
   }
-  *present = true;
-  return BEBOP_RESULT_OK;
-}
-
-Bebop_Result bebop_message_index_block_masks(const Bebop_MessageIndex* index, uint32_t masks[8])
-{
-  if (!index || !masks) {
-    return BEBOP_RESULT_NULL;
-  }
-  if (index->directory_kind != BEBOP_MESSAGE_DIRECTORY_BLOCKS) {
-    return BEBOP_RESULT_INVALID;
-  }
-  memset(masks, 0, 8u * sizeof(*masks));
-  const uint8_t top_mask = index->encoded.data[index->encoded.length - 2u];
-  const uint8_t* entry = index->directory;
-  for (uint8_t block = 0; block < 8; block++) {
-    if ((top_mask & (uint8_t)(1u << block)) != 0) {
-      masks[block] = bebop_wire_load_le(entry + 1, 4);
-      entry += 5;
-    }
-  }
-  return BEBOP_RESULT_OK;
+  return result;
 }
 
 void bebop_message_field_iterator_init(
@@ -1323,85 +1278,47 @@ void bebop_message_field_iterator_init(
   if (!iterator) {
     return;
   }
-  *iterator = (Bebop_MessageFieldIterator) {.index = index,
-                                            .block_entry = index ? index->directory : NULL,
-                                            .pending_tags = 0,
-                                            .rank = 0,
-                                            .block = 0,
-                                            .tag_base = 0};
-  if (!index) {
-    return;
+  *iterator = (Bebop_MessageFieldIterator) {.index = index};
+  if (index) {
+    iterator->block_entry = index->blocks;
+    iterator->pending_blocks = index->block_mask;
   }
-  if (index->directory_kind >= BEBOP_MESSAGE_DIRECTORY_MASK8
-      && index->directory_kind <= BEBOP_MESSAGE_DIRECTORY_MASK32)
-  {
-    const uint8_t width = (uint8_t)(1u << (index->directory_kind - BEBOP_MESSAGE_DIRECTORY_MASK8));
-    iterator->pending_tags = bebop_wire_load_le(index->directory, width);
-  }
-}
-
-Bebop_Result bebop_message_field_iterator_next_tag(
-    Bebop_MessageFieldIterator* iterator, uint8_t* tag, bool* present
-)
-{
-  if (!iterator || !iterator->index || !tag || !present) {
-    return BEBOP_RESULT_NULL;
-  }
-  const Bebop_MessageIndex* index = iterator->index;
-  *present = false;
-  if (iterator->rank == index->field_count) {
-    return BEBOP_RESULT_OK;
-  }
-
-  if (index->directory_kind >= BEBOP_MESSAGE_DIRECTORY_TINY1
-      && index->directory_kind <= BEBOP_MESSAGE_DIRECTORY_TINY3)
-  {
-    *tag = index->directory[iterator->rank];
-  } else if (index->directory_kind >= BEBOP_MESSAGE_DIRECTORY_MASK8
-             && index->directory_kind <= BEBOP_MESSAGE_DIRECTORY_MASK32)
-  {
-    const uint32_t bit = bebop_wire_ctz32(iterator->pending_tags);
-    *tag = (uint8_t)(bit + 1u);
-    iterator->pending_tags &= iterator->pending_tags - 1u;
-  } else if (index->directory_kind == BEBOP_MESSAGE_DIRECTORY_BLOCKS) {
-    while (iterator->pending_tags == 0) {
-      const uint8_t top_mask = index->encoded.data[index->encoded.length - 2];
-      while (iterator->block < 8 && (top_mask & (uint8_t)(1u << iterator->block)) == 0) {
-        iterator->block++;
-      }
-      if (iterator->block == 8) {
-        return BEBOP_RESULT_MALFORMED;
-      }
-      iterator->tag_base = (uint8_t)(iterator->block * 32u);
-      iterator->pending_tags = bebop_wire_load_le(iterator->block_entry + 1, 4);
-      iterator->block_entry += 5;
-      iterator->block++;
-    }
-    const uint32_t bit = bebop_wire_ctz32(iterator->pending_tags);
-    *tag = (uint8_t)(iterator->tag_base + bit + 1u);
-    iterator->pending_tags &= iterator->pending_tags - 1u;
-  } else {
-    return BEBOP_RESULT_MALFORMED;
-  }
-
-  iterator->rank++;
-  *present = true;
-  return BEBOP_RESULT_OK;
 }
 
 Bebop_Result bebop_message_field_iterator_next(
     Bebop_MessageFieldIterator* iterator, uint8_t* tag, Bebop_View* field, bool* present
 )
 {
-  if (!iterator || !tag || !field || !present) {
+  if (!iterator || !iterator->index || !tag || !field || !present) {
     return BEBOP_RESULT_NULL;
   }
-  *field = (Bebop_View) {NULL, 0};
-  Bebop_Result result = bebop_message_field_iterator_next_tag(iterator, tag, present);
-  if (result != BEBOP_RESULT_OK || !*present) {
+  *present = false;
+  const Bebop_BoundaryTable* fields = &iterator->index->fields;
+  if (iterator->rank == fields->count) {
+    return BEBOP_RESULT_OK;
+  }
+  if (iterator->pending_tags == 0) {
+    if (iterator->pending_blocks == 0) {
+      return BEBOP_RESULT_MALFORMED;
+    }
+    iterator->tag_base = (uint8_t)(32u * bebop_wire_ctz32(iterator->pending_blocks));
+    iterator->pending_blocks &= iterator->pending_blocks - 1u;
+    iterator->pending_tags = bebop_wire_load_u32(iterator->block_entry + 1);
+    iterator->block_entry += 5;
+    if (iterator->pending_tags == 0) {
+      return BEBOP_RESULT_MALFORMED;
+    }
+  }
+
+  const Bebop_Result result = bebop_boundary_table_at(fields, iterator->rank, field);
+  if (result != BEBOP_RESULT_OK) {
     return result;
   }
-  return bebop_message_field_at_rank(iterator->index, (uint8_t)(iterator->rank - 1u), field);
+  *tag = (uint8_t)(iterator->tag_base + bebop_wire_ctz32(iterator->pending_tags) + 1u);
+  iterator->pending_tags &= iterator->pending_tags - 1u;
+  ++iterator->rank;
+  *present = true;
+  return BEBOP_RESULT_OK;
 }
 
 Bebop_Writer* bebop_context_writer(Bebop_Context* context, size_t capacity)
@@ -1419,6 +1336,9 @@ Bebop_Writer* bebop_context_writer(Bebop_Context* context, size_t capacity)
   size_t buffer_size = capacity > context->options.initial_writer_size
       ? capacity
       : context->options.initial_writer_size;
+  if (buffer_size > UINT32_MAX) {
+    return NULL;
+  }
   if (buffer_size == 0) {
     buffer_size = 1;
   }
@@ -1454,14 +1374,14 @@ Bebop_Result bebop_writer_reserve(Bebop_Writer* restrict writer, size_t addition
 
   const size_t current_size = (size_t)(writer->end - writer->buffer);
   const size_t used_size = (size_t)(writer->current - writer->buffer);
-  if (BEBOP_WIRE_UNLIKELY(additional_bytes > SIZE_MAX - used_size)) {
+  if (BEBOP_WIRE_UNLIKELY(additional_bytes > UINT32_MAX - used_size)) {
     return BEBOP_RESULT_OVERFLOW;
   }
   const size_t target_size = used_size + additional_bytes;
   size_t new_size = current_size > 0 ? current_size : 16;
 
   while (new_size < target_size) {
-    if (BEBOP_WIRE_UNLIKELY(new_size > SIZE_MAX / 2)) {
+    if (BEBOP_WIRE_UNLIKELY(new_size > UINT32_MAX / 2)) {
       new_size = target_size;
       break;
     }
@@ -1756,25 +1676,11 @@ Bebop_Result bebop_writer_write_duration(Bebop_Writer* restrict writer, Bebop_Du
   return BEBOP_RESULT_OK;
 }
 
-Bebop_Result bebop_writer_write_string(Bebop_Writer* restrict writer, Bebop_String value)
+static Bebop_Result bebop_writer_put_string_body(Bebop_Writer* restrict writer, Bebop_String value)
 {
-  if (!writer || !value.data) {
-    return BEBOP_RESULT_NULL;
-  }
-
-  // >= so the NUL terminator below never wraps length + 1 on 32-bit size_t
-  if (BEBOP_WIRE_UNLIKELY(value.length >= UINT32_MAX)) {
-    return BEBOP_RESULT_OVERFLOW;
-  }
-
-  Bebop_Result result = bebop_writer_write_u32(writer, (uint32_t)value.length);
-  if (BEBOP_WIRE_UNLIKELY(result != BEBOP_RESULT_OK)) {
-    return result;
-  }
-
   const size_t total = value.length + 1;
   if (BEBOP_WIRE_UNLIKELY(total > (size_t)(writer->end - writer->current))) {
-    result = bebop_writer_reserve(writer, total);
+    const Bebop_Result result = bebop_writer_reserve(writer, total);
     if (BEBOP_WIRE_UNLIKELY(result != BEBOP_RESULT_OK)) {
       return result;
     }
@@ -1785,6 +1691,32 @@ Bebop_Result bebop_writer_write_string(Bebop_Writer* restrict writer, Bebop_Stri
   writer->current += total;
 
   return BEBOP_RESULT_OK;
+}
+
+Bebop_Result bebop_writer_write_string_body(Bebop_Writer* restrict writer, Bebop_String value)
+{
+  if (!writer || !value.data) {
+    return BEBOP_RESULT_NULL;
+  }
+  if (BEBOP_WIRE_UNLIKELY(value.length >= UINT32_MAX)) {
+    return BEBOP_RESULT_OVERFLOW;
+  }
+  return bebop_writer_put_string_body(writer, value);
+}
+
+Bebop_Result bebop_writer_write_string(Bebop_Writer* restrict writer, Bebop_String value)
+{
+  if (!writer || !value.data) {
+    return BEBOP_RESULT_NULL;
+  }
+  if (BEBOP_WIRE_UNLIKELY(value.length > UINT32_MAX - sizeof(uint32_t) - 1)) {
+    return BEBOP_RESULT_OVERFLOW;
+  }
+  const Bebop_Result result = bebop_writer_write_u32(writer, (uint32_t)value.length);
+  if (BEBOP_WIRE_UNLIKELY(result != BEBOP_RESULT_OK)) {
+    return result;
+  }
+  return bebop_writer_put_string_body(writer, value);
 }
 
 Bebop_Result bebop_writer_write_bytes(Bebop_Writer* restrict writer, Bebop_Bytes value)
@@ -3304,131 +3236,126 @@ Bebop_Result bebop_writer_end_length(
   return BEBOP_RESULT_OK;
 }
 
+Bebop_Result bebop_writer_begin_boundaries(
+    Bebop_Writer* writer, uint32_t count, Bebop_BoundaryWriter* table
+)
+{
+  if (!writer || !table) {
+    return BEBOP_RESULT_NULL;
+  }
+  const uint32_t offsets = bebop_boundary_count(count);
+  if (offsets > (UINT32_MAX - sizeof(uint32_t)) / sizeof(uint32_t)) {
+    return BEBOP_RESULT_OVERFLOW;
+  }
+  const size_t header = sizeof(uint32_t) + (size_t)offsets * sizeof(uint32_t);
+  const Bebop_Result result = bebop_writer_reserve(writer, header);
+  if (result != BEBOP_RESULT_OK) {
+    return result;
+  }
+  const size_t start = bebop_writer_length(writer);
+  writer->current += header;
+  *table = (Bebop_BoundaryWriter) {
+      .length_position = start,
+      .payload_position = start + header,
+      .count = count,
+  };
+  return BEBOP_RESULT_OK;
+}
+
+Bebop_Result bebop_writer_mark_boundary(
+    Bebop_Writer* writer, const Bebop_BoundaryWriter* table, uint32_t index
+)
+{
+  if (!writer || !table) {
+    return BEBOP_RESULT_NULL;
+  }
+  const size_t written = bebop_writer_length(writer);
+  if (index >= bebop_boundary_count(table->count) || written < table->payload_position) {
+    return BEBOP_RESULT_INVALID;
+  }
+  if (written - table->length_position > UINT32_MAX) {
+    return BEBOP_RESULT_OVERFLOW;
+  }
+  const size_t position =
+      table->payload_position - sizeof(uint32_t) * (bebop_boundary_count(table->count) - index);
+  return bebop_writer_end_length(writer, position, (uint32_t)(written - table->payload_position));
+}
+
+Bebop_Result bebop_writer_end_boundaries(Bebop_Writer* writer, const Bebop_BoundaryWriter* table)
+{
+  if (!writer || !table) {
+    return BEBOP_RESULT_NULL;
+  }
+  const size_t written = bebop_writer_length(writer);
+  if (written < table->payload_position) {
+    return BEBOP_RESULT_INVALID;
+  }
+  const size_t payload = written - table->payload_position;
+  if (table->count == 0 && payload != 0) {
+    return BEBOP_RESULT_INVALID;
+  }
+  if (written - table->length_position > UINT32_MAX) {
+    return BEBOP_RESULT_OVERFLOW;
+  }
+  return bebop_writer_end_length(writer, table->length_position, (uint32_t)payload);
+}
+
 size_t bebop_indexed_message_size(
     size_t payload_size, const uint8_t* sorted_tags, uint8_t field_count
 )
 {
-  if (!bebop_message_tags_valid(sorted_tags, field_count) || payload_size > UINT32_MAX) {
-    return SIZE_MAX;
-  }
-  const uint8_t width = payload_size <= UINT8_MAX ? 1 : payload_size <= UINT16_MAX ? 2 : 4;
-  const bebop_message_directory_layout_t directory =
-      bebop_message_directory_layout(sorted_tags, field_count);
-  const size_t boundary_count = field_count == 0 ? 0 : (size_t)field_count - 1;
-  const size_t metadata_size = 1u + directory.size + boundary_count * width;
-  if (payload_size > UINT32_MAX - metadata_size
-      || payload_size > SIZE_MAX - BEBOP_WIRE_SIZE_LEN - metadata_size)
+  uint8_t block_mask;
+  if ((field_count != 0 && !sorted_tags) || (field_count == 0 && payload_size != 0)
+      || !bebop_message_masks(sorted_tags, field_count, NULL, &block_mask))
   {
     return SIZE_MAX;
   }
-  return BEBOP_WIRE_SIZE_LEN + payload_size + metadata_size;
+  const size_t header =
+      6u + 5u * bebop_wire_popcount32(block_mask) + 4u * bebop_boundary_count(field_count);
+  if (payload_size > UINT32_MAX - header) {
+    return SIZE_MAX;
+  }
+  return header + payload_size;
 }
 
-Bebop_Result bebop_writer_end_indexed_message(
-    Bebop_Writer* restrict writer,
-    size_t length_position,
-    size_t payload_start,
-    const uint8_t* sorted_tags,
-    const uint32_t* payload_offsets,
-    uint8_t field_count
+Bebop_Result bebop_writer_begin_message(
+    Bebop_Writer* writer, const uint8_t* tags, uint8_t count, Bebop_BoundaryWriter* table
 )
 {
-  if (!writer || (field_count != 0 && (!sorted_tags || !payload_offsets))) {
+  if (!writer || !table || (count != 0 && !tags)) {
     return BEBOP_RESULT_NULL;
   }
-  if (!bebop_message_tags_valid(sorted_tags, field_count)) {
+  uint32_t masks[8] = {0};
+  uint8_t block_mask;
+  if (!bebop_message_masks(tags, count, masks, &block_mask)) {
     return BEBOP_RESULT_INVALID;
   }
-
-  const size_t written = bebop_writer_length(writer);
-  if (length_position > SIZE_MAX - BEBOP_WIRE_SIZE_LEN
-      || length_position + BEBOP_WIRE_SIZE_LEN != payload_start || payload_start > written)
-  {
-    return BEBOP_RESULT_INVALID;
-  }
-  const size_t payload_size = written - payload_start;
-  if (payload_size > UINT32_MAX) {
-    return BEBOP_RESULT_OVERFLOW;
-  }
-  if (field_count == 0 && payload_size != 0) {
-    return BEBOP_RESULT_INVALID;
-  }
-  if (field_count != 0 && payload_offsets[0] != 0) {
-    return BEBOP_RESULT_INVALID;
-  }
-  for (uint16_t i = 0; i < field_count; i++) {
-    if (payload_offsets[i] > payload_size
-        || (i != 0 && payload_offsets[i] < payload_offsets[i - 1]))
-    {
-      return BEBOP_RESULT_INVALID;
-    }
-  }
-
-  const uint8_t width = payload_size <= UINT8_MAX ? 1 : payload_size <= UINT16_MAX ? 2 : 4;
-  const uint8_t width_code = width == 1 ? 0 : width == 2 ? 1 : 2;
-  const bebop_message_directory_layout_t directory =
-      bebop_message_directory_layout(sorted_tags, field_count);
-  const size_t boundary_count = field_count == 0 ? 0 : (size_t)field_count - 1;
-  const size_t metadata_size = 1u + directory.size + boundary_count * width;
-  if (payload_size > UINT32_MAX - metadata_size) {
-    return BEBOP_RESULT_OVERFLOW;
-  }
-
-  Bebop_Result result = bebop_writer_reserve(writer, metadata_size);
+  const size_t header =
+      6u + 5u * bebop_wire_popcount32(block_mask) + 4u * bebop_boundary_count(count);
+  const Bebop_Result result = bebop_writer_reserve(writer, header);
   if (result != BEBOP_RESULT_OK) {
     return result;
   }
-  uint8_t* output = writer->current;
-  for (uint16_t i = 1; i < field_count; i++) {
-    bebop_wire_store_le(&output, payload_offsets[i], width);
-  }
 
-  switch (directory.kind) {
-    case BEBOP_MESSAGE_DIRECTORY_EMPTY:
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_TINY1:
-    case BEBOP_MESSAGE_DIRECTORY_TINY2:
-    case BEBOP_MESSAGE_DIRECTORY_TINY3:
-      memcpy(output, sorted_tags, field_count);
-      output += field_count;
-      break;
-    case BEBOP_MESSAGE_DIRECTORY_MASK8:
-    case BEBOP_MESSAGE_DIRECTORY_MASK16:
-    case BEBOP_MESSAGE_DIRECTORY_MASK32: {
-      uint32_t mask = 0;
-      for (uint16_t i = 0; i < field_count; i++) {
-        mask |= UINT32_C(1) << (sorted_tags[i] - 1u);
-      }
-      bebop_wire_store_le(&output, mask, directory.size);
-      break;
-    }
-    case BEBOP_MESSAGE_DIRECTORY_BLOCKS: {
-      uint16_t next = 0;
-      uint8_t rank = 0;
-      for (uint8_t block = 0; block < 8; block++) {
-        if ((directory.block_mask & (uint8_t)(1u << block)) == 0) {
-          continue;
-        }
-        uint32_t mask = 0;
-        const uint8_t first_tag = (uint8_t)(block * 32u + 1u);
-        const uint16_t block_limit = (uint16_t)first_tag + 32u;
-        while (next < field_count && sorted_tags[next] < block_limit) {
-          mask |= UINT32_C(1) << (sorted_tags[next] - first_tag);
-          next++;
-        }
-        *output++ = rank;
-        bebop_wire_store_le(&output, mask, 4);
-        rank = (uint8_t)(rank + bebop_wire_popcount32(mask));
-      }
-      *output++ = directory.block_mask;
-      break;
-    }
-    default:
-      return BEBOP_RESULT_INVALID;
+  const size_t start = bebop_writer_length(writer);
+  uint8_t* output = writer->current + sizeof(uint32_t);
+  *output++ = count;
+  *output++ = block_mask;
+  uint8_t rank = 0;
+  for (uint32_t pending = block_mask; pending != 0; pending &= pending - 1) {
+    const uint32_t bits = masks[bebop_wire_ctz32(pending)];
+    *output++ = rank;
+    bebop_wire_store_u32(output, bits);
+    output += sizeof(uint32_t);
+    rank = (uint8_t)(rank + bebop_wire_popcount32(bits));
   }
-  *output++ = (uint8_t)((directory.kind << 2) | width_code);
-  writer->current = output;
-  return bebop_writer_end_length(writer, length_position, (uint32_t)(payload_size + metadata_size));
+  writer->current += header;
+  *table = (Bebop_BoundaryWriter) {
+      .length_position = start,
+      .payload_position = start + header,
+      .count = count,
+  };
+  return BEBOP_RESULT_OK;
 }
 
 static const uint8_t bebop__wire_ascii_to_hex[256] = {

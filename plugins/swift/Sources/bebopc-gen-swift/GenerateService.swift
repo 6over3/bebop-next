@@ -2,8 +2,6 @@ import BebopPlugin
 import SwiftBebop
 
 enum GenerateService {
-    @TaskLocal static var definitionMap: [String: DefinitionDescriptor] = [:]
-
     static func generate(
         _ def: DefinitionDescriptor, options: GeneratorOptions
     ) throws -> [String] {
@@ -169,7 +167,7 @@ enum GenerateService {
         for type: TypeDescriptor
     ) throws -> [(swiftName: String, swiftType: String, isOptional: Bool)]? {
         guard type.kind == .defined, let fqn = type.definedFqn else { return nil }
-        guard let def = definitionMap[fqn] else {
+        guard let def = TypeMapper.definitionMap[fqn] else {
             throw CodegenError.malformedDefinition("request type '\(fqn)' is not in the schema")
         }
 

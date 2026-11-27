@@ -419,17 +419,20 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
         public func encode(to writer: inout BebopWriter) {
             // @@bebop_insertion_point(encode_start:Bool)
-            let payloadStart = writer.beginMessage()
             var tags = InlineArray<1, UInt8> { _ in 0 }
-            var offsets = InlineArray<1, UInt32> { _ in 0 }
             var fieldCount = 0
-            if let _v = value {
+            if value != nil {
                 tags[fieldCount] = 1
-                offsets[fieldCount] = UInt32(writer.position - payloadStart)
                 fieldCount += 1
-                writer.writeBool(_v)
             }
-            writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+            let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+            var _written = 0
+            if let _value = value {
+                writer.markBoundary(_written, in: _boundaries)
+                writer.writeBool(_value)
+                _written += 1
+            }
+            writer.endBoundaries(_boundaries)
             // @@bebop_insertion_point(encode_end:Bool)
         }
 
@@ -461,7 +464,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public var value: Swift.Bool? {
                 get throws {
-                    try message.decodeField(1) { fieldReader in
+                    try message.decodeField(1, validate: false) { fieldReader in
                         try fieldReader.readBool()
                     }
                 }
@@ -473,7 +476,11 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                            var reader = BebopViewReader(encoded, limits: limits)
+                            self = try Bool.readView(from: &reader)
+                            try reader.finish()
+                        }
 
             fileprivate init(indexed message: BebopMessageView) {
                 self.message = message
@@ -488,7 +495,13 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
         }
 
         public static func readView(from reader: inout BebopViewReader) throws -> View {
-            try View(indexed: reader.readMessageView())
+            let message = try reader.readMessageView()
+            if reader.validatesWire {
+                _ = try message.decodeField(1) { _field in
+                    try _field.readBool()
+                }
+            }
+            return View(indexed: message)
         }
 
         public static let bebopReflection = BebopTypeReflection(
@@ -571,17 +584,20 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
         public func encode(to writer: inout BebopWriter) {
             // @@bebop_insertion_point(encode_start:Number)
-            let payloadStart = writer.beginMessage()
             var tags = InlineArray<1, UInt8> { _ in 0 }
-            var offsets = InlineArray<1, UInt32> { _ in 0 }
             var fieldCount = 0
-            if let _v = value {
+            if value != nil {
                 tags[fieldCount] = 1
-                offsets[fieldCount] = UInt32(writer.position - payloadStart)
                 fieldCount += 1
-                writer.writeFloat64(_v)
             }
-            writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+            let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+            var _written = 0
+            if let _value = value {
+                writer.markBoundary(_written, in: _boundaries)
+                writer.writeFloat64(_value)
+                _written += 1
+            }
+            writer.endBoundaries(_boundaries)
             // @@bebop_insertion_point(encode_end:Number)
         }
 
@@ -613,7 +629,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public var value: Double? {
                 get throws {
-                    try message.decodeField(1) { fieldReader in
+                    try message.decodeField(1, validate: false) { fieldReader in
                         try fieldReader.readFloat64()
                     }
                 }
@@ -625,7 +641,11 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                            var reader = BebopViewReader(encoded, limits: limits)
+                            self = try Number.readView(from: &reader)
+                            try reader.finish()
+                        }
 
             fileprivate init(indexed message: BebopMessageView) {
                 self.message = message
@@ -640,7 +660,13 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
         }
 
         public static func readView(from reader: inout BebopViewReader) throws -> View {
-            try View(indexed: reader.readMessageView())
+            let message = try reader.readMessageView()
+            if reader.validatesWire {
+                _ = try message.decodeField(1) { _field in
+                    try _field.readFloat64()
+                }
+            }
+            return View(indexed: message)
         }
 
         public static let bebopReflection = BebopTypeReflection(
@@ -713,7 +739,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
                 // @@bebop_insertion_point(decode_start:String)
                 var value: Swift.String? = nil
                 try withField(1) { fieldReader in
-                    value = try fieldReader.readString()
+                    value = try fieldReader.readString(bounded: true)
                 }
                 // @@bebop_insertion_point(decode_end:String)
                 return String(value: value)
@@ -722,17 +748,20 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
         public func encode(to writer: inout BebopWriter) {
             // @@bebop_insertion_point(encode_start:String)
-            let payloadStart = writer.beginMessage()
             var tags = InlineArray<1, UInt8> { _ in 0 }
-            var offsets = InlineArray<1, UInt32> { _ in 0 }
             var fieldCount = 0
-            if let _v = value {
+            if value != nil {
                 tags[fieldCount] = 1
-                offsets[fieldCount] = UInt32(writer.position - payloadStart)
                 fieldCount += 1
-                writer.writeString(_v)
             }
-            writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+            let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+            var _written = 0
+            if let _value = value {
+                writer.markBoundary(_written, in: _boundaries)
+                writer.writeString(_value, bounded: true)
+                _written += 1
+            }
+            writer.endBoundaries(_boundaries)
             // @@bebop_insertion_point(encode_end:String)
         }
 
@@ -740,7 +769,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
             var tags = InlineArray<1, UInt8> { _ in 0 }
             var fieldCount = 0
             var payloadSize = 0
-            if let _v = value { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+            if let _v = value { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (1 + _v.utf8.count) }
             return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
         }
 
@@ -764,8 +793,8 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public var value: BebopStringView? {
                 get throws {
-                    try message.decodeField(1) { fieldReader in
-                        try fieldReader.readStringView()
+                    try message.decodeField(1, validate: false) { fieldReader in
+                        try fieldReader.readStringView(bounded: true)
                     }
                 }
             }
@@ -776,7 +805,11 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                            var reader = BebopViewReader(encoded, limits: limits)
+                            self = try String.readView(from: &reader)
+                            try reader.finish()
+                        }
 
             fileprivate init(indexed message: BebopMessageView) {
                 self.message = message
@@ -791,7 +824,13 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
         }
 
         public static func readView(from reader: inout BebopViewReader) throws -> View {
-            try View(indexed: reader.readMessageView())
+            let message = try reader.readMessageView()
+            if reader.validatesWire {
+                _ = try message.decodeField(1) { _field in
+                    try _field.readStringView(bounded: true)
+                }
+            }
+            return View(indexed: message)
         }
 
         public static let bebopReflection = BebopTypeReflection(
@@ -864,7 +903,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
                 // @@bebop_insertion_point(decode_start:List)
                 var values: [Value]? = nil
                 try withField(1) { fieldReader in
-                    values = try fieldReader.readDynamicArray { _elementReader0 in
+                    values = try fieldReader.readDynamicArray(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Value.decode(from: &_nestedReader1) }
                     }
                 }
@@ -875,19 +914,22 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
         public func encode(to writer: inout BebopWriter) {
             // @@bebop_insertion_point(encode_start:List)
-            let payloadStart = writer.beginMessage()
             var tags = InlineArray<1, UInt8> { _ in 0 }
-            var offsets = InlineArray<1, UInt32> { _ in 0 }
             var fieldCount = 0
-            if let _v = values {
+            if values != nil {
                 tags[fieldCount] = 1
-                offsets[fieldCount] = UInt32(writer.position - payloadStart)
                 fieldCount += 1
-                writer.writeDynamicArray(_v) { _elementWriter0, _element0 in
+            }
+            let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+            var _written = 0
+            if let _value = values {
+                writer.markBoundary(_written, in: _boundaries)
+                writer.writeDynamicArray(_value, variable: true) { _elementWriter0, _element0 in
                     _element0.encode(to: &_elementWriter0)
                 }
+                _written += 1
             }
-            writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+            writer.endBoundaries(_boundaries)
             // @@bebop_insertion_point(encode_end:List)
         }
 
@@ -895,7 +937,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
             var tags = InlineArray<1, UInt8> { _ in 0 }
             var fieldCount = 0
             var payloadSize = 0
-            if let _v = values { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + _el.encodedSize }) }
+            if let _v = values { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + 4 * _v.count + _v.reduce(0) { _acc, _el in _acc + _el.encodedSize }) }
             return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
         }
 
@@ -919,8 +961,8 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public var values: BebopArrayView<Value.View>? {
                 get throws {
-                    try message.decodeField(1) { fieldReader in
-                        try fieldReader.readArrayView { _elementReader0 in
+                    try message.decodeField(1, validate: false) { fieldReader in
+                        try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
                             try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                         }
                     }
@@ -933,7 +975,11 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                            var reader = BebopViewReader(encoded, limits: limits)
+                            self = try List.readView(from: &reader)
+                            try reader.finish()
+                        }
 
             fileprivate init(indexed message: BebopMessageView) {
                 self.message = message
@@ -948,7 +994,15 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
         }
 
         public static func readView(from reader: inout BebopViewReader) throws -> View {
-            try View(indexed: reader.readMessageView())
+            let message = try reader.readMessageView()
+            if reader.validatesWire {
+                _ = try message.decodeField(1) { _field in
+                    try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                        try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
+                    }
+                }
+            }
+            return View(indexed: message)
         }
 
         public static let bebopReflection = BebopTypeReflection(
@@ -1021,11 +1075,16 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
                 // @@bebop_insertion_point(decode_start:Map)
                 var fields: [Swift.String: Value]? = nil
                 try withField(1) { fieldReader in
-                    fields = try fieldReader.readDynamicMap { _entryReader0 in
-                        let key = try _entryReader0.readString()
-                        let value = try _entryReader0.readNested { _nestedReader1 in try Value.decode(from: &_nestedReader1) }
-                        return (key, value)
-                    }
+                    fields = try fieldReader.readDynamicMap(
+                        keyStride: nil, valueStride: nil,
+                        less: BebopMapOrder.less,
+                        key: { _keyReader0 in
+                            try _keyReader0.readString(bounded: true)
+                        },
+                        value: { _valueReader0 in
+                            try _valueReader0.readNested { _nestedReader1 in try Value.decode(from: &_nestedReader1) }
+                        }
+                    )
                 }
                 // @@bebop_insertion_point(decode_end:Map)
                 return Map(fields: fields)
@@ -1034,20 +1093,29 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
         public func encode(to writer: inout BebopWriter) {
             // @@bebop_insertion_point(encode_start:Map)
-            let payloadStart = writer.beginMessage()
             var tags = InlineArray<1, UInt8> { _ in 0 }
-            var offsets = InlineArray<1, UInt32> { _ in 0 }
             var fieldCount = 0
-            if let _v = fields {
+            if fields != nil {
                 tags[fieldCount] = 1
-                offsets[fieldCount] = UInt32(writer.position - payloadStart)
                 fieldCount += 1
-                writer.writeDynamicMap(_v) { _entryWriter0, _key0, _value0 in
-                    _entryWriter0.writeString(_key0)
-                    _value0.encode(to: &_entryWriter0)
-                }
             }
-            writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+            let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+            var _written = 0
+            if let _value = fields {
+                writer.markBoundary(_written, in: _boundaries)
+                writer.writeDynamicMap(
+                    _value, variableKeys: true,
+                    variableValues: true, less: BebopMapOrder.less,
+                    key: { _entryWriter0, _key0 in
+                        _entryWriter0.writeString(_key0, bounded: true)
+                    },
+                    value: { _entryWriter0, _value0 in
+                        _value0.encode(to: &_entryWriter0)
+                    }
+                )
+                _written += 1
+            }
+            writer.endBoundaries(_boundaries)
             // @@bebop_insertion_point(encode_end:Map)
         }
 
@@ -1055,7 +1123,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
             var tags = InlineArray<1, UInt8> { _ in 0 }
             var fieldCount = 0
             var payloadSize = 0
-            if let _v = fields { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (4 + _k.utf8.count + 1) + _v.encodedSize }) }
+            if let _v = fields { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + 8 * _v.count + _v.reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (1 + _k.utf8.count) + _v.encodedSize }) }
             return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
         }
 
@@ -1079,10 +1147,12 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public var fields: BebopMapView<BebopStringView, Value.View>? {
                 get throws {
-                    try message.decodeField(1) { fieldReader in
+                    try message.decodeField(1, validate: false) { fieldReader in
                         try fieldReader.readMapView(
+                            keyStride: nil, valueStride: nil,
+                            less: BebopMapOrder.less,
                             key: { _keyReader0 in
-                                try _keyReader0.readStringView()
+                                try _keyReader0.readStringView(bounded: true)
                             },
                             value: { _valueReader0 in
                                 try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
@@ -1098,7 +1168,11 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
 
             public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+            public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                            var reader = BebopViewReader(encoded, limits: limits)
+                            self = try Map.readView(from: &reader)
+                            try reader.finish()
+                        }
 
             fileprivate init(indexed message: BebopMessageView) {
                 self.message = message
@@ -1113,7 +1187,22 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
         }
 
         public static func readView(from reader: inout BebopViewReader) throws -> View {
-            try View(indexed: reader.readMessageView())
+            let message = try reader.readMessageView()
+            if reader.validatesWire {
+                _ = try message.decodeField(1) { _field in
+                    try _field.readMapView(
+                        keyStride: nil, valueStride: nil,
+                        less: BebopMapOrder.less,
+                        key: { _keyReader0 in
+                            try _keyReader0.readStringView(bounded: true)
+                        },
+                        value: { _valueReader0 in
+                            try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
+                        }
+                    )
+                }
+            }
+            return View(indexed: message)
         }
 
         public static let bebopReflection = BebopTypeReflection(
@@ -1196,11 +1285,16 @@ public struct Object: BebopRecord, BebopFieldVisitable {
             // @@bebop_insertion_point(decode_start:Object)
             var fields: [String: Value]? = nil
             try withField(1) { fieldReader in
-                fields = try fieldReader.readDynamicMap { _entryReader0 in
-                    let key = try _entryReader0.readString()
-                    let value = try _entryReader0.readNested { _nestedReader1 in try Value.decode(from: &_nestedReader1) }
-                    return (key, value)
-                }
+                fields = try fieldReader.readDynamicMap(
+                    keyStride: nil, valueStride: nil,
+                    less: BebopMapOrder.less,
+                    key: { _keyReader0 in
+                        try _keyReader0.readString(bounded: true)
+                    },
+                    value: { _valueReader0 in
+                        try _valueReader0.readNested { _nestedReader1 in try Value.decode(from: &_nestedReader1) }
+                    }
+                )
             }
             // @@bebop_insertion_point(decode_end:Object)
             return Object(fields: fields)
@@ -1209,20 +1303,29 @@ public struct Object: BebopRecord, BebopFieldVisitable {
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:Object)
-        let payloadStart = writer.beginMessage()
         var tags = InlineArray<1, UInt8> { _ in 0 }
-        var offsets = InlineArray<1, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = fields {
+        if fields != nil {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeDynamicMap(_v) { _entryWriter0, _key0, _value0 in
-                _entryWriter0.writeString(_key0)
-                _value0.encode(to: &_entryWriter0)
-            }
         }
-        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+        var _written = 0
+        if let _value = fields {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeDynamicMap(
+                _value, variableKeys: true,
+                variableValues: true, less: BebopMapOrder.less,
+                key: { _entryWriter0, _key0 in
+                    _entryWriter0.writeString(_key0, bounded: true)
+                },
+                value: { _entryWriter0, _value0 in
+                    _value0.encode(to: &_entryWriter0)
+                }
+            )
+            _written += 1
+        }
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:Object)
     }
 
@@ -1230,7 +1333,7 @@ public struct Object: BebopRecord, BebopFieldVisitable {
         var tags = InlineArray<1, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = fields { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (4 + _k.utf8.count + 1) + _v.encodedSize }) }
+        if let _v = fields { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + 8 * _v.count + _v.reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (1 + _k.utf8.count) + _v.encodedSize }) }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -1254,10 +1357,12 @@ public struct Object: BebopRecord, BebopFieldVisitable {
 
         public var fields: BebopMapView<BebopStringView, Value.View>? {
             get throws {
-                try message.decodeField(1) { fieldReader in
+                try message.decodeField(1, validate: false) { fieldReader in
                     try fieldReader.readMapView(
+                        keyStride: nil, valueStride: nil,
+                        less: BebopMapOrder.less,
                         key: { _keyReader0 in
-                            try _keyReader0.readStringView()
+                            try _keyReader0.readStringView(bounded: true)
                         },
                         value: { _valueReader0 in
                             try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
@@ -1273,7 +1378,11 @@ public struct Object: BebopRecord, BebopFieldVisitable {
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                        var reader = BebopViewReader(encoded, limits: limits)
+                        self = try Object.readView(from: &reader)
+                        try reader.finish()
+                    }
 
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
@@ -1288,7 +1397,22 @@ public struct Object: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        if reader.validatesWire {
+            _ = try message.decodeField(1) { _field in
+                try _field.readMapView(
+                    keyStride: nil, valueStride: nil,
+                    less: BebopMapOrder.less,
+                    key: { _keyReader0 in
+                        try _keyReader0.readStringView(bounded: true)
+                    },
+                    value: { _valueReader0 in
+                        try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
+                    }
+                )
+            }
+        }
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -1363,7 +1487,7 @@ public struct List: BebopRecord, BebopFieldVisitable {
             // @@bebop_insertion_point(decode_start:List)
             var values: [Value]? = nil
             try withField(1) { fieldReader in
-                values = try fieldReader.readDynamicArray { _elementReader0 in
+                values = try fieldReader.readDynamicArray(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try Value.decode(from: &_nestedReader1) }
                 }
             }
@@ -1374,19 +1498,22 @@ public struct List: BebopRecord, BebopFieldVisitable {
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:List)
-        let payloadStart = writer.beginMessage()
         var tags = InlineArray<1, UInt8> { _ in 0 }
-        var offsets = InlineArray<1, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = values {
+        if values != nil {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeDynamicArray(_v) { _elementWriter0, _element0 in
+        }
+        let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+        var _written = 0
+        if let _value = values {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeDynamicArray(_value, variable: true) { _elementWriter0, _element0 in
                 _element0.encode(to: &_elementWriter0)
             }
+            _written += 1
         }
-        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:List)
     }
 
@@ -1394,7 +1521,7 @@ public struct List: BebopRecord, BebopFieldVisitable {
         var tags = InlineArray<1, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = values { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + _el.encodedSize }) }
+        if let _v = values { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + 4 * _v.count + _v.reduce(0) { _acc, _el in _acc + _el.encodedSize }) }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -1418,8 +1545,8 @@ public struct List: BebopRecord, BebopFieldVisitable {
 
         public var values: BebopArrayView<Value.View>? {
             get throws {
-                try message.decodeField(1) { fieldReader in
-                    try fieldReader.readArrayView { _elementReader0 in
+                try message.decodeField(1, validate: false) { fieldReader in
+                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                     }
                 }
@@ -1432,7 +1559,11 @@ public struct List: BebopRecord, BebopFieldVisitable {
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                        var reader = BebopViewReader(encoded, limits: limits)
+                        self = try List.readView(from: &reader)
+                        try reader.finish()
+                    }
 
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
@@ -1447,7 +1578,15 @@ public struct List: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        if reader.validatesWire {
+            _ = try message.decodeField(1) { _field in
+                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
+                }
+            }
+        }
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(

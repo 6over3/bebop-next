@@ -29,26 +29,38 @@ void CheckMessage(
     offsets[i] = static_cast<std::uint32_t>(payload_size * i / offsets.size());
   }
   bebop::Writer writer(bytes);
-  Check(writer.Write(std::uint32_t{0}).has_value());
-  Check(writer.WriteBytes(payload).has_value());
-  Check(bebop::FinishMessage(writer, 0, tags, offsets).has_value());
-  Check(*bebop::MessageSize(payload_size, tags) == writer.position());
-
+  auto message = bebop::internal::BeginMessage(writer, tags);
+  Check(message.has_value());
   Bebop_Context* context = bebop_context_new(nullptr);
   Check(context != nullptr);
   Bebop_Writer* c_writer = bebop_context_writer(context, bytes.size());
   Check(c_writer != nullptr);
-  Check(bebop_writer_write_u32(c_writer, 0) == BEBOP_RESULT_OK);
-  if (!payload.empty()) {
-    Check(bebop_writer_write_fixed_bytes(c_writer,
-              bebop_bytes(payload.data(), payload.size())) == BEBOP_RESULT_OK);
-  }
-  Check(bebop_writer_end_indexed_message(c_writer,
-            0,
-            4,
+  Bebop_BoundaryWriter c_message;
+  Check(bebop_writer_begin_message(c_writer,
             tags.data(),
-            offsets.data(),
-            static_cast<std::uint8_t>(tags.size())) == BEBOP_RESULT_OK);
+            static_cast<std::uint8_t>(tags.size()),
+            &c_message) == BEBOP_RESULT_OK);
+  for (std::size_t i = 0; i < offsets.size(); ++i) {
+    auto end = payload.size();
+    if (i + 1 < offsets.size()) {
+      end = offsets[i + 1];
+    }
+    const auto slot = std::span(payload).subspan(offsets[i], end - offsets[i]);
+    Check(writer.WriteBytes(slot).has_value());
+    Check(message->Mark(writer, i + 1).has_value());
+    if (!slot.empty()) {
+      Check(bebop_writer_write_fixed_bytes(c_writer,
+                bebop_bytes(slot.data(), slot.size())) == BEBOP_RESULT_OK);
+    }
+    if (i + 1 < offsets.size()) {
+      Check(bebop_writer_mark_boundary(c_writer,
+                &c_message,
+                static_cast<std::uint32_t>(i)) == BEBOP_RESULT_OK);
+    }
+  }
+  Check(message->Finish(writer).has_value());
+  Check(bebop_writer_end_boundaries(c_writer, &c_message) == BEBOP_RESULT_OK);
+  Check(*bebop::MessageSize(payload_size, tags) == writer.position());
   const Bebop_View c_bytes = bebop_writer_view(c_writer);
   Check(c_bytes.length == writer.position());
   Check(std::memcmp(c_bytes.data, bytes.data(), c_bytes.length) == 0);
@@ -81,26 +93,25 @@ void CheckMessage(
 void CheckInvalidMessages() {
   std::array<std::byte, 32> bytes{};
   bebop::Writer writer(bytes);
-  Check(writer.Write(std::uint32_t{0}).has_value());
-  Check(writer.Write(std::uint32_t{42}).has_value());
-  Check(writer.Write(true).has_value());
   const std::array<std::uint8_t, 2> tags{1, 2};
-  const std::array<std::uint32_t, 2> offsets{0, 4};
-  Check(bebop::FinishMessage(writer, 0, tags, offsets).has_value());
-  constexpr std::array<std::uint8_t, 12> expected{
-      8, 0, 0, 0, 42, 0, 0, 0, 1, 4, 3, 0x10};
+  auto message = bebop::internal::BeginMessage(writer, tags);
+  Check(message.has_value());
+  Check(writer.Write(std::uint32_t{42}).has_value());
+  Check(message->Mark(writer, 1).has_value());
+  Check(writer.Write(true).has_value());
+  Check(message->Finish(writer).has_value());
+  constexpr std::array<std::uint8_t, 20> expected{
+      5, 0, 0, 0, 2, 1, 0, 3, 0, 0, 0, 4, 0, 0, 0, 42, 0, 0, 0, 1};
   Check(writer.position() == expected.size());
   Check(std::memcmp(bytes.data(), expected.data(), expected.size()) == 0);
 
-  bytes[11] = std::byte{0x30};
+  bytes[6] = std::byte{1};
   Check(!bebop::MessageIndex::Parse(writer.written()));
-  bytes[11] = std::byte{0x13};
+  bytes[6] = std::byte{0};
+  bytes[11] = std::byte{6};
   Check(!bebop::MessageIndex::Parse(writer.written()));
-  bytes[11] = std::byte{0x10};
-  bytes[9] = std::byte{6};
-  Check(!bebop::MessageIndex::Parse(writer.written()));
-  bytes[9] = std::byte{4};
-  bytes[10] = std::byte{0};
+  bytes[11] = std::byte{4};
+  bytes[4] = std::byte{0};
   Check(!bebop::MessageIndex::Parse(writer.written()));
 
   Check(!bebop::MessageSize(0, std::array<std::uint8_t, 1>{0}));

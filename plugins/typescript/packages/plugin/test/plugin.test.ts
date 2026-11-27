@@ -116,13 +116,12 @@ describe("@bebop/plugin bootstrap codecs", () => {
     const encoded = encode(Diagnostic, diagnostic);
     const view = new DataView(encoded.buffer, encoded.byteOffset, encoded.byteLength);
 
-    expect(encoded.length).toBe(22);
-    expect(view.getInt32(4, true)).toBe(1);
-    expect(view.getInt32(8, true)).toBe(2);
-    expect(view.getInt32(12, true)).toBe(3);
-    expect(view.getInt32(16, true)).toBe(4);
-    expect(encoded[20]).toBe(16);
-    expect(encoded[21]).toBe(16);
+    expect([...encoded.subarray(0, 11)]).toEqual([16, 0, 0, 0, 1, 1, 0, 16, 0, 0, 0]);
+    expect(encoded.length).toBe(27);
+    expect(view.getInt32(11, true)).toBe(1);
+    expect(view.getInt32(15, true)).toBe(2);
+    expect(view.getInt32(19, true)).toBe(3);
+    expect(view.getInt32(23, true)).toBe(4);
     expect(decode(Diagnostic, encoded)).toEqual(diagnostic);
     const diagnosticView = Diagnostic.view(encoded);
     expect(diagnosticView.span?.toArray()).toEqual([1, 2, 3, 4]);
@@ -131,21 +130,20 @@ describe("@bebop/plugin bootstrap codecs", () => {
 
   test("keeps unknown message fields available without affecting typed access", () => {
     const writer = new BebopWriter();
-    const message = writer.beginMessage();
-    writer.markMessageField(message, 5);
+    const message = writer.beginMessage([5, 200]);
     writer.writeInt32Array(new Int32Array([1, 2, 3, 4]), 4);
-    writer.markMessageField(message, 200);
-    writer.writeString("extension data");
-    writer.endMessage(message);
+    writer.markBoundary(message, 0);
+    writer.writeStringBody("extension data");
+    writer.endBoundaries(message);
 
     const view = Diagnostic.view(writer.toArray());
     expect(view.span?.toArray()).toEqual([1, 2, 3, 4]);
     const unknown = view.field(200);
     expect(unknown).toBeDefined();
-    expect(new BebopReader(unknown!).readString()).toBe("extension data");
+    expect(new BebopReader(unknown!).readStringBody()).toBe("extension data");
   });
 
-  test("enforces nesting limits for buffered decodes and lazy views", () => {
+  test("enforces nesting limits for owning decodes and checked views", () => {
     const value: TypeDescriptor = {
       kind: TypeKind.ARRAY,
       arrayElement: {
@@ -157,10 +155,10 @@ describe("@bebop/plugin bootstrap codecs", () => {
 
     expect(() => TypeDescriptor.decode(encoded, { maxDepth: 1 }))
       .toThrow("nesting exceeds configured limit");
-    const view = TypeDescriptor.view(encoded, { maxDepth: 1 });
-    expect(view.arrayElement).toBeDefined();
-    expect(() => view.arrayElement?.arrayElement)
+    expect(() => TypeDescriptor.view(encoded, { maxDepth: 1 }))
       .toThrow("nesting exceeds configured limit");
+    expect(TypeDescriptor.view(encoded, { maxDepth: 2 }).arrayElement?.arrayElement?.kind)
+      .toBe(TypeKind.STRING);
   });
 });
 

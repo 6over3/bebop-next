@@ -15,6 +15,7 @@ enum CodegenError: Error, CustomStringConvertible {
 }
 
 enum TypeMapper {
+    @TaskLocal static var definitionMap: [String: DefinitionDescriptor] = [:]
     @TaskLocal static var shadowedNames: Set<String> = []
 
     static let swiftPrimitiveNames: Set<String> = [
@@ -86,7 +87,8 @@ enum TypeMapper {
     static func readExpression(
         for type: TypeDescriptor,
         reader r: String = "reader",
-        depth: Int = 0
+        depth: Int = 0,
+        bounded: Bool = false
     ) throws -> String {
         guard let kind = type.kind else {
             throw CodegenError.malformedType("missing type kind")
@@ -107,7 +109,7 @@ enum TypeMapper {
         case .float32: return "try \(r).readFloat32()"
         case .float64: return "try \(r).readFloat64()"
         case .bfloat16: return "try \(r).readBFloat16()"
-        case .string: return "try \(r).readString()"
+        case .string: return "try \(r).readString(bounded: \(bounded))"
         case .uuid: return "try \(r).readUUID()"
         case .timestamp: return "try \(r).readTimestamp()"
         case .duration: return "try \(r).readDuration()"
@@ -118,6 +120,9 @@ enum TypeMapper {
             guard let elemKind = elem.kind else {
                 throw CodegenError.malformedType("array element missing type kind")
             }
+            if elemKind == .byte {
+                return "try \(r).readByteArray(bounded: \(bounded))"
+            }
             let elemType = try swiftType(for: elem)
             if isBulkScalar(elemKind) {
                 return "try \(r).readLengthPrefixedArray(of: \(elemType).self)"
@@ -126,10 +131,11 @@ enum TypeMapper {
             let inner = try readExpression(
                 for: elem,
                 reader: elementReader,
-                depth: depth + 1
+                depth: depth + 1,
+                bounded: true
             )
             return """
-                try \(r).readDynamicArray { \(elementReader) in
+                try \(r).readDynamicArray(stride: \(stride(for: elem))) { \(elementReader) in
                 \(indent(inner))
                 }
                 """
@@ -152,10 +158,11 @@ enum TypeMapper {
             let inner = try readExpression(
                 for: elem,
                 reader: elementReader,
-                depth: depth + 1
+                depth: depth + 1,
+                bounded: true
             )
             return """
-                (try \(r).readFixedInlineArray { \(elementReader) in
+                (try \(r).readFixedInlineArray(stride: \(stride(for: elem))) { \(elementReader) in
                 \(indent(inner))
                 } as \(fullType))
                 """
@@ -166,23 +173,26 @@ enum TypeMapper {
             guard let mapValue = type.mapValue else {
                 throw CodegenError.malformedType("map missing value type")
             }
-            let entryReader = "_entryReader\(depth)"
+            let keyReader = "_keyReader\(depth)"
+            let valueReader = "_valueReader\(depth)"
             let keyRead = try readExpression(
-                for: mapKey,
-                reader: entryReader,
-                depth: depth + 1
+                for: mapKey, reader: keyReader, depth: depth + 1, bounded: true
             )
             let valueRead = try readExpression(
-                for: mapValue,
-                reader: entryReader,
-                depth: depth + 1
+                for: mapValue, reader: valueReader, depth: depth + 1, bounded: true
             )
-            let body = [
-                "let key = \(keyRead)",
-                "let value = \(valueRead)",
-                "return (key, value)",
-            ].map { indent($0) }.joined(separator: "\n")
-            return "try \(r).readDynamicMap { \(entryReader) in\n\(body)\n}"
+            return """
+                try \(r).readDynamicMap(
+                    keyStride: \(stride(for: mapKey)), valueStride: \(stride(for: mapValue)),
+                    less: BebopMapOrder.less,
+                    key: { \(keyReader) in
+                \(indent(keyRead, 2))
+                    },
+                    value: { \(valueReader) in
+                \(indent(valueRead, 2))
+                    }
+                )
+                """
         case .defined:
             guard let fqn = type.definedFqn else {
                 throw CodegenError.malformedType("defined type missing fqn")
@@ -199,7 +209,8 @@ enum TypeMapper {
         for type: TypeDescriptor,
         value: String,
         writer w: String = "writer",
-        depth: Int = 0
+        depth: Int = 0,
+        bounded: Bool = false
     ) throws -> String
     {
         guard let kind = type.kind else {
@@ -221,7 +232,7 @@ enum TypeMapper {
         case .float32: return "\(w).writeFloat32(\(value))"
         case .float64: return "\(w).writeFloat64(\(value))"
         case .bfloat16: return "\(w).writeBFloat16(\(value))"
-        case .string: return "\(w).writeString(\(value))"
+        case .string: return "\(w).writeString(\(value), bounded: \(bounded))"
         case .uuid: return "\(w).writeUUID(\(value))"
         case .timestamp: return "\(w).writeTimestamp(\(value))"
         case .duration: return "\(w).writeDuration(\(value))"
@@ -232,6 +243,9 @@ enum TypeMapper {
             guard let elemKind = elem.kind else {
                 throw CodegenError.malformedType("array element missing type kind")
             }
+            if elemKind == .byte, bounded {
+                return "\(w).writeBytes(\(value))"
+            }
             if isBulkScalar(elemKind) {
                 return "\(w).writeLengthPrefixedArray(\(value))"
             }
@@ -241,10 +255,11 @@ enum TypeMapper {
                 for: elem,
                 value: element,
                 writer: elementWriter,
-                depth: depth + 1
+                depth: depth + 1,
+                bounded: true
             )
             return """
-                \(w).writeDynamicArray(\(value)) { \(elementWriter), \(element) in
+                \(w).writeDynamicArray(\(value), variable: \(fixedSize(for: elem) == nil)) { \(elementWriter), \(element) in
                 \(indent(inner))
                 }
                 """
@@ -264,10 +279,11 @@ enum TypeMapper {
                 for: elem,
                 value: element,
                 writer: elementWriter,
-                depth: depth + 1
+                depth: depth + 1,
+                bounded: true
             )
             return """
-                \(w).writeFixedInlineArray(\(value)) { \(elementWriter), \(element) in
+                \(w).writeFixedInlineArray(\(value), variable: \(fixedSize(for: elem) == nil)) { \(elementWriter), \(element) in
                 \(indent(inner))
                 }
                 """
@@ -282,22 +298,22 @@ enum TypeMapper {
             let keyValue = "_key\(depth)"
             let mappedValue = "_value\(depth)"
             let keyWrite = try writeExpression(
-                for: key,
-                value: keyValue,
-                writer: entryWriter,
-                depth: depth + 1
+                for: key, value: keyValue, writer: entryWriter, depth: depth + 1, bounded: true
             )
             let valueWrite = try writeExpression(
-                for: val,
-                value: mappedValue,
-                writer: entryWriter,
-                depth: depth + 1
+                for: val, value: mappedValue, writer: entryWriter, depth: depth + 1, bounded: true
             )
             return """
-                \(w).writeDynamicMap(\(value)) { \(entryWriter), \(keyValue), \(mappedValue) in
-                \(indent(keyWrite))
-                \(indent(valueWrite))
-                }
+                \(w).writeDynamicMap(
+                    \(value), variableKeys: \(fixedSize(for: key) == nil),
+                    variableValues: \(fixedSize(for: val) == nil), less: BebopMapOrder.less,
+                    key: { \(entryWriter), \(keyValue) in
+                \(indent(keyWrite, 2))
+                    },
+                    value: { \(entryWriter), \(mappedValue) in
+                \(indent(valueWrite, 2))
+                    }
+                )
                 """
         case .defined:
             return "\(value).encode(to: &\(w))"
@@ -343,7 +359,8 @@ enum TypeMapper {
     static func viewReadExpression(
         for type: TypeDescriptor,
         reader r: String = "reader",
-        depth: Int = 0
+        depth: Int = 0,
+        bounded: Bool = false
     ) throws -> String {
         guard let kind = type.kind else {
             throw CodegenError.malformedType("missing type kind")
@@ -364,54 +381,31 @@ enum TypeMapper {
         case .float32: return "try \(r).readFloat32()"
         case .float64: return "try \(r).readFloat64()"
         case .bfloat16: return "try \(r).readBFloat16()"
-        case .string: return "try \(r).readStringView()"
+        case .string: return "try \(r).readStringView(bounded: \(bounded))"
         case .uuid: return "try \(r).readUUID()"
         case .timestamp: return "try \(r).readTimestamp()"
         case .duration: return "try \(r).readDuration()"
-        case .array:
-            guard let element = type.arrayElement else {
+        case .array, .fixedArray:
+            guard let element = type.arrayElement ?? type.fixedArrayElement,
+                  let elementKind = element.kind else {
                 throw CodegenError.malformedType("array missing element type")
             }
-            let elementReader = "_elementReader\(depth)"
-            let inner = try viewReadExpression(
-                for: element,
-                reader: elementReader,
-                depth: depth + 1
-            )
-            if let kind = element.kind, isBulkScalar(kind), let size = scalarSize(kind) {
-                return """
-                    try \(r).readContiguousArrayView(elementSize: \(size)) { \(elementReader) in
-                    \(indent(inner))
-                    }
-                    """
+            if kind == .array, elementKind == .byte {
+                return "try \(r).readByteArrayView(bounded: \(bounded))"
             }
-            return """
-                try \(r).readArrayView { \(elementReader) in
-                \(indent(inner))
+            var count = ""
+            if kind == .fixedArray {
+                guard let size = type.fixedArraySize else {
+                    throw CodegenError.malformedType("fixedArray missing size")
                 }
-                """
-        case .fixedArray:
-            guard let element = type.fixedArrayElement, let count = type.fixedArraySize else {
-                throw CodegenError.malformedType("fixedArray missing element type or size")
+                count = "count: \(size), "
             }
             let elementReader = "_elementReader\(depth)"
             let inner = try viewReadExpression(
-                for: element,
-                reader: elementReader,
-                depth: depth + 1
+                for: element, reader: elementReader, depth: depth + 1, bounded: true
             )
-            if let kind = element.kind, isBulkScalar(kind), let size = scalarSize(kind) {
-                return """
-                    try \(r).readContiguousFixedArrayView(
-                        count: \(count),
-                        elementSize: \(size)
-                    ) { \(elementReader) in
-                    \(indent(inner))
-                    }
-                    """
-            }
             return """
-                try \(r).readFixedArrayView(count: \(count)) { \(elementReader) in
+                try \(r).readArrayView(\(count)stride: \(stride(for: element)), trivial: \(isBulkScalar(elementKind))) { \(elementReader) in
                 \(indent(inner))
                 }
                 """
@@ -424,15 +418,19 @@ enum TypeMapper {
             let keyRead = try viewReadExpression(
                 for: key,
                 reader: keyReader,
-                depth: depth + 1
+                depth: depth + 1,
+                bounded: true
             )
             let valueRead = try viewReadExpression(
                 for: value,
                 reader: valueReader,
-                depth: depth + 1
+                depth: depth + 1,
+                bounded: true
             )
             return """
                 try \(r).readMapView(
+                    keyStride: \(stride(for: key)), valueStride: \(stride(for: value)),
+                    less: BebopMapOrder.less,
                     key: { \(keyReader) in
                 \(indent(keyRead, 2))
                     },
@@ -454,106 +452,87 @@ enum TypeMapper {
 
     // MARK: - Size expressions
 
-    static func sizeExpression(for type: TypeDescriptor, value: String) throws -> String {
-        guard let kind = type.kind else {
-            throw CodegenError.malformedType("missing type kind")
-        }
-        switch kind {
-        case .bool: return "1"
-        case .byte: return "1"
-        case .int8: return "1"
-        case .int16: return "2"
-        case .uint16: return "2"
-        case .int32: return "4"
-        case .uint32: return "4"
-        case .int64: return "8"
-        case .uint64: return "8"
-        case .int128: return "16"
-        case .uint128: return "16"
-        case .float16: return "2"
-        case .float32: return "4"
-        case .float64: return "8"
-        case .bfloat16: return "2"
-        case .string: return "(4 + \(value).utf8.count + 1)"
-        case .uuid: return "16"
-        case .timestamp: return "16"
-        case .duration: return "12"
+    static func sizeExpression(
+        for type: TypeDescriptor, value: String, bounded: Bool = false
+    ) throws -> String {
+        if let size = fixedSize(for: type) { return String(size) }
+        switch type.kind {
+        case .string:
+            let overhead = bounded ? 1 : 5
+            return "(\(overhead) + \(value).utf8.count)"
         case .array:
-            guard let elem = type.arrayElement else {
-                throw CodegenError.malformedType("array missing element type")
+            guard let element = type.arrayElement else {
+                throw CodegenError.malformedType("array missing element")
             }
-            guard let elemKind = elem.kind else {
-                throw CodegenError.malformedType("array element missing type kind")
+            if element.kind == .byte, bounded {
+                return "\(value).count"
             }
-            if let fixedSize = scalarSize(elemKind) {
-                return "(4 + \(value).count * \(fixedSize))"
+            if let stride = fixedSize(for: element) {
+                return "(4 + \(value).count * \(stride))"
             }
-            let inner = try sizeExpression(for: elem, value: "_el")
-            return "(4 + \(value).reduce(0) { _acc, _el in _acc + \(inner) })"
+            let inner = try sizeExpression(for: element, value: "_el", bounded: true)
+            return "(4 + 4 * \(value).count + \(value).reduce(0) { _acc, _el in _acc + \(inner) })"
         case .fixedArray:
-            guard let elem = type.fixedArrayElement else {
-                throw CodegenError.malformedType("fixedArray missing element type")
+            guard let element = type.fixedArrayElement, let count = type.fixedArraySize else {
+                throw CodegenError.malformedType("fixedArray missing element or size")
             }
-            guard let elemKind = elem.kind else {
-                throw CodegenError.malformedType("fixedArray element missing type kind")
-            }
-            guard let size = type.fixedArraySize else {
-                throw CodegenError.malformedType("fixedArray missing size")
-            }
-            if let fixedSize = scalarSize(elemKind) {
-                let (result, overflow) = size.multipliedReportingOverflow(by: fixedSize)
-                guard !overflow else {
-                    throw CodegenError.malformedType("fixedArray encoded size exceeds UInt32")
-                }
-                return "\(result)"
-            }
-            let inner = try sizeExpression(for: elem, value: "\(value)[_i]")
-            if inner.contains("_i") {
-                return "(0..<\(size)).reduce(0) { _acc, _i in _acc + \(inner) }"
-            } else {
-                return "(\(size) * \(inner))"
-            }
+            let inner = try sizeExpression(for: element, value: "\(value)[_i]", bounded: true)
+            return "(\(4 * UInt64(count)) + (0..<\(count)).reduce(0) { _acc, _i in _acc + \(inner) })"
         case .map:
-            guard let key = type.mapKey else {
-                throw CodegenError.malformedType("map missing key type")
+            guard let key = type.mapKey, let element = type.mapValue else {
+                throw CodegenError.malformedType("map missing key or value")
             }
-            guard let val = type.mapValue else {
-                throw CodegenError.malformedType("map missing value type")
+            if let keySize = fixedSize(for: key), let valueSize = fixedSize(for: element) {
+                return "(4 + \(value).count * \(keySize + valueSize))"
             }
-            guard let keyKind = key.kind else {
-                throw CodegenError.malformedType("map key missing type kind")
-            }
-            guard let valKind = val.kind else {
-                throw CodegenError.malformedType("map value missing type kind")
-            }
-            if let kSize = scalarSize(keyKind), let vSize = scalarSize(valKind) {
-                return "(4 + \(value).count * \(kSize + vSize))"
-            }
-            let keyExpr = try sizeExpression(for: key, value: "_k")
-            let valExpr = try sizeExpression(for: val, value: "_v")
+            let overhead = [key, element].filter { fixedSize(for: $0) == nil }.count * 4
+            let keyExpr = try sizeExpression(for: key, value: "_k", bounded: true)
+            let valExpr = try sizeExpression(for: element, value: "_v", bounded: true)
             let kBind = keyExpr.contains("_k") ? "_k" : "_"
             let vBind = valExpr.contains("_v") ? "_v" : "_"
-            return
-                "(4 + \(value).reduce(0) { _acc, _kv in let (\(kBind), \(vBind)) = _kv; return _acc + \(keyExpr) + \(valExpr) })"
+            return "(4 + \(overhead) * \(value).count + \(value).reduce(0) { _acc, _kv in let (\(kBind), \(vBind)) = _kv; return _acc + \(keyExpr) + \(valExpr) })"
         case .defined:
             return "\(value).encodedSize"
         default:
-            throw CodegenError.malformedType("unknown type kind \(kind.rawValue)")
+            throw CodegenError.malformedType("missing encoded size")
         }
+    }
+
+    static func stride(for type: TypeDescriptor) -> String {
+        fixedSize(for: type).map { String($0) } ?? "nil"
     }
 
     static func fixedSize(for type: TypeDescriptor) -> Int? {
         guard let kind = type.kind else { return nil }
-        if let s = scalarSize(kind) { return Int(s) }
-        if kind == .fixedArray {
-            guard let elem = type.fixedArrayElement,
-                  let count = type.fixedArraySize,
-                  let elemSize = fixedSize(for: elem)
-            else { return nil }
-            let (size, overflow) = Int(count).multipliedReportingOverflow(by: elemSize)
-            return overflow ? nil : size
+        if let size = scalarSize(kind) { return Int(size) }
+        switch kind {
+        case .fixedArray:
+            guard let element = type.fixedArrayElement, let count = type.fixedArraySize else {
+                return nil
+            }
+            if count == 0 { return 0 }
+            guard let stride = fixedSize(for: element) else { return nil }
+            let (size, overflow) = Int(count).multipliedReportingOverflow(by: stride)
+            if overflow { return nil }
+            return size
+        case .defined:
+            guard let fqn = type.definedFqn else { return nil }
+            if fqn == "bebop.Empty" { return 0 }
+            guard let definition = definitionMap[fqn] else { return nil }
+            if let base = definition.enumDef?.baseType {
+                return scalarSize(base).map(Int.init)
+            }
+            guard let body = definition.structDef else { return nil }
+            if let size = body.fixedSize, size != 0 { return Int(size) }
+            var size = 0
+            for field in body.fields ?? [] {
+                guard let type = field.type, let width = fixedSize(for: type) else { return nil }
+                size += width
+            }
+            return size
+        default:
+            return nil
         }
-        return nil
     }
 
     static func scalarSize(_ kind: TypeKind) -> UInt32? {

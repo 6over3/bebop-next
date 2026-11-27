@@ -30,20 +30,25 @@ public struct NestedLeaf: BebopRecord, BebopFieldVisitable {
 
     public static func decode(from reader: inout BebopReader) throws -> NestedLeaf {
         // @@bebop_insertion_point(decode_start:NestedLeaf)
-        let label = try reader.readString()
+        let _layout = try reader.readStructLayout(segments: 1)
+        let label = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readString(bounded: true)
+        }
         // @@bebop_insertion_point(decode_end:NestedLeaf)
         return NestedLeaf(label: label)
     }
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:NestedLeaf)
-        writer.writeString(label)
+        let _boundaries = writer.beginBoundaries(count: 1)
+        writer.writeString(label, bounded: true)
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:NestedLeaf)
     }
 
     public var encodedSize: Int {
-        var size = 0
-        size += (4 + label.utf8.count + 1)
+        var size = 4
+        size += (1 + label.utf8.count)
         return size
     }
 
@@ -78,7 +83,10 @@ public struct NestedLeaf: BebopRecord, BebopFieldVisitable {
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let _bebopRecordStart = reader.position
-        let label = try reader.readStringView()
+        let _layout = try reader.readStructLayout(segments: 1)
+        let label = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readStringView(bounded: true)
+        }
         return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, label: label)
     }
 
@@ -425,70 +433,117 @@ public struct NestedCollections: BebopRecord, BebopFieldVisitable {
 
     public static func decode(from reader: inout BebopReader) throws -> NestedCollections {
         // @@bebop_insertion_point(decode_start:NestedCollections)
-        let arrays = try reader.readDynamicArray { _elementReader0 in
-            (try _elementReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
-        }
-        let tables = try reader.readDynamicMap { _entryReader0 in
-            let key = try _entryReader0.readString()
-            let value = (try _entryReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
-            return (key, value)
-        }
-        let numbered = try reader.readDynamicMap { _entryReader0 in
-            let key = try _entryReader0.readUInt32()
-            let value = try _entryReader0.readDynamicArray { _elementReader1 in
-                (try _elementReader1.readFixedInlineArray { _elementReader2 in
-                    try _elementReader2.readString()
-                } as InlineArray<2, String>)
+        let _layout = try reader.readStructLayout(segments: 4)
+        let arrays = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readDynamicArray(stride: 8) { _elementReader0 in
+                (try _elementReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
             }
-            return (key, value)
         }
-        let mixed = (try reader.readFixedInlineArray { _elementReader0 in
-            try _elementReader0.readDynamicMap { _entryReader1 in
-                let key = try _entryReader1.readString()
-                let value = (try _entryReader1.readFixedInlineArray { _elementReader2 in
-                    try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.decode(from: &_nestedReader3) }
-                } as InlineArray<2, NestedLeaf>)
-                return (key, value)
-            }
-        } as InlineArray<2, [String: InlineArray<2, NestedLeaf>]>)
+        let tables = try reader.readStructField(_layout, segment: 1, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readDynamicMap(
+                keyStride: nil, valueStride: 8,
+                less: BebopMapOrder.less,
+                key: { _keyReader0 in
+                    try _keyReader0.readString(bounded: true)
+                },
+                value: { _valueReader0 in
+                    (try _valueReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
+                }
+            )
+        }
+        let numbered = try reader.readStructField(_layout, segment: 2, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readDynamicMap(
+                keyStride: 4, valueStride: nil,
+                less: BebopMapOrder.less,
+                key: { _keyReader0 in
+                    try _keyReader0.readUInt32()
+                },
+                value: { _valueReader0 in
+                    try _valueReader0.readDynamicArray(stride: nil) { _elementReader1 in
+                        (try _elementReader1.readFixedInlineArray(stride: nil) { _elementReader2 in
+                            try _elementReader2.readString(bounded: true)
+                        } as InlineArray<2, String>)
+                    }
+                }
+            )
+        }
+        let mixed = try reader.readStructField(_layout, segment: 3, offset: 0, trailing: 0, width: nil) { _field in
+            (try _field.readFixedInlineArray(stride: nil) { _elementReader0 in
+                try _elementReader0.readDynamicMap(
+                    keyStride: nil, valueStride: nil,
+                    less: BebopMapOrder.less,
+                    key: { _keyReader1 in
+                        try _keyReader1.readString(bounded: true)
+                    },
+                    value: { _valueReader1 in
+                        (try _valueReader1.readFixedInlineArray(stride: nil) { _elementReader2 in
+                            try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.decode(from: &_nestedReader3) }
+                        } as InlineArray<2, NestedLeaf>)
+                    }
+                )
+            } as InlineArray<2, [String: InlineArray<2, NestedLeaf>]>)
+        }
         // @@bebop_insertion_point(decode_end:NestedCollections)
         return NestedCollections(arrays: arrays, tables: tables, numbered: numbered, mixed: mixed)
     }
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:NestedCollections)
-        writer.writeDynamicArray(arrays) { _elementWriter0, _element0 in
+        let _boundaries = writer.beginBoundaries(count: 4)
+        writer.writeDynamicArray(arrays, variable: false) { _elementWriter0, _element0 in
             _elementWriter0.writeInlineArray(_element0)
         }
-        writer.writeDynamicMap(tables) { _entryWriter0, _key0, _value0 in
-            _entryWriter0.writeString(_key0)
-            _entryWriter0.writeInlineArray(_value0)
-        }
-        writer.writeDynamicMap(numbered) { _entryWriter0, _key0, _value0 in
-            _entryWriter0.writeUInt32(_key0)
-            _entryWriter0.writeDynamicArray(_value0) { _elementWriter1, _element1 in
-                _elementWriter1.writeFixedInlineArray(_element1) { _elementWriter2, _element2 in
-                    _elementWriter2.writeString(_element2)
+        writer.markBoundary(1, in: _boundaries)
+        writer.writeDynamicMap(
+            tables, variableKeys: true,
+            variableValues: false, less: BebopMapOrder.less,
+            key: { _entryWriter0, _key0 in
+                _entryWriter0.writeString(_key0, bounded: true)
+            },
+            value: { _entryWriter0, _value0 in
+                _entryWriter0.writeInlineArray(_value0)
+            }
+        )
+        writer.markBoundary(2, in: _boundaries)
+        writer.writeDynamicMap(
+            numbered, variableKeys: false,
+            variableValues: true, less: BebopMapOrder.less,
+            key: { _entryWriter0, _key0 in
+                _entryWriter0.writeUInt32(_key0)
+            },
+            value: { _entryWriter0, _value0 in
+                _entryWriter0.writeDynamicArray(_value0, variable: true) { _elementWriter1, _element1 in
+                    _elementWriter1.writeFixedInlineArray(_element1, variable: true) { _elementWriter2, _element2 in
+                        _elementWriter2.writeString(_element2, bounded: true)
+                    }
                 }
             }
-        }
-        writer.writeFixedInlineArray(mixed) { _elementWriter0, _element0 in
-            _elementWriter0.writeDynamicMap(_element0) { _entryWriter1, _key1, _value1 in
-                _entryWriter1.writeString(_key1)
-                _entryWriter1.writeFixedInlineArray(_value1) { _elementWriter2, _element2 in
-                    _element2.encode(to: &_elementWriter2)
+        )
+        writer.markBoundary(3, in: _boundaries)
+        writer.writeFixedInlineArray(mixed, variable: true) { _elementWriter0, _element0 in
+            _elementWriter0.writeDynamicMap(
+                _element0, variableKeys: true,
+                variableValues: true, less: BebopMapOrder.less,
+                key: { _entryWriter1, _key1 in
+                    _entryWriter1.writeString(_key1, bounded: true)
+                },
+                value: { _entryWriter1, _value1 in
+                    _entryWriter1.writeFixedInlineArray(_value1, variable: true) { _elementWriter2, _element2 in
+                        _element2.encode(to: &_elementWriter2)
+                    }
                 }
-            }
+            )
         }
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:NestedCollections)
     }
 
     public var encodedSize: Int {
-        var size = 0
-        size += (4 + arrays.reduce(0) { _acc, _el in _acc + 8 })
-        size += (4 + tables.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (4 + _k.utf8.count + 1) + 8 })
-        size += (4 + numbered.reduce(0) { _acc, _kv in let (_, _v) = _kv; return _acc + 4 + (4 + _v.reduce(0) { _acc, _el in _acc + (0..<2).reduce(0) { _acc, _i in _acc + (4 + _el[_i].utf8.count + 1) } }) })
-        size += (0..<2).reduce(0) { _acc, _i in _acc + (4 + mixed[_i].reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (4 + _k.utf8.count + 1) + (0..<2).reduce(0) { _acc, _i in _acc + _v[_i].encodedSize } }) }
+        var size = 16
+        size += (4 + arrays.count * 8)
+        size += (4 + 4 * tables.count + tables.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (1 + _k.utf8.count) + 8 })
+        size += (4 + 4 * numbered.count + numbered.reduce(0) { _acc, _kv in let (_, _v) = _kv; return _acc + 4 + (4 + 4 * _v.count + _v.reduce(0) { _acc, _el in _acc + (8 + (0..<2).reduce(0) { _acc, _i in _acc + (1 + _el[_i].utf8.count) }) }) })
+        size += (8 + (0..<2).reduce(0) { _acc, _i in _acc + (4 + 8 * mixed[_i].count + mixed[_i].reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (1 + _k.utf8.count) + (8 + (0..<2).reduce(0) { _acc, _i in _acc + _v[_i].encodedSize }) }) })
         return size
     }
 
@@ -532,50 +587,59 @@ public struct NestedCollections: BebopRecord, BebopFieldVisitable {
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let _bebopRecordStart = reader.position
-        let arrays = try reader.readArrayView { _elementReader0 in
-            try _elementReader0.readContiguousFixedArrayView(
-                count: 2,
-                elementSize: 4
-            ) { _elementReader1 in
-                try _elementReader1.readUInt32()
-            }
-        }
-        let tables = try reader.readMapView(
-            key: { _keyReader0 in
-                try _keyReader0.readStringView()
-            },
-            value: { _valueReader0 in
-                try _valueReader0.readContiguousFixedArrayView(
-                    count: 2,
-                    elementSize: 4
-                ) { _elementReader1 in
+        let _layout = try reader.readStructLayout(segments: 4)
+        let arrays = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readArrayView(stride: 8, trivial: false) { _elementReader0 in
+                try _elementReader0.readArrayView(count: 2, stride: 4, trivial: true) { _elementReader1 in
                     try _elementReader1.readUInt32()
                 }
             }
-        )
-        let numbered = try reader.readMapView(
-            key: { _keyReader0 in
-                try _keyReader0.readUInt32()
-            },
-            value: { _valueReader0 in
-                try _valueReader0.readArrayView { _elementReader1 in
-                    try _elementReader1.readFixedArrayView(count: 2) { _elementReader2 in
-                        try _elementReader2.readStringView()
-                    }
-                }
-            }
-        )
-        let mixed = try reader.readFixedArrayView(count: 2) { _elementReader0 in
-            try _elementReader0.readMapView(
-                key: { _keyReader1 in
-                    try _keyReader1.readStringView()
+        }
+        let tables = try reader.readStructField(_layout, segment: 1, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readMapView(
+                keyStride: nil, valueStride: 8,
+                less: BebopMapOrder.less,
+                key: { _keyReader0 in
+                    try _keyReader0.readStringView(bounded: true)
                 },
-                value: { _valueReader1 in
-                    try _valueReader1.readFixedArrayView(count: 2) { _elementReader2 in
-                        try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.readView(from: &_nestedReader3) }
+                value: { _valueReader0 in
+                    try _valueReader0.readArrayView(count: 2, stride: 4, trivial: true) { _elementReader1 in
+                        try _elementReader1.readUInt32()
                     }
                 }
             )
+        }
+        let numbered = try reader.readStructField(_layout, segment: 2, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readMapView(
+                keyStride: 4, valueStride: nil,
+                less: BebopMapOrder.less,
+                key: { _keyReader0 in
+                    try _keyReader0.readUInt32()
+                },
+                value: { _valueReader0 in
+                    try _valueReader0.readArrayView(stride: nil, trivial: false) { _elementReader1 in
+                        try _elementReader1.readArrayView(count: 2, stride: nil, trivial: false) { _elementReader2 in
+                            try _elementReader2.readStringView(bounded: true)
+                        }
+                    }
+                }
+            )
+        }
+        let mixed = try reader.readStructField(_layout, segment: 3, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readArrayView(count: 2, stride: nil, trivial: false) { _elementReader0 in
+                try _elementReader0.readMapView(
+                    keyStride: nil, valueStride: nil,
+                    less: BebopMapOrder.less,
+                    key: { _keyReader1 in
+                        try _keyReader1.readStringView(bounded: true)
+                    },
+                    value: { _valueReader1 in
+                        try _valueReader1.readArrayView(count: 2, stride: nil, trivial: false) { _elementReader2 in
+                            try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.readView(from: &_nestedReader3) }
+                        }
+                    }
+                )
+            }
         }
         return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, arrays: arrays, tables: tables, numbered: numbered, mixed: mixed)
     }
@@ -742,16 +806,21 @@ public struct OptionalCollections: BebopRecord, BebopFieldVisitable {
             var arrays: [InlineArray<2, UInt32>]? = nil
             var tables: [String: InlineArray<2, UInt32>]? = nil
             try withField(1) { fieldReader in
-                arrays = try fieldReader.readDynamicArray { _elementReader0 in
+                arrays = try fieldReader.readDynamicArray(stride: 8) { _elementReader0 in
                     (try _elementReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
                 }
             }
             try withField(2) { fieldReader in
-                tables = try fieldReader.readDynamicMap { _entryReader0 in
-                    let key = try _entryReader0.readString()
-                    let value = (try _entryReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
-                    return (key, value)
-                }
+                tables = try fieldReader.readDynamicMap(
+                    keyStride: nil, valueStride: 8,
+                    less: BebopMapOrder.less,
+                    key: { _keyReader0 in
+                        try _keyReader0.readString(bounded: true)
+                    },
+                    value: { _valueReader0 in
+                        (try _valueReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
+                    }
+                )
             }
             // @@bebop_insertion_point(decode_end:OptionalCollections)
             return OptionalCollections(arrays: arrays, tables: tables)
@@ -760,28 +829,40 @@ public struct OptionalCollections: BebopRecord, BebopFieldVisitable {
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:OptionalCollections)
-        let payloadStart = writer.beginMessage()
         var tags = InlineArray<2, UInt8> { _ in 0 }
-        var offsets = InlineArray<2, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = arrays {
+        if arrays != nil {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeDynamicArray(_v) { _elementWriter0, _element0 in
+        }
+        if tables != nil {
+            tags[fieldCount] = 2
+            fieldCount += 1
+        }
+        let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+        var _written = 0
+        if let _value = arrays {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeDynamicArray(_value, variable: false) { _elementWriter0, _element0 in
                 _elementWriter0.writeInlineArray(_element0)
             }
+            _written += 1
         }
-        if let _v = tables {
-            tags[fieldCount] = 2
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
-            fieldCount += 1
-            writer.writeDynamicMap(_v) { _entryWriter0, _key0, _value0 in
-                _entryWriter0.writeString(_key0)
-                _entryWriter0.writeInlineArray(_value0)
-            }
+        if let _value = tables {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeDynamicMap(
+                _value, variableKeys: true,
+                variableValues: false, less: BebopMapOrder.less,
+                key: { _entryWriter0, _key0 in
+                    _entryWriter0.writeString(_key0, bounded: true)
+                },
+                value: { _entryWriter0, _value0 in
+                    _entryWriter0.writeInlineArray(_value0)
+                }
+            )
+            _written += 1
         }
-        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:OptionalCollections)
     }
 
@@ -789,8 +870,8 @@ public struct OptionalCollections: BebopRecord, BebopFieldVisitable {
         var tags = InlineArray<2, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = arrays { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + 8 }) }
-        if let _v = tables { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (4 + _k.utf8.count + 1) + 8 }) }
+        if let _v = arrays { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.count * 8) }
+        if let _v = tables { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + 4 * _v.count + _v.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (1 + _k.utf8.count) + 8 }) }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -894,12 +975,9 @@ public struct OptionalCollections: BebopRecord, BebopFieldVisitable {
 
         public var arrays: BebopArrayView<BebopArrayView<UInt32>>? {
             get throws {
-                try message.decodeField(1) { fieldReader in
-                    try fieldReader.readArrayView { _elementReader0 in
-                        try _elementReader0.readContiguousFixedArrayView(
-                            count: 2,
-                            elementSize: 4
-                        ) { _elementReader1 in
+                try message.decodeField(1, validate: false) { fieldReader in
+                    try fieldReader.readArrayView(stride: 8, trivial: false) { _elementReader0 in
+                        try _elementReader0.readArrayView(count: 2, stride: 4, trivial: true) { _elementReader1 in
                             try _elementReader1.readUInt32()
                         }
                     }
@@ -909,16 +987,15 @@ public struct OptionalCollections: BebopRecord, BebopFieldVisitable {
 
         public var tables: BebopMapView<BebopStringView, BebopArrayView<UInt32>>? {
             get throws {
-                try message.decodeField(2) { fieldReader in
+                try message.decodeField(2, validate: false) { fieldReader in
                     try fieldReader.readMapView(
+                        keyStride: nil, valueStride: 8,
+                        less: BebopMapOrder.less,
                         key: { _keyReader0 in
-                            try _keyReader0.readStringView()
+                            try _keyReader0.readStringView(bounded: true)
                         },
                         value: { _valueReader0 in
-                            try _valueReader0.readContiguousFixedArrayView(
-                                count: 2,
-                                elementSize: 4
-                            ) { _elementReader1 in
+                            try _valueReader0.readArrayView(count: 2, stride: 4, trivial: true) { _elementReader1 in
                                 try _elementReader1.readUInt32()
                             }
                         }
@@ -933,7 +1010,11 @@ public struct OptionalCollections: BebopRecord, BebopFieldVisitable {
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                        var reader = BebopViewReader(encoded, limits: limits)
+                        self = try OptionalCollections.readView(from: &reader)
+                        try reader.finish()
+                    }
 
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
@@ -948,7 +1029,31 @@ public struct OptionalCollections: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        if reader.validatesWire {
+            _ = try message.decodeField(1) { _field in
+                try _field.readArrayView(stride: 8, trivial: false) { _elementReader0 in
+                    try _elementReader0.readArrayView(count: 2, stride: 4, trivial: true) { _elementReader1 in
+                        try _elementReader1.readUInt32()
+                    }
+                }
+            }
+            _ = try message.decodeField(2) { _field in
+                try _field.readMapView(
+                    keyStride: nil, valueStride: 8,
+                    less: BebopMapOrder.less,
+                    key: { _keyReader0 in
+                        try _keyReader0.readStringView(bounded: true)
+                    },
+                    value: { _valueReader0 in
+                        try _valueReader0.readArrayView(count: 2, stride: 4, trivial: true) { _elementReader1 in
+                            try _elementReader1.readUInt32()
+                        }
+                    }
+                )
+            }
+        }
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(

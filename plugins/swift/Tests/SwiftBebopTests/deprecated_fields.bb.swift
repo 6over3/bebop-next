@@ -91,16 +91,16 @@ public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
             var oldBlock: String? = nil
             var oldSparse: String? = nil
             try withField(1) { fieldReader in
-                oldText = try fieldReader.readString()
+                oldText = try fieldReader.readString(bounded: true)
             }
             try withField(2) { fieldReader in
                 current = try fieldReader.readUInt32()
             }
             try withField(33) { fieldReader in
-                oldBlock = try fieldReader.readString()
+                oldBlock = try fieldReader.readString(bounded: true)
             }
             try withField(255) { fieldReader in
-                oldSparse = try fieldReader.readString()
+                oldSparse = try fieldReader.readString(bounded: true)
             }
             // @@bebop_insertion_point(decode_end:DeprecationWire)
             return DeprecationWire(oldText: oldText, current: current, oldBlock: oldBlock, oldSparse: oldSparse)
@@ -109,35 +109,47 @@ public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:DeprecationWire)
-        let payloadStart = writer.beginMessage()
         var tags = InlineArray<4, UInt8> { _ in 0 }
-        var offsets = InlineArray<4, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = oldText {
+        if oldText != nil {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeString(_v)
         }
-        if let _v = current {
+        if current != nil {
             tags[fieldCount] = 2
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeUInt32(_v)
         }
-        if let _v = oldBlock {
+        if oldBlock != nil {
             tags[fieldCount] = 33
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeString(_v)
         }
-        if let _v = oldSparse {
+        if oldSparse != nil {
             tags[fieldCount] = 255
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeString(_v)
         }
-        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+        var _written = 0
+        if let _value = oldText {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeString(_value, bounded: true)
+            _written += 1
+        }
+        if let _value = current {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeUInt32(_value)
+            _written += 1
+        }
+        if let _value = oldBlock {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeString(_value, bounded: true)
+            _written += 1
+        }
+        if let _value = oldSparse {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeString(_value, bounded: true)
+            _written += 1
+        }
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:DeprecationWire)
     }
 
@@ -145,10 +157,10 @@ public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
         var tags = InlineArray<4, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = oldText { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = oldText { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (1 + _v.utf8.count) }
         if current != nil { tags[fieldCount] = 2; fieldCount += 1; payloadSize += 4 }
-        if let _v = oldBlock { tags[fieldCount] = 33; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = oldSparse { tags[fieldCount] = 255; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = oldBlock { tags[fieldCount] = 33; fieldCount += 1; payloadSize += (1 + _v.utf8.count) }
+        if let _v = oldSparse { tags[fieldCount] = 255; fieldCount += 1; payloadSize += (1 + _v.utf8.count) }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -181,15 +193,15 @@ public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
 
         public var oldText: BebopStringView? {
             get throws {
-                try message.decodeField(1) { fieldReader in
-                    try fieldReader.readStringView()
+                try message.decodeField(1, validate: false) { fieldReader in
+                    try fieldReader.readStringView(bounded: true)
                 }
             }
         }
 
         public var current: UInt32? {
             get throws {
-                try message.decodeField(2) { fieldReader in
+                try message.decodeField(2, validate: false) { fieldReader in
                     try fieldReader.readUInt32()
                 }
             }
@@ -197,16 +209,16 @@ public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
 
         public var oldBlock: BebopStringView? {
             get throws {
-                try message.decodeField(33) { fieldReader in
-                    try fieldReader.readStringView()
+                try message.decodeField(33, validate: false) { fieldReader in
+                    try fieldReader.readStringView(bounded: true)
                 }
             }
         }
 
         public var oldSparse: BebopStringView? {
             get throws {
-                try message.decodeField(255) { fieldReader in
-                    try fieldReader.readStringView()
+                try message.decodeField(255, validate: false) { fieldReader in
+                    try fieldReader.readStringView(bounded: true)
                 }
             }
         }
@@ -217,7 +229,11 @@ public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                        var reader = BebopViewReader(encoded, limits: limits)
+                        self = try DeprecationWire.readView(from: &reader)
+                        try reader.finish()
+                    }
 
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
@@ -232,7 +248,22 @@ public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        if reader.validatesWire {
+            _ = try message.decodeField(1) { _field in
+                try _field.readStringView(bounded: true)
+            }
+            _ = try message.decodeField(2) { _field in
+                try _field.readUInt32()
+            }
+            _ = try message.decodeField(33) { _field in
+                try _field.readStringView(bounded: true)
+            }
+            _ = try message.decodeField(255) { _field in
+                try _field.readStringView(bounded: true)
+            }
+        }
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -381,17 +412,20 @@ public struct DeprecationCurrent: BebopRecord, BebopFieldVisitable {
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:DeprecationCurrent)
-        let payloadStart = writer.beginMessage()
         var tags = InlineArray<1, UInt8> { _ in 0 }
-        var offsets = InlineArray<1, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = current {
+        if current != nil {
             tags[fieldCount] = 2
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
-            writer.writeUInt32(_v)
         }
-        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)
+        var _written = 0
+        if let _value = current {
+            writer.markBoundary(_written, in: _boundaries)
+            writer.writeUInt32(_value)
+            _written += 1
+        }
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:DeprecationCurrent)
     }
 
@@ -435,7 +469,7 @@ public struct DeprecationCurrent: BebopRecord, BebopFieldVisitable {
 
         public var current: UInt32? {
             get throws {
-                try message.decodeField(2) { fieldReader in
+                try message.decodeField(2, validate: false) { fieldReader in
                     try fieldReader.readUInt32()
                 }
             }
@@ -453,7 +487,11 @@ public struct DeprecationCurrent: BebopRecord, BebopFieldVisitable {
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                        var reader = BebopViewReader(encoded, limits: limits)
+                        self = try DeprecationCurrent.readView(from: &reader)
+                        try reader.finish()
+                    }
 
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
@@ -468,7 +506,13 @@ public struct DeprecationCurrent: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        if reader.validatesWire {
+            _ = try message.decodeField(2) { _field in
+                try _field.readUInt32()
+            }
+        }
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -601,12 +645,11 @@ public struct DeprecationEmpty: BebopRecord, BebopFieldVisitable {
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:DeprecationEmpty)
-        let payloadStart = writer.beginMessage()
-        writer.endMessage(payloadStart: payloadStart)
+        writer.beginMessage()
         // @@bebop_insertion_point(encode_end:DeprecationEmpty)
     }
 
-    public var encodedSize: Int { 5 }
+    public var encodedSize: Int { 6 }
 
     enum CodingKeys: String, CodingKey {
         case oldText = "old_text"
@@ -635,7 +678,11 @@ public struct DeprecationEmpty: BebopRecord, BebopFieldVisitable {
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
-        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+        public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {
+                        var reader = BebopViewReader(encoded, limits: limits)
+                        self = try DeprecationEmpty.readView(from: &reader)
+                        try reader.finish()
+                    }
 
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
@@ -650,7 +697,8 @@ public struct DeprecationEmpty: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(

@@ -342,24 +342,20 @@ typedef struct {
 
 typedef struct {
   Bebop_View elements;
-  //! Optional count + 1 byte offsets in caller-owned storage.
-  const size_t* offsets;
+  const uint8_t* end_offsets;
   uint32_t count;
 } Bebop_SequenceView;
 
 typedef struct {
-  Bebop_View entries;
-  //! Optional count + 1 byte offsets in caller-owned storage.
-  const size_t* offsets;
+  Bebop_SequenceView keys;
+  Bebop_SequenceView values;
   uint32_t count;
 } Bebop_MapView;
 
-// Allocation-free cursor over an encoded array or map. Generated next()
-// functions advance remaining and decrement remaining_count. A non-OK result
-// ends iteration and records malformed input without requiring error plumbing
-// in the loop body.
 typedef struct {
-  Bebop_View remaining;
+  Bebop_SequenceView first;
+  Bebop_SequenceView second;
+  uint32_t index;
   uint32_t remaining_count;
   Bebop_Result result;
 } Bebop_ViewIterator;

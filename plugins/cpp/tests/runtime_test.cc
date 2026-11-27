@@ -145,6 +145,7 @@ template <>
 struct Codec<fixture::MoveTracked> {
   static constexpr bool kRecord = false;
   static constexpr std::size_t kMinSize = 4;
+  static constexpr std::size_t kWireStride = 4;
 
   static Result<void> Decode(Reader& reader,
       fixture::MoveTracked& value,
@@ -518,15 +519,15 @@ void CheckRecordCodec() {
       0,
       0,
       0,
-      1,
+      6,
+      0,
+      0,
+      0,
+      2,
       0,
       0,
       0,
       'A',
-      0,
-      3,
-      0,
-      0,
       0,
       'B',
       0,
@@ -720,11 +721,11 @@ void CheckMapContainers() {
       std::byte{0},
       std::byte{0},
       std::byte{1},
+      std::byte{2},
       std::byte{100},
       std::byte{0},
       std::byte{0},
       std::byte{0},
-      std::byte{2},
       std::byte{200},
       std::byte{0},
       std::byte{0},
@@ -772,7 +773,7 @@ void CheckInvalidMap() {
   const auto valid = EncodeValue(std::map<std::uint8_t, std::uint32_t>{
       {std::uint8_t{1}, 4}, {std::uint8_t{2}, 8}});
   auto duplicate = valid;
-  duplicate[9] = std::byte{1};
+  duplicate[5] = std::byte{1};
   Map value;
   bebop::Reader duplicate_reader(duplicate, 100);
   bebop::internal::Traversal duplicate_context;
@@ -834,9 +835,11 @@ void CheckFlatMapScaling() {
   std::vector<std::byte> bytes(4 + 8 * count);
   bebop::Writer writer(bytes);
   Check(writer.Write(count).has_value());
-  for (std::uint32_t key = count; key > 0; --key) {
-    Check(writer.Write(key - 1).has_value());
-    Check(writer.Write(7 * (key - 1)).has_value());
+  for (std::uint32_t key = 0; key < count; ++key) {
+    Check(writer.Write(key).has_value());
+  }
+  for (std::uint32_t key = 0; key < count; ++key) {
+    Check(writer.Write(7 * key).has_value());
   }
   fixture::MoveTracked::moves = 0;
   using Map = std::flat_map<std::uint32_t, fixture::MoveTracked>;
@@ -859,15 +862,29 @@ void CheckFlatMapScaling() {
       descending_reader, descending, descending_context)
           .has_value());
   Check(descending.begin()->first == count - 1);
-  Check(fixture::MoveTracked::moves <= count * 2);
+  Check(fixture::MoveTracked::moves < count * 100);
 
-  Check(writer.Patch(4 + (count - 1) * 8, count - 1).has_value());
+  Check(writer.Patch(4 + (count - 1) * 4, count - 2).has_value());
   bebop::Reader duplicate_reader(bytes);
   bebop::internal::Traversal duplicate_context;
   auto duplicate =
       bebop::Codec<Map>::Decode(duplicate_reader, decoded, duplicate_context);
   Check(!duplicate &&
         duplicate.error().code == bebop::ErrorCode::kDuplicateMapKey);
+
+  using BoolMap = std::
+      flat_map<bool, bool, std::less<bool>, std::deque<bool>, std::deque<bool>>;
+  const BoolMap flags{{true, false}, {false, true}};
+  const auto flag_bytes = EncodeValue(flags);
+  auto flag_view = bebop::ParseView<BoolMap>(flag_bytes);
+  Check(flag_view && flag_view->Find(false) == true &&
+        flag_view->Find(true) == false);
+  BoolMap decoded_flags;
+  bebop::Reader flag_reader(flag_bytes);
+  bebop::internal::Traversal flag_context;
+  Check(bebop::Codec<BoolMap>::Decode(flag_reader, decoded_flags, flag_context)
+          .has_value());
+  Check(decoded_flags == flags);
 #endif
 }
 

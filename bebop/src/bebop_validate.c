@@ -1670,8 +1670,8 @@ static void bebop__validate_compute_fixed_sizes(bebop_def_t** sorted, uint32_t c
 
     for (uint32_t f = 0; f < def->struct_def.field_count && is_fixed; f++) {
       const bebop_type_t* ftype = def->struct_def.fields[f].type;
-      const uint32_t field_size = bebop_type_fixed_size(ftype);
-      if (field_size == 0) {
+      uint32_t field_size;
+      if (!bebop__type_fixed_wire_size(ftype, &field_size)) {
         is_fixed = false;
       } else if (BEBOP_ADD_WOULD_OVERFLOW_U32(total, field_size)) {
         is_fixed = false;
@@ -1680,7 +1680,11 @@ static void bebop__validate_compute_fixed_sizes(bebop_def_t** sorted, uint32_t c
       }
     }
 
-    def->struct_def.fixed_size = is_fixed ? total : 0;
+    def->struct_def.fixed_layout = is_fixed;
+    def->struct_def.fixed_size = total;
+    if (!is_fixed) {
+      def->struct_def.fixed_size = 0;
+    }
   }
 }
 

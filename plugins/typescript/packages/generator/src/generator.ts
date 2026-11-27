@@ -23,6 +23,8 @@ type DefinitionInfo = {
   readonly typeName: string;
   readonly kind: DefinitionKind;
   readonly enumBaseType?: TypeKind;
+  readonly fixedWireSize?: number | undefined;
+  readonly structFields?: readonly FieldDescriptor[];
 };
 
 type Documented = {
@@ -243,6 +245,14 @@ function collectDefinition(
       if (kind === DefinitionKind.ENUM) {
         const enumBaseType = required(required(current.enumDef, `enum ${typeName} missing body`).baseType, `enum ${typeName} missing base type`);
         definitions.set(current.fqn, { schema, typeName, kind, enumBaseType });
+      } else if (kind === DefinitionKind.STRUCT) {
+        definitions.set(current.fqn, {
+          schema,
+          typeName,
+          kind,
+          fixedWireSize: current.structDef?.fixedSize,
+          structFields: current.structDef?.fields ?? [],
+        });
       } else {
         definitions.set(current.fqn, { schema, typeName, kind });
       }
@@ -607,6 +617,88 @@ function requireGeneratedCodecImports(imports: ImportState): void {
   imports.runtimeTypes.add("BebopReaderOptions");
 }
 
+function structLayout(fields: readonly FieldInfo[], imports: ImportState) {
+  const sizes = fields.map((field) => viewElementSize(field.type, imports));
+  const lastVariable = sizes.lastIndexOf(undefined);
+  const variables = sizes.filter((size) => size === undefined).length;
+  let tail = 0;
+  for (let i = lastVariable + 1; i < sizes.length; i++) {
+    tail += sizes[i]!;
+  }
+  let rank = 0;
+  let offset = 0;
+  const slots = sizes.map((size, i) => {
+    if (i > lastVariable) {
+      const slot = `${Math.max(rank - 1, 0)}, ${-tail}, ${size}`;
+      tail -= size!;
+      return slot;
+    }
+    if (size !== undefined) {
+      const slot = `${rank}, ${offset}, ${size}`;
+      offset += size;
+      return slot;
+    }
+    const suffix = i === lastVariable ? tail : 0;
+    const slot = `${rank}, ${offset}, undefined, ${suffix}`;
+    rank++;
+    offset = 0;
+    return slot;
+  });
+  return { variables, slots, lastVariable, sizes };
+}
+
+function writeVariableStructView(
+  out: IndentedStringBuilder,
+  name: string,
+  fields: readonly FieldInfo[],
+  layout: ReturnType<typeof structLayout>,
+  imports: ImportState,
+): void {
+  imports.runtimeTypes.add("BebopColumn");
+  out.block(`export class ${name}View`, (view) => {
+    view.line("readonly #boundaries: BebopColumn;");
+    view.line("readonly #options: BebopReaderOptions;");
+    view.block("private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions)", (body) => {
+      body.line("this.#boundaries = boundaries;");
+      body.line("this.#options = options;");
+    });
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i]!;
+      view.line();
+      view.block(`get ${propertyKey(field.name)}(): ${viewTypeName(field.type, imports)}`, (body) => {
+        body.line(`const slot = this.#boundaries.field(${layout.slots[i]});`);
+        body.line("const reader = new BebopViewReader(slot, this.#options, 0, false);");
+        body.line(`return ${viewReadExpression(field.type, "reader", imports, true)};`);
+      });
+    }
+    view.line();
+    view.block(`static readFrom(reader: BebopViewReader): ${name}View`, (body) => {
+      body.line("const start = reader.position;");
+      body.line(`const table = ${name}View.#readFields(reader);`);
+      body.line(`return new ${name}View(reader.encodedFrom(start), table, reader.options);`);
+    });
+    view.line();
+    view.block("static skip(reader: BebopViewReader): void", (body) => {
+      body.line(`${name}View.#readFields(reader);`);
+    });
+    view.line();
+    view.block("static #readFields(reader: BebopViewReader): BebopColumn", (body) => {
+      body.line(`const table = reader.readBoundaries(${layout.variables});`);
+      body.block("if (reader.validates)", (checked) => {
+        for (let i = 0; i < fields.length; i++) {
+          const field = fields[i]!;
+          checked.line(`reader.readViewSlot(table.field(${layout.slots[i]}), (_r) => ${viewSkipExpression(field.type, "_r", imports, true)});`);
+        }
+      });
+      body.line("return table;");
+    });
+    view.line();
+    view.block(`decoded(options?: BebopReaderOptions): ${name}`, (body) => {
+      body.line(`return ${name}.decode(this.encoded, options);`);
+    });
+  });
+}
+
 function writeRecordView(
   out: IndentedStringBuilder,
   name: string,
@@ -615,6 +707,13 @@ function writeRecordView(
   imports: ImportState,
 ): void {
   imports.runtimeValues.add("BebopViewReader");
+  if (kind === "struct") {
+    const layout = structLayout(fields, imports);
+    if (layout.variables !== 0) {
+      writeVariableStructView(out, name, fields, layout, imports);
+      return;
+    }
+  }
   if (kind === "message") {
     imports.runtimeValues.add("readMessageField");
     imports.runtimeTypes.add("BebopMessageView");
@@ -635,16 +734,29 @@ function writeRecordView(
             getter.line("return undefined;");
             return;
           }
-          getter.line(`return readMessageField(this.message, ${field.index}, (_r) => ${viewReadExpression(field.type, "_r", imports)});`);
+          getter.line(`return readMessageField(this.message, ${field.index}, (_r) => ${viewReadExpression(field.type, "_r", imports, true)});`);
         });
       }
       view.line();
       view.block(`static readFrom(reader: BebopViewReader): ${name}View`, (body) => {
-        body.line(`return new ${name}View(reader.readMessage());`);
+        body.line("const message = reader.readMessage(reader.validates);");
+        const known = fields.filter((field) => deprecatedReason(field.source.decorators) === undefined);
+        if (known.length !== 0) {
+          body.block("if (reader.validates)", (checked) => {
+            for (const field of known) {
+              const slot = temporary(imports, "slot");
+              checked.line(`const ${slot} = message.field(${field.index});`);
+              checked.block(`if (${slot} !== undefined)`, (present) => {
+                present.line(`reader.readViewSlot(${slot}, (_r) => ${viewSkipExpression(field.type, "_r", imports, true)});`);
+              });
+            }
+          });
+        }
+        body.line(`return new ${name}View(message);`);
       });
       view.line();
       view.block("static skip(reader: BebopViewReader): void", (body) => {
-        body.line("reader.skipMessage();");
+        body.line(`${name}View.readFrom(reader);`);
       });
     } else {
       view.line("readonly encoded: Uint8Array;");
@@ -687,16 +799,27 @@ function writeStructRead(
   fields: readonly FieldInfo[],
   imports: ImportState,
 ): void {
+  const layout = structLayout(fields, imports);
   const reader = fields.length === 0 ? "_reader" : "reader";
   codec.block(`readFrom(${reader}: BebopReader): ${name}`, (body) => {
     if (fields.length === 0) {
       body.line("return {};");
       return;
     }
+    if (layout.variables !== 0) {
+      body.line(`const table = reader.readBoundaries(${layout.variables});`);
+    }
     body.line("return {");
     body.indented((object) => {
-      for (const field of fields) {
-        object.line(`${propertyKey(field.name)}: ${readExpression(field.type, reader, imports)},`);
+      for (let i = 0; i < fields.length; i++) {
+        const field = fields[i]!;
+        let expression: string;
+        if (layout.variables !== 0) {
+          expression = `reader.readSlot(table.field(${layout.slots[i]}), (_r) => ${readExpression(field.type, "_r", imports, true)})`;
+        } else {
+          expression = readExpression(field.type, reader, imports);
+        }
+        object.line(`${propertyKey(field.name)}: ${expression},`);
       }
     });
     body.line("};");
@@ -709,11 +832,24 @@ function writeStructWrite(
   fields: readonly FieldInfo[],
   imports: ImportState,
 ): void {
+  const layout = structLayout(fields, imports);
   const writer = fields.length === 0 ? "_writer" : "writer";
   const value = fields.length === 0 ? "_value" : "value";
   codec.block(`writeInto(${writer}: BebopWriter, ${value}: BebopInput<${name}>): void`, (body) => {
-    for (const field of fields) {
-      writeStatement(body, field.type, writer, memberAccess(value, field.name), imports);
+    if (layout.variables !== 0) {
+      body.line(`const table = writer.beginBoundaries(${layout.variables});`);
+    }
+    let rank = 0;
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i]!;
+      writeStatement(body, field.type, writer, memberAccess(value, field.name), imports, layout.variables !== 0);
+      if (i < layout.lastVariable && layout.sizes[i] === undefined) {
+        body.line(`writer.markBoundary(table, ${rank});`);
+        rank++;
+      }
+    }
+    if (layout.variables !== 0) {
+      body.line("writer.endBoundaries(table);");
     }
   }, "},");
 }
@@ -724,6 +860,7 @@ function writeStructSize(
   fields: readonly FieldInfo[],
   imports: ImportState,
 ): void {
+  const layout = structLayout(fields, imports);
   const usesValue = fields.some((field) => encodedSizeUsesValue(field.type, imports));
   const value = usesValue ? "value" : "_value";
   codec.block(`encodedSize(${value}: BebopInput<${name}>): number`, (body) => {
@@ -731,9 +868,9 @@ function writeStructSize(
       body.line("return 0;");
       return;
     }
-    body.line("let size = 0;");
+    body.line(`let size = ${layout.variables * 4};`);
     for (const field of fields) {
-      writeAddSizeStatements(body, field.type, memberAccess(value, field.name), imports);
+      writeAddSizeStatements(body, field.type, memberAccess(value, field.name), imports, layout.variables !== 0);
     }
     body.line("return size;");
   }, "},");
@@ -754,7 +891,7 @@ function writeMessageRead(
           object.line(`${propertyKey(field.name)}: undefined,`);
           continue;
         }
-        object.line(`${propertyKey(field.name)}: message.read(${field.index}, (_r) => ${readExpression(field.type, "_r", imports)}),`);
+        object.line(`${propertyKey(field.name)}: message.read(${field.index}, (_r) => ${readExpression(field.type, "_r", imports, true)}),`);
       }
     });
     body.line("};");
@@ -767,16 +904,31 @@ function writeMessageWrite(
   fields: readonly FieldInfo[],
   imports: ImportState,
 ): void {
-  codec.block(`writeInto(writer: BebopWriter, value: BebopInput<${name}>): void`, (body) => {
-    body.line("const message = writer.beginMessage();");
+  const value = fields.length === 0 ? "_value" : "value";
+  codec.block(`writeInto(writer: BebopWriter, ${value}: BebopInput<${name}>): void`, (body) => {
+    if (fields.length === 0) {
+      body.line("writer.endBoundaries(writer.beginMessage([]));");
+      return;
+    }
+    body.line("const tags: number[] = [];");
     for (const field of fields) {
-      const valueAccess = memberAccess("value", field.name);
-      body.block(`if (${valueAccess} !== undefined)`, (ifBody) => {
-        ifBody.line(`writer.markMessageField(message, ${field.index});`);
-        writeStatement(ifBody, field.type, "writer", valueAccess, imports);
+      body.block(`if (${memberAccess(value, field.name)} !== undefined)`, (present) => {
+        present.line(`tags.push(${field.index});`);
       });
     }
-    body.line("writer.endMessage(message);");
+    body.line("const table = writer.beginMessage(tags);");
+    body.line("let rank = 0;");
+    for (const field of fields) {
+      const valueAccess = memberAccess(value, field.name);
+      body.block(`if (${valueAccess} !== undefined)`, (present) => {
+        present.block("if (rank !== 0)", (mark) => {
+          mark.line("writer.markBoundary(table, rank - 1);");
+        });
+        present.line("rank++;");
+        writeStatement(present, field.type, "writer", valueAccess, imports, true);
+      });
+    }
+    body.line("writer.endBoundaries(table);");
   }, "},");
 }
 
@@ -786,22 +938,21 @@ function writeMessageSize(
   fields: readonly FieldInfo[],
   imports: ImportState,
 ): void {
-  codec.block(`encodedSize(value: BebopInput<${name}>): number`, (body) => {
+  const value = fields.length === 0 ? "_value" : "value";
+  codec.block(`encodedSize(${value}: BebopInput<${name}>): number`, (body) => {
     imports.runtimeValues.add("messageEncodedSize");
     body.line("let size = 0;");
     body.line("let fieldCount = 0;");
-    body.line("let maxTag = 0;");
     body.line("let blockMask = 0;");
     for (const field of fields) {
       const valueAccess = memberAccess("value", field.name);
       body.block(`if (${valueAccess} !== undefined)`, (ifBody) => {
         ifBody.line("fieldCount++;");
-        ifBody.line(`maxTag = ${field.index};`);
         ifBody.line(`blockMask |= ${1 << ((field.index - 1) >>> 5)};`);
-        writeAddSizeStatements(ifBody, field.type, valueAccess, imports);
+        writeAddSizeStatements(ifBody, field.type, valueAccess, imports, true);
       });
     }
-    body.line("return messageEncodedSize(size, fieldCount, maxTag, blockMask);");
+    body.line("return messageEncodedSize(size, fieldCount, blockMask);");
   }, "},");
 }
 
@@ -955,7 +1106,7 @@ function generateUnion(
       body.line("};");
     }, "},");
     view.block("skip(reader: BebopViewReader): void", (body) => {
-      body.line("reader.skipLengthPrefixed();");
+      body.line(`${name}View.readFrom(reader);`);
     }, "},");
   }, "} as const;");
   out.line();
@@ -1450,7 +1601,7 @@ function viewTypeName(type: TypeDescriptor, imports: ImportState): string {
   }
 }
 
-function viewReadExpression(type: TypeDescriptor, reader: string, imports: ImportState): string {
+function viewReadExpression(type: TypeDescriptor, reader: string, imports: ImportState, bounded = false): string {
   switch (type.kind) {
     case TypeKind.BOOL: return `${reader}.readBool()`;
     case TypeKind.BYTE: return `${reader}.readByte()`;
@@ -1467,11 +1618,14 @@ function viewReadExpression(type: TypeDescriptor, reader: string, imports: Impor
     case TypeKind.FLOAT32: return `${reader}.readFloat32()`;
     case TypeKind.FLOAT64: return `${reader}.readFloat64()`;
     case TypeKind.BFLOAT16: return `${reader}.readBFloat16()`;
-    case TypeKind.STRING: return `${reader}.readStringView()`;
+    case TypeKind.STRING: return `${reader}.${bounded ? "readStringBodyView" : "readStringView"}()`;
     case TypeKind.UUID: return `${reader}.readUUID()`;
     case TypeKind.TIMESTAMP: return `${reader}.readTimestamp()`;
     case TypeKind.DURATION: return `${reader}.readDuration()`;
     case TypeKind.ARRAY:
+      if (bounded && isDynamicBytes(type)) {
+        return `${reader}.readFixedArrayView(${reader}.remaining, (_r) => _r.readByte(), 1)`;
+      }
       return viewArrayReadExpression(
         required(type.arrayElement, "array missing element"),
         reader,
@@ -1485,8 +1639,19 @@ function viewReadExpression(type: TypeDescriptor, reader: string, imports: Impor
         required(type.fixedArraySize, "fixed array missing size"),
         imports,
       );
-    case TypeKind.MAP:
-      return `${reader}.readMapView((_r) => ${viewReadExpression(required(type.mapKey, "map missing key"), "_r", imports)}, (_r) => ${viewReadExpression(required(type.mapValue, "map missing value"), "_r", imports)}, (_r) => ${viewSkipExpression(required(type.mapKey, "map missing key"), "_r", imports)}, (_r) => ${viewSkipExpression(required(type.mapValue, "map missing value"), "_r", imports)})`;
+    case TypeKind.MAP: {
+      const key = required(type.mapKey, "map missing key");
+      const value = required(type.mapValue, "map missing value");
+      const argumentsList = [
+        wireKeyOrder(key),
+        String(viewElementSize(key, imports)),
+        String(viewElementSize(value, imports)),
+        `(_r) => ${viewReadExpression(key, "_r", imports, true)}`,
+        `(_r) => ${viewReadExpression(value, "_r", imports, true)}`,
+        `(_r) => ${viewSkipExpression(value, "_r", imports, true)}`,
+      ];
+      return `${reader}.readMapView(${argumentsList.join(", ")})`;
+    }
     case TypeKind.DEFINED:
       return viewDefinedReadExpression(required(type.definedFqn, "defined type missing fqn"), reader, imports);
     default:
@@ -1505,28 +1670,31 @@ function viewArrayReadExpression(
   const size = viewElementSize(element, imports);
   const sizeArgument = size === undefined ? "" : `, ${size}`;
   const skipArgument = size === undefined
-    ? `, undefined, (_r) => ${viewSkipExpression(element, "_r", imports)}`
+    ? `, undefined, (_r) => ${viewSkipExpression(element, "_r", imports, true)}`
     : sizeArgument;
-  return `${reader}.${method}(${countArgument}(_r) => ${viewReadExpression(element, "_r", imports)}${skipArgument})`;
+  return `${reader}.${method}(${countArgument}(_r) => ${viewReadExpression(element, "_r", imports, true)}${skipArgument})`;
 }
 
-function viewSkipExpression(type: TypeDescriptor, reader: string, imports: ImportState): string {
+function viewSkipExpression(type: TypeDescriptor, reader: string, imports: ImportState, bounded = false): string {
   const size = viewElementSize(type, imports);
   if (size !== undefined && type.kind !== TypeKind.DEFINED) return `${reader}.skip(${size})`;
   switch (type.kind) {
-    case TypeKind.STRING: return `${reader}.skipString()`;
+    case TypeKind.STRING: return `${reader}.${bounded ? "skipStringBody" : "skipString"}()`;
     case TypeKind.ARRAY: {
+      if (bounded && isDynamicBytes(type)) {
+        return `${reader}.skip(${reader}.remaining)`;
+      }
       const element = required(type.arrayElement, "array missing element");
       const elementSize = viewElementSize(element, imports);
-      return `${reader}.skipArray((_r) => ${viewSkipExpression(element, "_r", imports)}${elementSize === undefined ? "" : `, ${elementSize}`})`;
+      return `${reader}.skipArray((_r) => ${viewSkipExpression(element, "_r", imports, true)}${elementSize === undefined ? "" : `, ${elementSize}`})`;
     }
     case TypeKind.FIXED_ARRAY: {
       const element = required(type.fixedArrayElement, "fixed array missing element");
       const elementSize = viewElementSize(element, imports);
-      return `${reader}.skipFixedArray(${required(type.fixedArraySize, "fixed array missing size")}, (_r) => ${viewSkipExpression(element, "_r", imports)}${elementSize === undefined ? "" : `, ${elementSize}`})`;
+      return `${reader}.skipFixedArray(${required(type.fixedArraySize, "fixed array missing size")}, (_r) => ${viewSkipExpression(element, "_r", imports, true)}${elementSize === undefined ? "" : `, ${elementSize}`})`;
     }
     case TypeKind.MAP:
-      return `${reader}.skipMap((_r) => ${viewSkipExpression(required(type.mapKey, "map missing key"), "_r", imports)}, (_r) => ${viewSkipExpression(required(type.mapValue, "map missing value"), "_r", imports)})`;
+      return viewReadExpression(type, reader, imports, bounded);
     case TypeKind.DEFINED: {
       const fqn = required(type.definedFqn, "defined type missing fqn");
       const info = definedInfo(fqn, imports.state, imports);
@@ -1551,19 +1719,55 @@ function viewSkipExpression(type: TypeDescriptor, reader: string, imports: Impor
 
 function viewElementSize(type: TypeDescriptor, imports: ImportState): number | undefined {
   const scalar = fixedScalarSize(type.kind);
-  if (scalar !== undefined) return scalar;
-  switch (type.kind) {
-    case TypeKind.UUID: return 16;
-    case TypeKind.TIMESTAMP: return 16;
-    case TypeKind.DURATION: return 12;
-    case TypeKind.DEFINED: {
-      const info = definedInfo(required(type.definedFqn, "defined type missing fqn"), imports.state, imports);
-      return info?.kind === DefinitionKind.ENUM
-        ? fixedScalarSize(required(info.enumBaseType, `enum ${info.typeName} missing base type`))
-        : undefined;
-    }
-    default: return undefined;
+  if (scalar !== undefined) {
+    return scalar;
   }
+  if (type.kind === TypeKind.FIXED_ARRAY) {
+    const element = required(type.fixedArrayElement, "fixed array missing element");
+    const size = viewElementSize(element, imports);
+    if (size !== undefined) {
+      return size * required(type.fixedArraySize, "fixed array missing size");
+    }
+  } else if (type.kind === TypeKind.DEFINED) {
+    const fqn = required(type.definedFqn, "defined type missing fqn");
+    const info = imports.state.definitions.get(fqn);
+    if (info?.kind === DefinitionKind.ENUM) {
+      return fixedScalarSize(info.enumBaseType);
+    }
+    if (info?.kind === DefinitionKind.STRUCT) {
+      if (info.fixedWireSize !== undefined && info.fixedWireSize !== 0) {
+        return info.fixedWireSize;
+      }
+      // A zero in a descriptor from the previous compiler can also mean variable size.
+      let size = 0;
+      for (const field of info.structFields ?? []) {
+        const fieldSize = viewElementSize(required(field.type, "field missing type"), imports);
+        if (fieldSize === undefined) {
+          return undefined;
+        }
+        size += fieldSize;
+      }
+      return size;
+    }
+    if (fqn === "bebop.Empty") {
+      return 0;
+    }
+  }
+  return undefined;
+}
+
+function isDynamicBytes(type: TypeDescriptor): boolean {
+  return type.kind === TypeKind.ARRAY && type.arrayElement?.kind === TypeKind.BYTE;
+}
+
+function wireKeyOrder(type: TypeDescriptor): string {
+  if (type.kind === TypeKind.STRING) {
+    return '"string"';
+  }
+  if (type.kind === TypeKind.UUID) {
+    return '"uuid"';
+  }
+  return '"scalar"';
 }
 
 function viewDefinedReadExpression(fqn: string, reader: string, imports: ImportState): string {
@@ -1650,7 +1854,7 @@ function definedInfo(fqn: string, state: GeneratorState, imports: ImportState): 
   return info;
 }
 
-function readExpression(type: TypeDescriptor, reader: string, imports: ImportState): string {
+function readExpression(type: TypeDescriptor, reader: string, imports: ImportState, bounded = false): string {
   switch (type.kind) {
     case TypeKind.BOOL: return `${reader}.readBool()`;
     case TypeKind.BYTE: return `${reader}.readByte()`;
@@ -1667,13 +1871,16 @@ function readExpression(type: TypeDescriptor, reader: string, imports: ImportSta
     case TypeKind.FLOAT32: return `${reader}.readFloat32()`;
     case TypeKind.FLOAT64: return `${reader}.readFloat64()`;
     case TypeKind.BFLOAT16: return `${reader}.readBFloat16()`;
-    case TypeKind.STRING: return `${reader}.readString()`;
+    case TypeKind.STRING: return `${reader}.${bounded ? "readStringBody" : "readString"}()`;
     case TypeKind.UUID:
       imports.runtimeValues.add("BebopUUID");
       return `BebopUUID.readFrom(${reader})`;
     case TypeKind.TIMESTAMP: return `${reader}.readTimestamp()`;
     case TypeKind.DURATION: return `${reader}.readDuration()`;
     case TypeKind.ARRAY:
+      if (bounded && isDynamicBytes(type)) {
+        return `${reader}.readUint8Array(${reader}.length - ${reader}.index)`;
+      }
       return readArrayExpression(required(type.arrayElement, "array missing element"), reader, imports);
     case TypeKind.FIXED_ARRAY:
       return readFixedArrayExpression(
@@ -1682,8 +1889,18 @@ function readExpression(type: TypeDescriptor, reader: string, imports: ImportSta
         reader,
         imports,
       );
-    case TypeKind.MAP:
-      return `${reader}.readDynamicMap((_r) => ${readExpression(required(type.mapKey, "map missing key"), "_r", imports)}, (_r) => ${readExpression(required(type.mapValue, "map missing value"), "_r", imports)})`;
+    case TypeKind.MAP: {
+      const key = required(type.mapKey, "map missing key");
+      const value = required(type.mapValue, "map missing value");
+      const argumentsList = [
+        wireKeyOrder(key),
+        String(viewElementSize(key, imports)),
+        String(viewElementSize(value, imports)),
+        `(_r) => ${readExpression(key, "_r", imports, true)}`,
+        `(_r) => ${readExpression(value, "_r", imports, true)}`,
+      ];
+      return `${reader}.readDynamicMap(${argumentsList.join(", ")})`;
+    }
     case TypeKind.DEFINED:
       return readDefinedExpression(required(type.definedFqn, "defined type missing fqn"), reader, imports);
     default:
@@ -1725,7 +1942,7 @@ function readArrayExpression(element: TypeDescriptor, reader: string, imports: I
     case TypeKind.FLOAT64: return `${reader}.readFloat64Array()`;
     case TypeKind.BFLOAT16: return `${reader}.readBFloat16Array()`;
     default:
-      return `${reader}.readDynamicArray((_r) => ${readExpression(element, "_r", imports)})`;
+      return `${reader}.readDynamicArray((_r) => ${readExpression(element, "_r", imports, true)}, ${viewElementSize(element, imports)})`;
   }
 }
 
@@ -1749,7 +1966,7 @@ function readFixedArrayExpression(
     case TypeKind.FLOAT64: return `${reader}.readFloat64Array(${length})`;
     case TypeKind.BFLOAT16: return `${reader}.readBFloat16Array(${length})`;
     default:
-      return `${reader}.readFixedArray(${length}, (_r) => ${readExpression(element, "_r", imports)})`;
+      return `${reader}.readFixedArray(${length}, (_r) => ${readExpression(element, "_r", imports, true)}, ${viewElementSize(element, imports)})`;
   }
 }
 
@@ -1759,6 +1976,7 @@ function writeStatement(
   writer: string,
   value: string,
   imports: ImportState,
+  bounded = false,
 ): void {
   switch (type.kind) {
     case TypeKind.BOOL: out.line(`${writer}.writeBool(${value});`); return;
@@ -1776,7 +1994,9 @@ function writeStatement(
     case TypeKind.FLOAT32: out.line(`${writer}.writeFloat32(${value});`); return;
     case TypeKind.FLOAT64: out.line(`${writer}.writeFloat64(${value});`); return;
     case TypeKind.BFLOAT16: out.line(`${writer}.writeBFloat16(${value});`); return;
-    case TypeKind.STRING: out.line(`${writer}.writeString(${value});`); return;
+    case TypeKind.STRING:
+      out.line(`${writer}.${bounded ? "writeStringBody" : "writeString"}(${value});`);
+      return;
     case TypeKind.UUID:
       imports.runtimeValues.add("BebopUUID");
       out.line(`BebopUUID.writeInto(${writer}, ${value});`);
@@ -1784,6 +2004,10 @@ function writeStatement(
     case TypeKind.TIMESTAMP: out.line(`${writer}.writeTimestamp(${value});`); return;
     case TypeKind.DURATION: out.line(`${writer}.writeDuration(${value});`); return;
     case TypeKind.ARRAY:
+      if (bounded && isDynamicBytes(type)) {
+        out.line(`${writer}.writeBytes(${value});`);
+        return;
+      }
       writeArrayStatement(out, required(type.arrayElement, "array missing element"), writer, value, imports);
       return;
     case TypeKind.FIXED_ARRAY:
@@ -1796,12 +2020,24 @@ function writeStatement(
         imports,
       );
       return;
-    case TypeKind.MAP:
-      out.block(`${writer}.writeDynamicMap(${value}, (_w, _k, _v) =>`, (body) => {
-        writeStatement(body, required(type.mapKey, "map missing key"), "_w", "_k", imports);
-        writeStatement(body, required(type.mapValue, "map missing value"), "_w", "_v", imports);
-      }, "});");
+    case TypeKind.MAP: {
+      const key = required(type.mapKey, "map missing key");
+      const mapped = required(type.mapValue, "map missing value");
+      const header = [
+        value,
+        wireKeyOrder(key),
+        String(viewElementSize(key, imports)),
+        String(viewElementSize(mapped, imports)),
+      ].join(", ");
+      out.block(`${writer}.writeDynamicMap(${header}, (_w, _k) =>`, (body) => {
+        writeStatement(body, key, "_w", "_k", imports, true);
+      }, "}, (_w, _v) => {");
+      out.indented((body) => {
+        writeStatement(body, mapped, "_w", "_v", imports, true);
+      });
+      out.line("});");
       return;
+    }
     case TypeKind.DEFINED:
       writeDefinedStatement(out, required(type.definedFqn, "defined type missing fqn"), writer, value, imports);
       return;
@@ -1851,8 +2087,8 @@ function writeArrayStatement(
     return;
   }
   out.block(`${writer}.writeDynamicArray(${value}, (_w, _v) =>`, (body) => {
-    writeStatement(body, element, "_w", "_v", imports);
-  }, "});");
+    writeStatement(body, element, "_w", "_v", imports, true);
+  }, `}, ${viewElementSize(element, imports)});`);
 }
 
 function writeFixedArrayStatement(
@@ -1871,11 +2107,9 @@ function writeFixedArrayStatement(
   imports.runtimeValues.add("BebopRuntimeError");
   out.line(`if (${value}.length !== ${length}) throw new BebopRuntimeError(\`expected fixed length ${length}, got \${${value}.length}\`);`);
   const index = temporary(imports, "i");
-  const item = temporary(imports, "item");
-  out.block(`for (let ${index} = 0; ${index} < ${value}.length; ${index}++)`, (body) => {
-    body.line(`const ${item} = ${value}[${index}]!;`);
-    writeStatement(body, element, writer, item, imports);
-  });
+  out.block(`${writer}.writeColumn(${length}, (${index}) =>`, (body) => {
+    writeStatement(body, element, writer, `${value}[${index}]!`, imports, true);
+  }, `}, ${viewElementSize(element, imports)});`);
 }
 
 function arrayWriteMethod(kind: TypeKind | undefined): string | undefined {
@@ -1901,6 +2135,7 @@ function writeAddSizeStatements(
   type: TypeDescriptor,
   value: string,
   imports: ImportState,
+  bounded = false,
 ): void {
   const scalar = fixedScalarSize(type.kind);
   if (scalar !== undefined) {
@@ -1910,7 +2145,7 @@ function writeAddSizeStatements(
   switch (type.kind) {
     case TypeKind.STRING:
       imports.runtimeValues.add("utf8ByteLength");
-      out.line(`size += 5 + utf8ByteLength(${value});`);
+      out.line(`size += ${bounded ? 1 : 5} + utf8ByteLength(${value});`);
       return;
     case TypeKind.UUID:
       out.line("size += 16;");
@@ -1922,6 +2157,10 @@ function writeAddSizeStatements(
       out.line("size += 12;");
       return;
     case TypeKind.ARRAY:
+      if (bounded && isDynamicBytes(type)) {
+        out.line(`size += ${value}.length;`);
+        return;
+      }
       writeAddArraySizeStatements(out, required(type.arrayElement, "array missing element"), value, imports);
       return;
     case TypeKind.FIXED_ARRAY:
@@ -1934,12 +2173,24 @@ function writeAddSizeStatements(
       );
       return;
     case TypeKind.MAP: {
+      const keyType = required(type.mapKey, "map missing key");
+      const valueType = required(type.mapValue, "map missing value");
+      let columns = 0;
+      if (viewElementSize(keyType, imports) === undefined) {
+        columns++;
+      }
+      if (viewElementSize(valueType, imports) === undefined) {
+        columns++;
+      }
       out.line("size += 4;");
+      if (columns > 0) {
+        out.line(`size += ${columns * 4} * ${value}.size;`);
+      }
       const key = temporary(imports, "key");
       const mapValue = temporary(imports, "value");
       out.block(`for (const [${key}, ${mapValue}] of ${value})`, (body) => {
-        writeAddSizeStatements(body, required(type.mapKey, "map missing key"), key, imports);
-        writeAddSizeStatements(body, required(type.mapValue, "map missing value"), mapValue, imports);
+        writeAddSizeStatements(body, keyType, key, imports, true);
+        writeAddSizeStatements(body, valueType, mapValue, imports, true);
       });
       return;
     }
@@ -1994,11 +2245,14 @@ function writeAddArraySizeStatements(
     return;
   }
   out.line("size += 4;");
+  if (viewElementSize(element, imports) === undefined) {
+    out.line(`size += 4 * ${value}.length;`);
+  }
   const index = temporary(imports, "i");
   const item = temporary(imports, "item");
   out.block(`for (let ${index} = 0; ${index} < ${value}.length; ${index}++)`, (body) => {
     body.line(`const ${item} = ${value}[${index}]!;`);
-    writeAddSizeStatements(body, element, item, imports);
+    writeAddSizeStatements(body, element, item, imports, true);
   });
 }
 
@@ -2016,11 +2270,14 @@ function writeAddFixedArraySizeStatements(
     out.line(`size += ${length * scalar};`);
     return;
   }
+  if (viewElementSize(element, imports) === undefined) {
+    out.line(`size += ${4 * length};`);
+  }
   const index = temporary(imports, "i");
   const item = temporary(imports, "item");
   out.block(`for (let ${index} = 0; ${index} < ${value}.length; ${index}++)`, (body) => {
     body.line(`const ${item} = ${value}[${index}]!;`);
-    writeAddSizeStatements(body, element, item, imports);
+    writeAddSizeStatements(body, element, item, imports, true);
   });
 }
 
@@ -2193,7 +2450,7 @@ const runtimeModuleSymbols = {
   temporal: ["BebopDuration", "BebopTimestamp"],
   uuid: ["BebopUUID"],
   view: ["BebopArrayView", "BebopMapView", "BebopStringView", "BebopViewReader", "readMessageField"],
-  wire: ["BebopReader", "BebopReaderOptions", "BebopWriter", "utf8ByteLength"],
+  wire: ["BebopColumn", "BebopReader", "BebopReaderOptions", "BebopWriter", "utf8ByteLength"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 const runtimeModuleBySymbol = new Map<string, string>();

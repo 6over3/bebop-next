@@ -154,16 +154,28 @@ constexpr std::string_view kText =
 
 std::span<const std::byte> WriteRecord(
     bebop::Writer& writer, std::uint8_t tag) {
-  Check(writer.Write(std::uint32_t{2}).has_value());
-  Check(writer.WriteString(kText).has_value());
-  Check(writer.WriteString(kText).has_value());
-  Check(writer.WriteString(kText).has_value());
-  Check(writer.WriteString(kText).has_value());
+  const auto writeNames = [&](bool dynamic) {
+    if (dynamic) {
+      Check(writer.Write(std::uint32_t{2}).has_value());
+    }
+    auto names = bebop::internal::BeginBoundaries(writer, 2);
+    Check(names.has_value());
+    Check(writer.WriteStringBody(kText).has_value());
+    Check(names->Mark(writer, 1).has_value());
+    Check(writer.WriteStringBody(kText).has_value());
+    Check(names->Finish(writer).has_value());
+  };
+  writeNames(true);
+  writeNames(false);
   Check(writer.Write(std::uint32_t{1}).has_value());
-  Check(writer.WriteString(kText).has_value());
-  Check(writer.Write(std::uint32_t{2}).has_value());
-  Check(writer.WriteString(kText).has_value());
-  Check(writer.WriteString(kText).has_value());
+  auto keys = bebop::internal::BeginBoundaries(writer, 1);
+  Check(keys.has_value());
+  Check(writer.WriteStringBody(kText).has_value());
+  Check(keys->Finish(writer).has_value());
+  auto values = bebop::internal::BeginBoundaries(writer, 1);
+  Check(values.has_value());
+  writeNames(true);
+  Check(values->Finish(writer).has_value());
   Check(writer.Write(tag).has_value());
   if (tag == 0) {
     Check(writer.WriteString(kText).has_value());

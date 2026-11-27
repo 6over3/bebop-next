@@ -96,13 +96,7 @@ void CheckViewNames() {
   Check(bytes.has_value());
   auto view = naming::ViewNamesView::Parse(*bytes);
   Check(view && view->encoded_field() == "packet");
-  Check(view->view_index_field().At(1) == "last" && view->Index_field() == 19);
-  std::array<std::size_t, 64> words;
-  bebop::IndexBuffer buffer(words);
-  auto cached = view->Index(buffer);
-  Check(cached && cached->encoded_field() == "packet");
-  Check(cached->view_index_field().At(1) == "last");
-  Check(cached->Index_field() == 19);
+  Check(view->view_index_().At(1) == "last" && view->Index() == 19);
 }
 
 void CheckAllocatorNames() {

@@ -152,7 +152,7 @@ enum GenerateMessage {
             decodeBody.append("var \(f.swiftName): \(f.swiftType)? = nil")
         }
         for f in wireFields {
-            let readExpr = try TypeMapper.readExpression(for: f.type, reader: "fieldReader")
+            let readExpr = try TypeMapper.readExpression(for: f.type, reader: "fieldReader", bounded: true)
             decodeBody.append("try withField(\(f.index)) { fieldReader in")
             decodeBody.append(indent("\(f.swiftName) = \(readExpr)"))
             decodeBody.append("}")
@@ -173,28 +173,29 @@ enum GenerateMessage {
             "\(vis)static func decode(from reader: inout BebopReader) throws -> \(name) {\n\(decodeBodyStr)\n}"
         )
 
-        // encode
-        var encodeBody: [String] = [
-            "// @@bebop_insertion_point(encode_start:\(defName))",
-            "let payloadStart = writer.beginMessage()",
-        ]
-        if !wireFields.isEmpty {
-            encodeBody.append("var tags = InlineArray<\(wireFields.count), UInt8> { _ in 0 }")
-            encodeBody.append("var offsets = InlineArray<\(wireFields.count), UInt32> { _ in 0 }")
-            encodeBody.append("var fieldCount = 0")
-        }
-        for f in wireFields {
-            let writeExpr = try TypeMapper.writeExpression(for: f.type, value: "_v")
-            encodeBody.append(
-                "if let _v = \(f.swiftName) {\n    tags[fieldCount] = \(String(f.index))\n    offsets[fieldCount] = UInt32(writer.position - payloadStart)\n    fieldCount += 1\n\(indent(writeExpr))\n}"
-            )
-        }
+        var encodeBody = ["// @@bebop_insertion_point(encode_start:\(defName))"]
         if wireFields.isEmpty {
-            encodeBody.append("writer.endMessage(payloadStart: payloadStart)")
+            encodeBody.append("writer.beginMessage()")
         } else {
-            encodeBody.append(
-                "writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)"
-            )
+            encodeBody.append("var tags = InlineArray<\(wireFields.count), UInt8> { _ in 0 }")
+            encodeBody.append("var fieldCount = 0")
+            for field in wireFields {
+                encodeBody.append("if \(field.swiftName) != nil {")
+                encodeBody.append("    tags[fieldCount] = \(field.index)")
+                encodeBody.append("    fieldCount += 1")
+                encodeBody.append("}")
+            }
+            encodeBody.append("let _boundaries = writer.beginMessage(tags: tags, count: fieldCount)")
+            encodeBody.append("var _written = 0")
+            for field in wireFields {
+                let write = try TypeMapper.writeExpression(for: field.type, value: "_value", bounded: true)
+                encodeBody.append("if let _value = \(field.swiftName) {")
+                encodeBody.append("    writer.markBoundary(_written, in: _boundaries)")
+                encodeBody.append(indent(write))
+                encodeBody.append("    _written += 1")
+                encodeBody.append("}")
+            }
+            encodeBody.append("writer.endBoundaries(_boundaries)")
         }
         encodeBody.append("// @@bebop_insertion_point(encode_end:\(defName))")
         let encodeBodyStr = encodeBody.map { indent($0) }.joined(separator: "\n")
@@ -202,7 +203,7 @@ enum GenerateMessage {
 
         // encodedSize
         if wireFields.isEmpty {
-            body.append("\(vis)var encodedSize: Int { 5 }")
+            body.append("\(vis)var encodedSize: Int { 6 }")
         } else {
             var sizeBody = [
                 "var tags = InlineArray<\(wireFields.count), UInt8> { _ in 0 }",
@@ -210,7 +211,7 @@ enum GenerateMessage {
                 "var payloadSize = 0",
             ]
             for f in wireFields {
-                let sizeExpr = try TypeMapper.sizeExpression(for: f.type, value: "_v")
+                let sizeExpr = try TypeMapper.sizeExpression(for: f.type, value: "_v", bounded: true)
                 let needsValue = sizeExpr.contains("_v")
                 if needsValue {
                     sizeBody.append(
@@ -308,12 +309,12 @@ enum GenerateMessage {
                 viewBody.append("\(f.prefix)\(vis)var \(f.swiftName): \(viewType)? { nil }")
                 continue
             }
-            let readExpr = try TypeMapper.viewReadExpression(for: f.type, reader: "fieldReader")
+            let readExpr = try TypeMapper.viewReadExpression(for: f.type, reader: "fieldReader", bounded: true)
             viewBody.append(
                 """
                 \(f.prefix)\(vis)var \(f.swiftName): \(viewType)? {
                     get throws {
-                        try message.decodeField(\(f.index)) { fieldReader in
+                        try message.decodeField(\(f.index), validate: false) { fieldReader in
                 \(indent(readExpr, 3))
                         }
                     }
@@ -326,7 +327,7 @@ enum GenerateMessage {
             "\(vis)init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }"
         )
         viewBody.append(
-            "\(vis)init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }"
+            "\(vis)init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {\n                var reader = BebopViewReader(encoded, limits: limits)\n                self = try \(name).readView(from: &reader)\n                try reader.finish()\n            }"
         )
         let indexedInitBody = ["self.message = message"]
         let indexedInitBodyString = indexedInitBody.map { indent($0) }.joined(separator: "\n")
@@ -343,12 +344,24 @@ enum GenerateMessage {
         let viewBodyString = viewBody.map { indent($0) }.joined(separator: "\n\n")
         body.append("\(vis)struct View: BebopRecordView {\n\(viewBodyString)\n}")
 
-        body.append(
-            """
-            \(vis)static func readView(from reader: inout BebopViewReader) throws -> View {
-                try View(indexed: reader.readMessageView())
+        var readView = ["let message = try reader.readMessageView()"]
+        if !wireFields.isEmpty {
+            readView.append("if reader.validatesWire {")
+            for field in wireFields {
+                let read = try TypeMapper.viewReadExpression(
+                    for: field.type, reader: "_field", bounded: true
+                )
+                readView.append("    _ = try message.decodeField(\(field.index)) { _field in")
+                readView.append(indent(read, 2))
+                readView.append("    }")
             }
-            """)
+            readView.append("}")
+        }
+        readView.append("return View(indexed: message)")
+        let readViewBody = readView.map { indent($0) }.joined(separator: "\n")
+        body.append(
+            "\(vis)static func readView(from reader: inout BebopViewReader) throws -> View {\n\(readViewBody)\n}"
+        )
 
         body.append(try ReflectionGenerator.definition(
             def, name: defName, fqn: defFqn, kind: "message",

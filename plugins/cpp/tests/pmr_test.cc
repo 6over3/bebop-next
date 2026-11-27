@@ -203,7 +203,7 @@ void CheckRecursiveAllocation() {
     const auto nested = view->next()->encoded();
     const auto footer =
         static_cast<std::size_t>(nested.data() - storage.data()) +
-        nested.size() - 1;
+        std::size_t{4};
     storage[footer] = std::byte{255};
     const auto live_bytes = resource.live_bytes;
     auto failed =

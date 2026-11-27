@@ -66,7 +66,8 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
 
     @inlinable @inline(__always)
     mutating func ensureCapacity(for additional: Int) {
-        precondition(additional >= 0 && _count <= Int.max - additional, "BebopWriter size overflow")
+        precondition(additional >= 0 && UInt64(additional) <= UInt64(UInt32.max) - UInt64(_count),
+                     "BebopWriter size overflow")
         let required = _count + additional
         if _slowPath(required > capacity) {
             grow(to: required)
@@ -207,24 +208,22 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     // MARK: - String
 
     @inlinable
-    public mutating func writeString(_ value: String) {
+    public mutating func writeString(_ value: String, bounded: Bool = false) {
         var value = value
         value.withUTF8 { utf8 in
             let length = utf8.count
-            precondition(length <= Int(UInt32.max), "string exceeds uint32 length")
-            ensureCapacity(for: 4 + length + 1)
-            storage.storeBytes(
-                of: UInt32(length).littleEndian, toByteOffset: _count, as: UInt32.self
-            )
-            _count &+= 4
+            if !bounded {
+                writeUInt32(UInt32(length))
+            }
+            ensureCapacity(for: length + 1)
             if length > 0 {
                 (storage + _count).copyMemory(
                     from: UnsafeRawPointer(utf8.baseAddress!), byteCount: length
                 )
             }
-            _count &+= length
+            _count += length
             storage.storeBytes(of: 0 as UInt8, toByteOffset: _count, as: UInt8.self)
-            _count &+= 1
+            _count += 1
         }
     }
 
@@ -290,14 +289,21 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
         _count &+= byteCount
     }
 
-    /// Write a fixed-size `InlineArray` of non-trivial elements using a per-element closure.
-    @inlinable
-    public mutating func writeFixedInlineArray< let N: Int, T > (
-        _ array: InlineArray<N, T>,
-        _ body: (inout BebopWriter, T) -> Void
+    public mutating func writeFixedInlineArray<let N: Int, T>(
+        _ array: borrowing InlineArray<N, T>, variable: Bool,
+        _ encode: (inout BebopWriter, T) -> Void
     ) {
-        for i in 0 ..< N {
-            body(&self, array[i])
+        if variable, N != 0 {
+            let table = beginBoundaries(count: N)
+            for index in 0..<N {
+                encode(&self, array[index])
+                markBoundary(index + 1, in: table)
+            }
+            endBoundaries(table)
+        } else {
+            for index in 0..<N {
+                encode(&self, array[index])
+            }
         }
     }
 
@@ -339,39 +345,44 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
         _count &+= byteCount
     }
 
-    // MARK: - Collection helpers (closure-based, for nested containers)
-
-    /// Write each element of a collection using a per-element closure (no length prefix).
-    @inlinable
-    public mutating func writeFixedArray<C: Collection>(
-        _ values: C, _ body: (inout BebopWriter, C.Element) -> Void
+    mutating func writeColumn(
+        count: Int, variable: Bool, _ encode: (inout BebopWriter, Int) -> Void
     ) {
-        for value in values {
-            body(&self, value)
+        if variable, count != 0 {
+            let table = beginBoundaries(count: count)
+            for index in 0..<count {
+                encode(&self, index)
+                markBoundary(index + 1, in: table)
+            }
+            endBoundaries(table)
+        } else {
+            for index in 0..<count {
+                encode(&self, index)
+            }
         }
     }
 
-    /// Write a length-prefixed array using a per-element closure.
-    @inlinable
-    public mutating func writeDynamicArray<C: Collection>(
-        _ values: C, _ body: (inout BebopWriter, C.Element) -> Void
+    public mutating func writeDynamicArray<T>(
+        _ values: [T], variable: Bool, _ encode: (inout BebopWriter, T) -> Void
     ) {
-        precondition(values.count <= Int(UInt32.max), "array exceeds uint32 element count")
         writeUInt32(UInt32(values.count))
-        for value in values {
-            body(&self, value)
+        writeColumn(count: values.count, variable: variable) { writer, index in
+            encode(&writer, values[index])
         }
     }
 
-    /// Write a length-prefixed map using a per-entry closure.
-    @inlinable
     public mutating func writeDynamicMap<K, V>(
-        _ map: [K: V], _ body: (inout BebopWriter, K, V) -> Void
+        _ map: [K: V], variableKeys: Bool, variableValues: Bool,
+        less: (K, K) -> Bool, key: (inout BebopWriter, K) -> Void,
+        value: (inout BebopWriter, V) -> Void
     ) {
-        precondition(map.count <= Int(UInt32.max), "map exceeds uint32 entry count")
         writeUInt32(UInt32(map.count))
-        for (k, v) in map {
-            body(&self, k, v)
+        let entries = map.sorted { less($0.key, $1.key) }
+        writeColumn(count: entries.count, variable: variableKeys) { writer, index in
+            key(&writer, entries[index].key)
+        }
+        writeColumn(count: entries.count, variable: variableValues) { writer, index in
+            value(&writer, entries[index].value)
         }
     }
 
@@ -400,94 +411,33 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     @inlinable @inline(__always)
     public var position: Int { _count }
 
-    /// Begins an indexed message and returns its payload start.
-    @inlinable
-    public mutating func beginMessage() -> Int {
+    public mutating func beginMessage() {
         writeUInt32(0)
-        return _count
+        writeUInt16(0)
     }
 
-    /// Finishes an empty indexed message.
-    @inlinable
-    public mutating func endMessage(payloadStart: Int) {
-        precondition(_count == payloadStart, "empty message contains payload bytes")
-        writeByte(0)
-        endLengthPrefixedValue(at: payloadStart - 4)
-    }
-
-    /// Appends the indexed-message boundaries and directory, then fills its length prefix.
-    public mutating func endMessage<let N: Int>(
-        payloadStart: Int,
-        tags: borrowing InlineArray<N, UInt8>,
-        offsets: borrowing InlineArray<N, UInt32>,
-        count: Int
-    ) {
+    public mutating func beginMessage<let N: Int>(
+        tags: borrowing InlineArray<N, UInt8>, count: Int
+    ) -> BebopBoundaryWriter {
         precondition(count >= 0 && count <= N)
-        precondition(payloadStart >= 4 && payloadStart <= _count)
-        let payloadSize = _count - payloadStart
-        precondition(payloadSize <= Int(UInt32.max))
-        let tagValues = tags.span
-        let offsetValues = offsets.span
-        if count == 0 {
-            precondition(payloadSize == 0, "empty message contains payload bytes")
-        } else {
-            precondition(offsetValues[0] == 0)
-        }
-        for index in 0..<count {
-            precondition(Int(offsetValues[index]) <= payloadSize)
-            if index > 0 {
-                precondition(tagValues[index] > tagValues[index - 1])
-                precondition(offsetValues[index] >= offsetValues[index - 1])
-            }
-        }
-
-        let width = payloadSize <= 255 ? 1 : payloadSize <= 65_535 ? 2 : 4
-        let directory = BebopMessageLayout.directoryLayout(tags: tagValues, count: count)
-        ensureCapacity(for: max(0, count - 1) * width + directory.size + 1)
-        if count > 1 {
-            for index in 1..<count { writeOffset(offsetValues[index], width: width) }
-        }
-
-        switch directory.kind {
-        case 0:
-            break
-        case 1...3:
-            for index in 0..<count { writeByte(tagValues[index]) }
-        case 4...6:
+        let values = tags.span
+        let blocks = BebopMessageLayout.blockMask(tags: values, count: count)
+        let position = beginLengthPrefixedValue()
+        writeByte(UInt8(count))
+        writeByte(blocks)
+        var next = 0
+        for block in UInt8(0)..<8 where blocks & (1 << block) != 0 {
+            let first = block * 32 + 1
+            let rank = next
             var mask: UInt32 = 0
-            for index in 0..<count { mask |= 1 << UInt32(tagValues[index] - 1) }
-            writeOffset(mask, width: directory.size)
-        case 7:
-            var next = 0
-            var rank: UInt8 = 0
-            for block in UInt8(0)..<8 where directory.blockMask & (1 << block) != 0 {
-                var mask: UInt32 = 0
-                let firstTag = block * 32 + 1
-                let limit = UInt16(firstTag) + 32
-                while next < count, UInt16(tagValues[next]) < limit {
-                    mask |= 1 << UInt32(tagValues[next] - firstTag)
-                    next += 1
-                }
-                writeByte(rank)
-                writeUInt32(mask)
-                rank += UInt8(mask.nonzeroBitCount)
+            while next < count, Int(values[next]) < Int(first) + 32 {
+                mask |= 1 << (values[next] - first)
+                next += 1
             }
-            writeByte(directory.blockMask)
-        default:
-            preconditionFailure("invalid indexed-message directory")
+            writeByte(UInt8(rank))
+            writeUInt32(mask)
         }
-        let widthCode: UInt8 = width == 1 ? 0 : width == 2 ? 1 : 2
-        writeByte(directory.kind << 2 | widthCode)
-        endLengthPrefixedValue(at: payloadStart - 4)
-    }
-
-    @inline(__always)
-    private mutating func writeOffset(_ value: UInt32, width: Int) {
-        switch width {
-        case 1: writeByte(UInt8(truncatingIfNeeded: value))
-        case 2: writeUInt16(UInt16(truncatingIfNeeded: value))
-        default: writeUInt32(value)
-        }
+        return reserveBoundaries(count: count, sizePosition: position)
     }
 
     /// Begins a non-indexed, length-prefixed value and returns its reservation.

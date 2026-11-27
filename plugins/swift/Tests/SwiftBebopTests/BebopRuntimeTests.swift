@@ -527,67 +527,52 @@ private func roundTrip<T>(
 private func indexedMessage(tags sourceTags: [UInt8], fieldLengths: [Int]) -> [UInt8] {
     precondition(sourceTags.count == fieldLengths.count && sourceTags.count <= 4)
     var writer = BebopWriter()
-    let payloadStart = writer.beginMessage()
-    if sourceTags.isEmpty {
-        writer.endMessage(payloadStart: payloadStart)
-        return writer.toBytes()
-    }
-
     var tags = InlineArray<4, UInt8> { _ in 0 }
-    var offsets = InlineArray<4, UInt32> { _ in 0 }
     for index in sourceTags.indices {
         tags[index] = sourceTags[index]
-        offsets[index] = UInt32(writer.position - payloadStart)
+    }
+    let table = writer.beginMessage(tags: tags, count: sourceTags.count)
+    for index in sourceTags.indices {
         for byte in 0..<fieldLengths[index] {
             writer.writeByte(sourceTags[index] &+ UInt8(truncatingIfNeeded: byte))
         }
+        writer.markBoundary(index + 1, in: table)
     }
-    writer.endMessage(
-        payloadStart: payloadStart,
-        tags: tags,
-        offsets: offsets,
-        count: sourceTags.count)
+    writer.endBoundaries(table)
     return writer.toBytes()
 }
 
-@Test func indexedMessageDirectoryLayoutsAndLookup() throws {
+@Test func messageTagBlocksAndLookup() throws {
     let layouts: [([UInt8], UInt8)] = [
         ([], 0),
-        ([200], 1),
-        ([9, 200], 2),
-        ([9, 17, 200], 3),
-        ([1, 8], 4),
-        ([1, 9], 5),
-        ([1, 9, 17, 32], 6),
-        ([1, 33, 65, 200], 7),
+        ([200], 0x40),
+        ([9, 200], 0x41),
+        ([1, 9, 17, 32], 1),
+        ([1, 33, 65, 255], 0x87),
     ]
-
-    for (tags, kind) in layouts {
-        let encoded = indexedMessage(tags: tags, fieldLengths: Array(repeating: 1, count: tags.count))
-        let view = try BebopMessageView(encoded)
-        #expect(encoded.last! >> 2 == kind)
+    for (tags, blocks) in layouts {
+        let bytes = indexedMessage(tags: tags, fieldLengths: Array(repeating: 1, count: tags.count))
+        let view = try BebopMessageView(bytes)
+        #expect(bytes[5] == blocks)
         for tag in tags {
             #expect(view.field(tag)?.first == tag)
         }
-        #expect(view.field(255) == nil)
+        #expect(view.field(254) == nil)
     }
 }
 
 @Test func indexedMessageMatchesReferenceWireBytes() {
-    let encoded = indexedMessage(tags: [1, 8], fieldLengths: [1, 1])
-    #expect(encoded == [5, 0, 0, 0, 1, 8, 1, 0x81, 0x10])
+    let bytes = indexedMessage(tags: [1, 8], fieldLengths: [1, 1])
+    #expect(bytes == [2, 0, 0, 0, 2, 1, 0, 0x81, 0, 0, 0, 1, 0, 0, 0, 1, 8])
 }
 
-@Test func indexedMessageBoundaryWidthsAndSize() throws {
-    for (payloadSize, widthCode) in [(255, UInt8(0)), (256, 1), (65_535, 1), (65_536, 2)] {
-        let encoded = indexedMessage(tags: [1], fieldLengths: [payloadSize])
-        #expect(encoded.last! & 3 == widthCode)
-        #expect(try BebopMessageView(encoded).field(1)?.count == payloadSize)
-
-        let tags = InlineArray<1, UInt8> { _ in 1 }
-        #expect(
-            encoded.count
-                == BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: 1))
+@Test func indexedMessageBoundaryOffsetsAndSize() throws {
+    for length in [0, 255, 256, 65_535, 65_536] {
+        let bytes = indexedMessage(tags: [1, 2], fieldLengths: [length, 2])
+        let view = try BebopMessageView(bytes)
+        #expect(view.field(1)?.count == length)
+        #expect(view.field(2)?.count == 2)
+        #expect(bytes.count == 17 + length)
     }
 }
 
@@ -597,12 +582,12 @@ private func indexedMessage(tags sourceTags: [UInt8], fieldLengths: [Int]) -> [U
     let field = try #require(message.field(1))
     let originalAddress = encoded.withUnsafeBytes { $0.baseAddress! }
     let fieldAddress = field.withUnsafeBytes { $0.baseAddress! }
-    #expect(fieldAddress == originalAddress + 4)
+    #expect(fieldAddress == originalAddress + 20)
 }
 
 @Test func indexedMessageRejectsMalformedMetadata() throws {
     var encoded = indexedMessage(tags: [1, 33], fieldLengths: [4, 2])
-    encoded[encoded.count - 1] |= 0x80
+    encoded[11] += 1
     #expect(throws: BebopDecodingError.malformedMessage) {
         try BebopMessageView(encoded)
     }
@@ -632,10 +617,10 @@ private func indexedMessage(tags sourceTags: [UInt8], fieldLengths: [Int]) -> [U
     let bytes: [UInt8] = []
     let values = try bytes.withUnsafeBytes { buffer in
         var reader = BebopReader(data: buffer)
-        return try reader.readFixedArray(3) { _ in 42 }
+        return try reader.readFixedInlineArray(stride: 0) { _ in 42 } as InlineArray<3, Int>
     }
 
-    #expect(values == [42, 42, 42])
+    #expect((0..<3).map { values[$0] } == [42, 42, 42])
 }
 
 // MARK: - Skip

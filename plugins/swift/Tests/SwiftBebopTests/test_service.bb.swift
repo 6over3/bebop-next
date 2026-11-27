@@ -30,20 +30,25 @@ public struct EchoRequest: BebopRecord, BebopFieldVisitable {
 
     public static func decode(from reader: inout BebopReader) throws -> EchoRequest {
         // @@bebop_insertion_point(decode_start:EchoRequest)
-        let value = try reader.readString()
+        let _layout = try reader.readStructLayout(segments: 1)
+        let value = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readString(bounded: true)
+        }
         // @@bebop_insertion_point(decode_end:EchoRequest)
         return EchoRequest(value: value)
     }
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:EchoRequest)
-        writer.writeString(value)
+        let _boundaries = writer.beginBoundaries(count: 1)
+        writer.writeString(value, bounded: true)
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:EchoRequest)
     }
 
     public var encodedSize: Int {
-        var size = 0
-        size += (4 + value.utf8.count + 1)
+        var size = 4
+        size += (1 + value.utf8.count)
         return size
     }
 
@@ -78,7 +83,10 @@ public struct EchoRequest: BebopRecord, BebopFieldVisitable {
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let _bebopRecordStart = reader.position
-        let value = try reader.readStringView()
+        let _layout = try reader.readStructLayout(segments: 1)
+        let value = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readStringView(bounded: true)
+        }
         return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, value: value)
     }
 
@@ -127,20 +135,25 @@ public struct EchoResponse: BebopRecord, BebopFieldVisitable {
 
     public static func decode(from reader: inout BebopReader) throws -> EchoResponse {
         // @@bebop_insertion_point(decode_start:EchoResponse)
-        let value = try reader.readString()
+        let _layout = try reader.readStructLayout(segments: 1)
+        let value = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readString(bounded: true)
+        }
         // @@bebop_insertion_point(decode_end:EchoResponse)
         return EchoResponse(value: value)
     }
 
     public func encode(to writer: inout BebopWriter) {
         // @@bebop_insertion_point(encode_start:EchoResponse)
-        writer.writeString(value)
+        let _boundaries = writer.beginBoundaries(count: 1)
+        writer.writeString(value, bounded: true)
+        writer.endBoundaries(_boundaries)
         // @@bebop_insertion_point(encode_end:EchoResponse)
     }
 
     public var encodedSize: Int {
-        var size = 0
-        size += (4 + value.utf8.count + 1)
+        var size = 4
+        size += (1 + value.utf8.count)
         return size
     }
 
@@ -175,7 +188,10 @@ public struct EchoResponse: BebopRecord, BebopFieldVisitable {
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let _bebopRecordStart = reader.position
-        let value = try reader.readStringView()
+        let _layout = try reader.readStructLayout(segments: 1)
+        let value = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
+            try _field.readStringView(bounded: true)
+        }
         return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, value: value)
     }
 

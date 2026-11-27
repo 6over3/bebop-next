@@ -219,22 +219,8 @@ if (auto grid = view->grid()) {
 }
 ```
 
-```cpp
-// Scratch for duplicate-key checks on unsorted maps; default: 256 entries.
-std::array<std::size_t, 1024> key_offsets;
-auto view = game::SnapshotView::Parse(encoded, {}, key_offsets);
-```
-
-```cpp
-std::array<std::size_t, 8192> index_storage;
-bebop::IndexBuffer index(index_storage);
-auto cached = view->Index(index);  // Same view type; includes nested values.
-assert(cached);
-```
-
-Views borrow the packet and any supplied index storage. Keep both alive and
-unchanged. Without an index, variable-size array access and map lookup scan.
-Parsing, indexing, and access do not allocate.
+Keep the packet alive and unchanged while using its views. Array access uses
+wire offsets. Map lookup uses binary search over the encoded keys.
 
 ## PMR records
 

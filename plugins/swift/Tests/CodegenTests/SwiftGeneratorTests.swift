@@ -24,7 +24,7 @@ struct SwiftGeneratorTests {
         let definitionMap = try buildDefinitionMap([schema])
         let generator = SwiftGenerator(options: options, compilerVersion: nil)
         return try NamingPolicy.$fqnMap.withValue(fqnMap) {
-            try GenerateService.$definitionMap.withValue(definitionMap) {
+            try TypeMapper.$definitionMap.withValue(definitionMap) {
                 try generator.generate(schema: schema)
             }
         }
@@ -266,8 +266,8 @@ struct SwiftGeneratorTests {
             ))
         #expect(code.contains("public let name: String"))
         #expect(code.contains("public let id: UInt32"))
-        #expect(code.contains("var size = 0"))
-        #expect(code.contains("size += (4 + name.utf8.count + 1)"))
+        #expect(code.contains("var size = 4"))
+        #expect(code.contains("size += (1 + name.utf8.count)"))
         #expect(code.contains("size += 4"))
     }
 
@@ -317,7 +317,7 @@ struct SwiftGeneratorTests {
         #expect(code.contains("public let items: [Int32]"))
         #expect(code.contains("readLengthPrefixedArray"))
         #expect(code.contains("writeLengthPrefixedArray"))
-        #expect(code.contains("readContiguousArrayView(elementSize: 4)"))
+        #expect(code.contains("readArrayView(stride: 4, trivial: true)"))
     }
 
     @Test func boolArraysUseValidatedElementReads() throws {
@@ -337,11 +337,11 @@ struct SwiftGeneratorTests {
                 )
             )
         )
-        #expect(code.contains("readDynamicArray { _elementReader0 in"))
+        #expect(code.contains("readDynamicArray(stride: 1) { _elementReader0 in"))
         #expect(code.contains("try _elementReader0.readBool()"))
-        #expect(code.contains("writeDynamicArray(values) { _elementWriter0, _element0 in"))
+        #expect(code.contains("writeDynamicArray(values, variable: false) { _elementWriter0, _element0 in"))
         #expect(code.contains("_elementWriter0.writeBool(_element0)"))
-        #expect(!code.contains("readContiguousArrayView"))
+        #expect(code.contains("readArrayView(stride: 1, trivial: false)"))
     }
 
     @Test func structMapField() throws {
@@ -546,8 +546,8 @@ struct SwiftGeneratorTests {
         #expect(code.contains("return try reader.readMessage { withField in"))
         #expect(code.contains("tags[fieldCount] = 1"))
         #expect(code.contains("tags[fieldCount] = 2"))
-        #expect(code.contains("writer.beginMessage()"))
-        #expect(code.contains("writer.endMessage("))
+        #expect(code.contains("writer.beginMessage(tags: tags, count: fieldCount)"))
+        #expect(code.contains("writer.endBoundaries("))
         #expect(code.contains("BebopMessageLayout.encodedSize"))
         #expect(code.contains("public struct View: BebopRecordView"))
         #expect(code.contains("public var url: BebopStringView?"))
@@ -578,7 +578,7 @@ struct SwiftGeneratorTests {
         #expect(code.contains("public struct Ping: BebopRecord"))
         // Empty indexed message: 4-byte length + 1-byte directory control = 5.
         #expect(code.contains("encodedSize: Int"))
-        #expect(code.contains("5"))
+        #expect(code.contains("encodedSize: Int { 6 }"))
     }
 
     @Test func messageDeprecatedField() throws {
