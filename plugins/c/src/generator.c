@@ -6889,6 +6889,25 @@ static void gen_struct_view_getter(
   emit_nl(ctx);
 }
 
+static bool view_scalar_can_copy(bebop_type_kind_t kind)
+{
+  switch (kind) {
+    case BEBOP_TYPE_BYTE:
+    case BEBOP_TYPE_INT8:
+    case BEBOP_TYPE_INT16:
+    case BEBOP_TYPE_UINT16:
+    case BEBOP_TYPE_INT32:
+    case BEBOP_TYPE_UINT32:
+    case BEBOP_TYPE_INT64:
+    case BEBOP_TYPE_UINT64:
+    case BEBOP_TYPE_FLOAT32:
+    case BEBOP_TYPE_FLOAT64:
+      return true;
+    default:
+      return false;
+  }
+}
+
 static void gen_column_accessor(
     gen_ctx_t* ctx, const char* name, const bebop_descriptor_type_t* type, const char* output_type
 )
@@ -6900,18 +6919,42 @@ static void gen_column_accessor(
       output_type
   );
   ctx->indent++;
+  const bool copy_scalar = view_scalar_can_copy(bebop_descriptor_type_kind(type));
+  const char* slice_fn = "bebop_column_at";
+  if (copy_scalar) {
+    slice_fn = "bebop_packed_column_slice";
+  }
   emit(ctx, "Bebop_View slice;");
   emit(
       ctx,
-      "Bebop_Result r = bebop_column_at(column, index, %u, &slice);",
+      "Bebop_Result r = %s(column, index, %u, &slice);",
+      slice_fn,
       view_fixed_wire_size(ctx, type)
   );
   emit(ctx, "if (r != BEBOP_RESULT_OK) return r;");
+  if (copy_scalar) {
+    emit(ctx, "#if BEBOP_WIRE_ASSUME_LE");
+    emit(ctx, "if (!out) {");
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_NULL;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "if (slice.length != sizeof(*out)) {");
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_MALFORMED;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "memcpy(out, slice.data, sizeof(*out));");
+    emit(ctx, "#else");
+  }
   emit(ctx, "Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};");
   emit(ctx, "Bebop_Reader *rd = &reader;");
   int unique = 0;
   gen_view_read_value(ctx, type, "out", &unique, true, false);
   emit(ctx, "if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;");
+  if (copy_scalar) {
+    emit(ctx, "#endif");
+  }
   emit(ctx, "return BEBOP_RESULT_OK;");
   ctx->indent--;
   emit(ctx, "}");
@@ -7086,11 +7129,17 @@ static void gen_container_view_accessors(
         value_type
     );
     ctx->indent++;
+    const bebop_type_kind_t key_kind = bebop_descriptor_type_kind(key);
+    const char* find_key = "bebop_wire_find_map_key";
+    if (key_kind == BEBOP_TYPE_BOOL || view_scalar_can_copy(key_kind)) {
+      find_key = "bebop_packed_map_key_index";
+    }
     emit(ctx, "uint32_t index;");
     emit(
         ctx,
-        "if (!out || !bebop_wire_find_map_key(&view, %s, &key, &index)) {",
-        map_key(bebop_descriptor_type_kind(key))
+        "if (!out || !%s(&view, %s, &key, &index)) {",
+        find_key,
+        map_key(key_kind)
     );
     ctx->indent++;
     emit(ctx, "return false;");

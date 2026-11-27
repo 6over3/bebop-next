@@ -231,6 +231,11 @@ static void test_sorted_map_views(void)
   TEST_ASSERT_FALSE(MapCollections_fixed_find(fixed, -2, &score));
   TEST_ASSERT_FALSE(MapCollections_fixed_find(fixed, 8, &score));
   TEST_ASSERT_FALSE(MapCollections_fixed_find((Bebop_MapView) {0}, 0, &score));
+  Bebop_MapView truncated = fixed;
+  truncated.values.elements.length--;
+  score = 42;
+  TEST_ASSERT_FALSE(MapCollections_fixed_find(truncated, INT32_MAX, &score));
+  TEST_ASSERT_EQUAL_UINT64(42, score);
 
   const Bebop_MapView variable = MapCollections_variable(view);
   for (uint32_t i = 0; i < 3; ++i) {

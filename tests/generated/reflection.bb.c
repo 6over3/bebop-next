@@ -1794,12 +1794,22 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_integers(Reflection_
 
 static Bebop_Result Reflection_ArrayContainer_view_integers_value_at(const Bebop_SequenceView *column, uint32_t index, int32_t *out) {
     Bebop_View slice;
-    Bebop_Result r = bebop_column_at(column, index, 4, &slice);
+    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
     if (r != BEBOP_RESULT_OK) return r;
+    #if BEBOP_WIRE_ASSUME_LE
+    if (!out) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (slice.length != sizeof(*out)) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    memcpy(out, slice.data, sizeof(*out));
+    #else
     Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
     if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+    #endif
     return BEBOP_RESULT_OK;
 }
 
@@ -2055,12 +2065,22 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_FixedArrayContainer_coords(Reflecti
 
 static Bebop_Result Reflection_FixedArrayContainer_view_coords_value_at(const Bebop_SequenceView *column, uint32_t index, float *out) {
     Bebop_View slice;
-    Bebop_Result r = bebop_column_at(column, index, 4, &slice);
+    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
     if (r != BEBOP_RESULT_OK) return r;
+    #if BEBOP_WIRE_ASSUME_LE
+    if (!out) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (slice.length != sizeof(*out)) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    memcpy(out, slice.data, sizeof(*out));
+    #else
     Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_f32(rd, out)) != BEBOP_RESULT_OK) return r;
     if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+    #endif
     return BEBOP_RESULT_OK;
 }
 
@@ -2425,12 +2445,22 @@ BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_string_to_int(Reflection_Ma
 
 static Bebop_Result Reflection_MapContainer_view_string_to_int_value_at(const Bebop_SequenceView *column, uint32_t index, int32_t *out) {
     Bebop_View slice;
-    Bebop_Result r = bebop_column_at(column, index, 4, &slice);
+    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
     if (r != BEBOP_RESULT_OK) return r;
+    #if BEBOP_WIRE_ASSUME_LE
+    if (!out) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (slice.length != sizeof(*out)) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    memcpy(out, slice.data, sizeof(*out));
+    #else
     Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
     if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+    #endif
     return BEBOP_RESULT_OK;
 }
 
@@ -2521,12 +2551,22 @@ static Bebop_Result Reflection_MapContainer_view_int_to_point_value_at(const Beb
 
 static Bebop_Result Reflection_MapContainer_view_int_to_point_key_at(const Bebop_SequenceView *column, uint32_t index, int32_t *out) {
     Bebop_View slice;
-    Bebop_Result r = bebop_column_at(column, index, 4, &slice);
+    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
     if (r != BEBOP_RESULT_OK) return r;
+    #if BEBOP_WIRE_ASSUME_LE
+    if (!out) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (slice.length != sizeof(*out)) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    memcpy(out, slice.data, sizeof(*out));
+    #else
     Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
     if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
+    #endif
     return BEBOP_RESULT_OK;
 }
 
@@ -2559,7 +2599,7 @@ BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContaine
 
 BEBOP_WIRE_HOT bool Reflection_MapContainer_int_to_point_find(Bebop_MapView view, int32_t key, Reflection_Point_View *out) {
     uint32_t index;
-    if (!out || !bebop_wire_find_map_key(&view, BEBOP_MAP_KEY_I32, &key, &index)) {
+    if (!out || !bebop_packed_map_key_index(&view, BEBOP_MAP_KEY_I32, &key, &index)) {
         return false;
     }
     return Reflection_MapContainer_view_int_to_point_value_at(&view.values, index, out) == BEBOP_RESULT_OK;

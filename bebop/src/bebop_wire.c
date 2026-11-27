@@ -77,42 +77,6 @@ static uint32_t bebop_wire_ctz32(uint32_t value)
 #endif
 }
 
-static uint16_t bebop_wire_load_u16(const uint8_t* data)
-{
-#if BEBOP_WIRE_ASSUME_LE
-  uint16_t value;
-  memcpy(&value, data, sizeof(value));
-  return value;
-#else
-  return (uint16_t)((uint16_t)data[0] | ((uint16_t)data[1] << 8));
-#endif
-}
-
-static uint32_t bebop_wire_load_u32(const uint8_t* data)
-{
-#if BEBOP_WIRE_ASSUME_LE
-  uint32_t value;
-  memcpy(&value, data, sizeof(value));
-  return value;
-#else
-  return (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16)
-      | ((uint32_t)data[3] << 24);
-#endif
-}
-
-static uint64_t bebop_wire_load_u64(const uint8_t* data)
-{
-#if BEBOP_WIRE_ASSUME_LE
-  uint64_t value;
-  memcpy(&value, data, sizeof(value));
-  return value;
-#else
-  const uint32_t low = bebop_wire_load_u32(data);
-  const uint32_t high = bebop_wire_load_u32(data + sizeof(low));
-  return (uint64_t)low | ((uint64_t)high << 32);
-#endif
-}
-
 static void bebop_wire_store_u32(uint8_t* data, uint32_t value)
 {
 #if BEBOP_WIRE_ASSUME_LE
@@ -235,24 +199,11 @@ Bebop_Result bebop_column_at(
     const Bebop_SequenceView* column, uint32_t index, uint32_t stride, Bebop_View* out
 )
 {
-  if (!column || !out) {
-    return BEBOP_RESULT_NULL;
-  }
-  if (index >= column->count) {
-    return BEBOP_RESULT_INVALID;
-  }
-  if (column->end_offsets) {
+  if (column && column->end_offsets) {
     const Bebop_BoundaryTable table = {column->elements, column->end_offsets, column->count};
     return bebop_boundary_table_at(&table, index, out);
   }
-  const uint64_t start = (uint64_t)index * stride;
-  if (!column->elements.data || start > column->elements.length
-      || stride > column->elements.length - start)
-  {
-    return BEBOP_RESULT_MALFORMED;
-  }
-  *out = (Bebop_View) {column->elements.data + (size_t)start, stride};
-  return BEBOP_RESULT_OK;
+  return bebop_packed_column_slice(column, index, stride, out);
 }
 
 static bool bebop_message_masks(
@@ -404,6 +355,9 @@ bool bebop_wire_find_map_key(
     const Bebop_MapView* map, Bebop_MapKeyKind kind, const void* key, uint32_t* index
 )
 {
+  if (kind <= BEBOP_MAP_KEY_U64) {
+    return bebop_packed_map_key_index(map, kind, key, index);
+  }
   if (!map || !key || !index || map->count == 0 || map->count != map->keys.count
       || !map->keys.elements.data)
   {
@@ -418,49 +372,9 @@ bool bebop_wire_find_map_key(
   const uint8_t* keys = map->keys.elements.data;
   const uint32_t count = map->count;
 
-#define BEBOP_FIND_PACKED_KEY(key_kind, type, width, load) \
-  case key_kind: { \
-    if (count > map->keys.elements.length / width) { \
-      return false; \
-    } \
-    const type target = *(const type*)key; \
-    uint32_t rank = 0; \
-    uint32_t length = count; \
-    while (length > 1) { \
-      const uint32_t half = length / 2; \
-      const uint32_t middle = rank + half; \
-      if ((type)load(keys + (size_t)middle * width) <= target) { \
-        rank = middle; \
-      } \
-      length -= half; \
-    } \
-    if ((type)load(keys + (size_t)rank * width) != target) { \
-      return false; \
-    } \
-    *index = rank; \
-    return true; \
+  if (kind != BEBOP_MAP_KEY_I128 && kind != BEBOP_MAP_KEY_U128 && kind != BEBOP_MAP_KEY_UUID) {
+    return false;
   }
-#define BEBOP_LOAD_KEY_BYTE(data) (*(data))
-  switch (kind) {
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_BOOL, bool, 1, BEBOP_LOAD_KEY_BYTE)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I8, int8_t, 1, BEBOP_LOAD_KEY_BYTE)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U8, uint8_t, 1, BEBOP_LOAD_KEY_BYTE)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I16, int16_t, 2, bebop_wire_load_u16)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U16, uint16_t, 2, bebop_wire_load_u16)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I32, int32_t, 4, bebop_wire_load_u32)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U32, uint32_t, 4, bebop_wire_load_u32)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_I64, int64_t, 8, bebop_wire_load_u64)
-    BEBOP_FIND_PACKED_KEY(BEBOP_MAP_KEY_U64, uint64_t, 8, bebop_wire_load_u64)
-    case BEBOP_MAP_KEY_I128:
-    case BEBOP_MAP_KEY_U128:
-    case BEBOP_MAP_KEY_UUID:
-      break;
-    default:
-      return false;
-  }
-#undef BEBOP_LOAD_KEY_BYTE
-#undef BEBOP_FIND_PACKED_KEY
-
   if (count > map->keys.elements.length / 16) {
     return false;
   }
