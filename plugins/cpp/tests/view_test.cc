@@ -185,6 +185,14 @@ void CheckMaps() {
         duplicate.error().code == bebop::ErrorCode::kDuplicateMapKey);
   Check(fixed.Patch(8, std::int32_t{-8}).has_value());
   Check(!bebop::ParseView<Fixed>(fixed.written()));
+
+  bebop::Writer dense(bytes);
+  EncodeValue(dense, Fixed{{-2, 30}, {-1, 50}, {0, 70}, {1, 90}});
+  WithoutAllocations([&] {
+    auto view = bebop::ParseView<Fixed>(dense.written());
+    Check(view && view->Find(-2) == 30 && view->Find(0) == 70);
+    Check(!view->Find(-3) && !view->Find(2));
+  });
 }
 
 void CheckWideMapKeys() {

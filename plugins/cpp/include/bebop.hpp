@@ -4596,6 +4596,25 @@ class MapView {
   std::optional<mapped_type> Find(const key_type& key) const noexcept {
     std::size_t lower = 0;
     std::size_t upper = size();
+    if constexpr (std::integral<key_type> && sizeof(key_type) <= 8 &&
+                  !std::same_as<key_type, bool>) {
+      if (upper != 0) {
+        const auto first = internal::FromViewSlot<Key>(columns_.keys.Slot(0));
+        const auto last =
+            internal::FromViewSlot<Key>(columns_.keys.Slot(upper - 1));
+        if (key < first || key > last) {
+          return std::nullopt;
+        }
+        const auto span = static_cast<std::uint64_t>(last) -
+                          static_cast<std::uint64_t>(first);
+        if (span == upper - 1) {
+          const auto position = static_cast<std::size_t>(
+              static_cast<std::uint64_t>(key) -
+              static_cast<std::uint64_t>(first));
+          return internal::FromViewSlot<Value>(columns_.values.Slot(position));
+        }
+      }
+    }
     while (lower < upper) {
       const auto position = lower + (upper - lower) / 2;
       auto candidate =
