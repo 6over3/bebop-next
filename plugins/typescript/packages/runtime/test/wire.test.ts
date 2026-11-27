@@ -20,6 +20,22 @@ import {
 } from "../src/index.js";
 
 describe("Bebop wire primitives", () => {
+  test("writes into the new buffer when a primitive grows the writer", () => {
+    const writer = new BebopWriter(16);
+    writer.writeBytes(new Uint8Array(15));
+    writer.writeByte(0xa5);
+    writer.writeByte(0xb6);
+    writer.writeBytes(new Uint8Array(14));
+    writer.writeUint32(0xcdef1234);
+
+    const reader = new BebopReader(writer.toArray());
+    reader.skip(15);
+    expect(reader.readByte()).toBe(0xa5);
+    expect(reader.readByte()).toBe(0xb6);
+    reader.skip(14);
+    expect(reader.readUint32()).toBe(0xcdef1234);
+  });
+
   test("computes UTF-8 sizes without allocating an encoded buffer", () => {
     const encoder = new TextEncoder();
     for (const value of ["", "ascii", "café", "東京", "😀", "\ud800", "\udc00", "a😀東京z"]) {

@@ -800,7 +800,8 @@ export class BebopWriter {
 
   writeByte(value: number): void {
     requireInteger(value, 0, 0xff, "byte");
-    this.buffer[this.reserve(1)] = value;
+    const index = this.reserve(1);
+    this.buffer[index] = value;
   }
 
   writeTag(value: number): void {
@@ -813,37 +814,44 @@ export class BebopWriter {
 
   writeInt8(value: number): void {
     requireInteger(value, -0x80, 0x7f, "int8");
-    this.view.setInt8(this.reserve(1), value);
+    const index = this.reserve(1);
+    this.view.setInt8(index, value);
   }
 
   writeUint16(value: number): void {
     requireInteger(value, 0, 0xffff, "uint16");
-    this.view.setUint16(this.reserve(2), value, true);
+    const index = this.reserve(2);
+    this.view.setUint16(index, value, true);
   }
 
   writeInt16(value: number): void {
     requireInteger(value, -0x8000, 0x7fff, "int16");
-    this.view.setInt16(this.reserve(2), value, true);
+    const index = this.reserve(2);
+    this.view.setInt16(index, value, true);
   }
 
   writeUint32(value: number): void {
     requireInteger(value, 0, 0xffff_ffff, "uint32");
-    this.view.setUint32(this.reserve(4), value, true);
+    const index = this.reserve(4);
+    this.view.setUint32(index, value, true);
   }
 
   writeInt32(value: number): void {
     requireInteger(value, -0x8000_0000, 0x7fff_ffff, "int32");
-    this.view.setInt32(this.reserve(4), value, true);
+    const index = this.reserve(4);
+    this.view.setInt32(index, value, true);
   }
 
   writeUint64(value: bigint): void {
     requireBigInt(value, 0n, 0xffff_ffff_ffff_ffffn, "uint64");
-    this.view.setBigUint64(this.reserve(8), value, true);
+    const index = this.reserve(8);
+    this.view.setBigUint64(index, value, true);
   }
 
   writeInt64(value: bigint): void {
     requireBigInt(value, -0x8000_0000_0000_0000n, 0x7fff_ffff_ffff_ffffn, "int64");
-    this.view.setBigInt64(this.reserve(8), value, true);
+    const index = this.reserve(8);
+    this.view.setBigInt64(index, value, true);
   }
 
   writeUint128(value: bigint): void {
@@ -868,15 +876,18 @@ export class BebopWriter {
     if (typeof this.view.setFloat16 !== "function") {
       throw new BebopRuntimeError("DataView.setFloat16 is not available in this JavaScript runtime");
     }
-    this.view.setFloat16(this.reserve(2), value, true);
+    const index = this.reserve(2);
+    this.view.setFloat16(index, value, true);
   }
 
   writeFloat32(value: number): void {
-    this.view.setFloat32(this.reserve(4), value, true);
+    const index = this.reserve(4);
+    this.view.setFloat32(index, value, true);
   }
 
   writeFloat64(value: number): void {
-    this.view.setFloat64(this.reserve(8), value, true);
+    const index = this.reserve(8);
+    this.view.setFloat64(index, value, true);
   }
 
   writeBFloat16(value: BFloat16): void {
