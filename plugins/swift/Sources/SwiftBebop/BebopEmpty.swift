@@ -1,7 +1,7 @@
 /// Zero-field record used as a placeholder request or response type.
 ///
 /// Wire format: zero bytes. Decode always succeeds, encode writes nothing.
-public struct BebopEmpty: BebopRecord, BebopReflectable {
+public struct BebopEmpty: BebopRecord, BebopFieldVisitable {
     public init() {}
 
     public static func decode(from _: inout BebopReader) throws -> BebopEmpty {
@@ -11,6 +11,10 @@ public struct BebopEmpty: BebopRecord, BebopReflectable {
     public func encode(to _: inout BebopWriter) {}
 
     public var encodedSize: Int { 0 }
+
+    public func visitFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {}
+
+    public func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {}
 
     public struct View: BebopRecordView {
         public let encoded: BebopView

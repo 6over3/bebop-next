@@ -2,7 +2,7 @@
 ///
 /// Use `pack(_:)` to wrap a concrete record and `unpack(as:)` to recover it.
 /// The type URL format is `"type.bebop.sh/<fqn>"` by default.
-public struct BebopAny: BebopRecord, BebopReflectable {
+public struct BebopAny: BebopRecord, BebopFieldVisitable {
     /// Default prefix prepended to fully-qualified names in type URLs.
     public static let typeURLPrefix = "type.bebop.sh/"
 
@@ -133,14 +133,24 @@ public struct BebopAny: BebopRecord, BebopReflectable {
 
     // MARK: - Reflection
 
+    public func visitFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        let fields = Self.bebopReflection.fields
+        visitor.visit(typeURL, field: fields[0])
+        visitor.visit(value, field: fields[1])
+    }
+
+    public func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        visitFields(&visitor)
+    }
+
     public static let bebopReflection = BebopTypeReflection(
         name: "BebopAny",
         fqn: "bebop.Any",
         kind: .struct,
         detail: .struct(
             StructReflection(fields: [
-                BebopFieldReflection(name: "type_url", index: 0, typeName: "string"),
-                BebopFieldReflection(name: "value", index: 1, typeName: "byte[]"),
+                BebopFieldReflection(name: "type_url", index: 0, typeName: "string", type: .string),
+                BebopFieldReflection(name: "value", index: 0, typeName: "byte[]", type: .array(element: .byte)),
             ]))
     )
 }

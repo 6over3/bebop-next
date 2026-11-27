@@ -250,20 +250,13 @@ enum GenerateStruct {
             "\(vis)static func readView(from reader: inout BebopViewReader) throws -> View {\n\(readViewBodyString)\n}"
         )
 
-        body.append(
-            """
-            \(vis)static let bebopReflection = BebopTypeReflection(
-                name: \(quoted(defName)),
-                fqn: \(quoted(defFqn)),
-                kind: .struct,
-                detail: .struct(
-                    StructReflection(fields: [
-            \(indent(reflectionFields(fieldDecls), 3))
-                    ])
-                )
-            )
-            """
-        )
+        body.append(try ReflectionGenerator.definition(
+            def, name: defName, fqn: defFqn, kind: "struct",
+            detail: try ReflectionGenerator.record(fields, message: false, mutable: structDef.isMutable == true), visibility: vis
+        ))
+        body.append(contentsOf: try ReflectionGenerator.visitors(
+            fields, message: false, visibility: vis
+        ))
 
         for decl in nested {
             body.append(decl)
@@ -272,23 +265,7 @@ enum GenerateStruct {
         body.append("// @@bebop_insertion_point(struct_scope:\(defName))")
 
         let bodyStr = body.map { indent($0) }.joined(separator: "\n\n")
-        return ["\(prefix)\(vis)struct \(name): BebopRecord, BebopReflectable {\n\(bodyStr)\n}"]
-    }
-
-    private static func reflectionFields(
-        _ fields: [(
-            name: String, swiftName: String, type: TypeDescriptor, swiftType: String, doc: String
-        )]
-    ) -> String {
-        fields.map { f in
-            """
-            BebopFieldReflection(
-                name: \(quoted(f.name)),
-                index: 0,
-                typeName: \(quoted(f.swiftType))
-            )
-            """
-        }.joined(separator: ",\n")
+        return ["\(prefix)\(vis)struct \(name): BebopRecord, BebopFieldVisitable {\n\(bodyStr)\n}"]
     }
 
 }

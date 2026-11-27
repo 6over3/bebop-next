@@ -331,20 +331,13 @@ enum GenerateMessage {
             }
             """)
 
-        body.append(
-            """
-            \(vis)static let bebopReflection = BebopTypeReflection(
-                name: \(quoted(defName)),
-                fqn: \(quoted(defFqn)),
-                kind: .message,
-                detail: .message(
-                    MessageReflection(fields: [
-            \(indent(reflectionFields(fieldDecls), 3))
-                    ])
-                )
-            )
-            """
-        )
+        body.append(try ReflectionGenerator.definition(
+            def, name: defName, fqn: defFqn, kind: "message",
+            detail: try ReflectionGenerator.record(fields.sorted { ($0.index ?? 0) < ($1.index ?? 0) }, message: true), visibility: vis
+        ))
+        body.append(contentsOf: try ReflectionGenerator.visitors(
+            fields.sorted { ($0.index ?? 0) < ($1.index ?? 0) }, message: true, visibility: vis
+        ))
 
         for decl in nested {
             body.append(decl)
@@ -354,24 +347,8 @@ enum GenerateMessage {
 
         let bodyStr = body.map { indent($0) }.joined(separator: "\n\n")
         return [
-            "\(prefix)\(vis)struct \(name): BebopRecord, BebopReflectable {\n\(bodyStr)\n}",
+            "\(prefix)\(vis)struct \(name): BebopRecord, BebopFieldVisitable {\n\(bodyStr)\n}",
         ]
     }
 
-    private static func reflectionFields(
-        _ fields: [(
-            name: String, swiftName: String, type: TypeDescriptor, swiftType: String, index: UInt32,
-            prefix: String, deprecated: Bool
-        )]
-    ) -> String {
-        fields.map { f in
-            """
-            BebopFieldReflection(
-                name: \(quoted(f.name)),
-                index: \(f.index),
-                typeName: \(quoted(f.swiftType))
-            )
-            """
-        }.joined(separator: ",\n")
-    }
 }

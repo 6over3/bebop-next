@@ -37,8 +37,31 @@ enum Signed : int64 {
     LEGACY = 1;
 }
 
+enum Unsigned : uint64 {
+    MAX = 18446744073709551615;
+    ZERO = 0;
+}
+
 @flags
 enum Alias : byte {
     ZERO = 0;
     ALIAS = 0;
+}
+
+message Containers {
+    /// Retained for compatibility.
+    @deprecated("Use names.")
+    labels(1): string[];
+    names(2): map[string, map[uint64, Values[]]];
+    values(3): Values[2];
+    optional(4): Values;
+}
+
+mut struct MutableRecord {
+    enabled: bool;
+}
+
+union ReflectChoice {
+    /// A reflected value.
+    Value(1): Values;
 }

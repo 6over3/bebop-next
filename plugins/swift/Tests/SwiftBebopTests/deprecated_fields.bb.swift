@@ -17,7 +17,7 @@
 import SwiftBebop
 // @@bebop_insertion_point(imports)
 
-public struct DeprecationWire: BebopRecord, BebopReflectable {
+public struct DeprecationWire: BebopRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var oldText: String?
         var current: UInt32?
@@ -240,35 +240,65 @@ public struct DeprecationWire: BebopRecord, BebopReflectable {
         fqn: "DeprecationWire",
         kind: .message,
         detail: .message(
-            MessageReflection(fields: [
-                BebopFieldReflection(
-                    name: "old_text",
-                    index: 1,
-                    typeName: "String"
-                ),
-                BebopFieldReflection(
-                    name: "current",
-                    index: 2,
-                    typeName: "UInt32"
-                ),
-                BebopFieldReflection(
-                    name: "old_block",
-                    index: 33,
-                    typeName: "String"
-                ),
-                BebopFieldReflection(
-                    name: "old_sparse",
-                    index: 255,
-                    typeName: "String"
-                )
-            ])
+            MessageReflection(
+                fields: [
+                    BebopFieldReflection(
+                        name: "old_text",
+                        index: 1,
+                        typeName: "String",
+                        type: .string
+                    ),
+                    BebopFieldReflection(
+                        name: "current",
+                        index: 2,
+                        typeName: "UInt32",
+                        type: .uint32
+                    ),
+                    BebopFieldReflection(
+                        name: "old_block",
+                        index: 33,
+                        typeName: "String",
+                        type: .string
+                    ),
+                    BebopFieldReflection(
+                        name: "old_sparse",
+                        index: 255,
+                        typeName: "String",
+                        type: .string
+                    )
+                ]
+            )
         )
     )
+
+    public func visitFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        let fields = Self.bebopReflection.fields
+        visitor.visit(_bebopStorage.oldText, field: fields[0])
+        visitor.visit(_bebopStorage.current, field: fields[1])
+        visitor.visit(_bebopStorage.oldBlock, field: fields[2])
+        visitor.visit(_bebopStorage.oldSparse, field: fields[3])
+    }
+
+    public func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        let fields = Self.bebopReflection.fields
+        if let value = _bebopStorage.oldText {
+            visitor.visit(value, field: fields[0])
+        }
+        if let value = _bebopStorage.current {
+            visitor.visit(value, field: fields[1])
+        }
+        if let value = _bebopStorage.oldBlock {
+            visitor.visit(value, field: fields[2])
+        }
+        if let value = _bebopStorage.oldSparse {
+            visitor.visit(value, field: fields[3])
+        }
+    }
 
     // @@bebop_insertion_point(message_scope:DeprecationWire)
 }
 
-public struct DeprecationCurrent: BebopRecord, BebopReflectable {
+public struct DeprecationCurrent: BebopRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var oldText: String?
         var current: UInt32?
@@ -446,35 +476,91 @@ public struct DeprecationCurrent: BebopRecord, BebopReflectable {
         fqn: "DeprecationCurrent",
         kind: .message,
         detail: .message(
-            MessageReflection(fields: [
-                BebopFieldReflection(
-                    name: "old_text",
-                    index: 1,
-                    typeName: "String"
-                ),
-                BebopFieldReflection(
-                    name: "current",
-                    index: 2,
-                    typeName: "UInt32"
-                ),
-                BebopFieldReflection(
-                    name: "old_block",
-                    index: 33,
-                    typeName: "String"
-                ),
-                BebopFieldReflection(
-                    name: "old_sparse",
-                    index: 255,
-                    typeName: "String"
-                )
-            ])
+            MessageReflection(
+                fields: [
+                    BebopFieldReflection(
+                        name: "old_text",
+                        index: 1,
+                        typeName: "String",
+                        type: .string,
+                        decorators: [
+                            BebopDecoratorReflection(
+                                fqn: "bebop.deprecated",
+                                arguments: [
+                                    BebopLiteralEntry(
+                                        name: "reason",
+                                        value: .string("Use current.")
+                                    )
+                                ],
+                                exports: []
+                            )
+                        ]
+                    ),
+                    BebopFieldReflection(
+                        name: "current",
+                        index: 2,
+                        typeName: "UInt32",
+                        type: .uint32
+                    ),
+                    BebopFieldReflection(
+                        name: "old_block",
+                        index: 33,
+                        typeName: "String",
+                        type: .string,
+                        decorators: [
+                            BebopDecoratorReflection(
+                                fqn: "bebop.deprecated",
+                                arguments: [],
+                                exports: []
+                            )
+                        ]
+                    ),
+                    BebopFieldReflection(
+                        name: "old_sparse",
+                        index: 255,
+                        typeName: "String",
+                        type: .string,
+                        decorators: [
+                            BebopDecoratorReflection(
+                                fqn: "bebop.deprecated",
+                                arguments: [],
+                                exports: []
+                            )
+                        ]
+                    )
+                ]
+            )
         )
     )
+
+    public func visitFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        let fields = Self.bebopReflection.fields
+        visitor.visit(_bebopStorage.oldText, field: fields[0])
+        visitor.visit(_bebopStorage.current, field: fields[1])
+        visitor.visit(_bebopStorage.oldBlock, field: fields[2])
+        visitor.visit(_bebopStorage.oldSparse, field: fields[3])
+    }
+
+    public func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        let fields = Self.bebopReflection.fields
+        if let value = _bebopStorage.oldText {
+            visitor.visit(value, field: fields[0])
+        }
+        if let value = _bebopStorage.current {
+            visitor.visit(value, field: fields[1])
+        }
+        if let value = _bebopStorage.oldBlock {
+            visitor.visit(value, field: fields[2])
+        }
+        if let value = _bebopStorage.oldSparse {
+            visitor.visit(value, field: fields[3])
+        }
+    }
 
     // @@bebop_insertion_point(message_scope:DeprecationCurrent)
 }
 
-public struct DeprecationEmpty: BebopRecord, BebopReflectable {
+public struct DeprecationEmpty: BebopRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var oldText: String?
         init(oldText: String? = nil) {
@@ -572,15 +658,37 @@ public struct DeprecationEmpty: BebopRecord, BebopReflectable {
         fqn: "DeprecationEmpty",
         kind: .message,
         detail: .message(
-            MessageReflection(fields: [
-                BebopFieldReflection(
-                    name: "old_text",
-                    index: 1,
-                    typeName: "String"
-                )
-            ])
+            MessageReflection(
+                fields: [
+                    BebopFieldReflection(
+                        name: "old_text",
+                        index: 1,
+                        typeName: "String",
+                        type: .string,
+                        decorators: [
+                            BebopDecoratorReflection(
+                                fqn: "bebop.deprecated",
+                                arguments: [],
+                                exports: []
+                            )
+                        ]
+                    )
+                ]
+            )
         )
     )
+
+    public func visitFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        let fields = Self.bebopReflection.fields
+        visitor.visit(_bebopStorage.oldText, field: fields[0])
+    }
+
+    public func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
+        let fields = Self.bebopReflection.fields
+        if let value = _bebopStorage.oldText {
+            visitor.visit(value, field: fields[0])
+        }
+    }
 
     // @@bebop_insertion_point(message_scope:DeprecationEmpty)
 }

@@ -257,20 +257,10 @@ enum GenerateUnion {
         let codableEncodeBodyStr = codableEncodeBody.map { indent($0) }.joined(separator: "\n")
         body.append("\(vis)func encode(to encoder: Encoder) throws {\n\(codableEncodeBodyStr)\n}")
 
-        try body.append(
-            """
-            \(vis)static let bebopReflection = BebopTypeReflection(
-                name: \(quoted(defName)),
-                fqn: \(quoted(defFqn)),
-                kind: .union,
-                detail: .union(
-                    UnionReflection(branches: [
-            \(indent(reflectionBranches(branches, unionName: defName), 3))
-                    ])
-                )
-            )
-            """
-        )
+        body.append(try ReflectionGenerator.definition(
+            def, name: defName, fqn: defFqn, kind: "union",
+            detail: try ReflectionGenerator.union(branches), visibility: vis
+        ))
 
         for decl in nested {
             body.append(decl)
@@ -312,16 +302,4 @@ enum GenerateUnion {
         throw CodegenError.malformedDefinition("union '\(unionName)' branch missing type reference")
     }
 
-    private static func reflectionBranches(_ branches: [UnionBranchDescriptor], unionName: String)
-        throws -> String
-    {
-        try branches.map { b in
-            guard let disc = b.discriminator else {
-                throw CodegenError.malformedDefinition("union '\(unionName)' branch missing discriminator")
-            }
-            let caseName = try branchCaseName(b, unionName: unionName)
-            let typeName = try branchTypeName(b, unionName: unionName)
-            return "(discriminator: \(disc), name: \(quoted(caseName)), typeName: \(quoted(typeName)))"
-        }.joined(separator: ",\n")
-    }
 }
