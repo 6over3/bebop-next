@@ -486,10 +486,10 @@ public struct BebopArrayView<Element: Sendable>: Sendable, RandomAccessCollectio
     @inlinable
     public subscript(position: Int) -> Element {
         precondition(position >= 0 && position < column.count)
-        var reader = BebopViewReader(encoded, limits: limits, depth: depth)
-        reader.validates = false
+        let range = column.slot(position, in: encoded)
         do {
-            return try reader.readSlot(column, at: position, decode)
+            return try BebopViewReader.decodeSlot(
+                encoded.slice(range), limits: limits, depth: depth, validates: false, decode)
         } catch {
             preconditionFailure("invalid validated Bebop array: \(error)")
         }

@@ -34,10 +34,10 @@ struct BoundaryTable: Sendable {
     }
 
     @inlinable
+    @inline(__always)
     func slot(_ index: Int, in bytes: UnsafeRawBufferPointer) -> Range<Int> {
         if let stride {
-            let start = payload.lowerBound + index * stride
-            return start..<(start + stride)
+            return fixedSlot(index, stride: stride)
         }
         var start = payload.lowerBound
         var end = payload.upperBound
@@ -48,6 +48,19 @@ struct BoundaryTable: Sendable {
             end = payload.lowerBound + Int(loadWireOffset(bytes, at: ends + 4 * index))
         }
         return start..<end
+    }
+    @inlinable
+    func slot(_ index: Int, in encoded: BebopView) -> Range<Int> {
+        if let stride {
+            return fixedSlot(index, stride: stride)
+        }
+        return encoded.withUnsafeBytes { slot(index, in: $0) }
+    }
+
+    @inlinable
+    func fixedSlot(_ index: Int, stride: Int) -> Range<Int> {
+        let start = payload.lowerBound + index * stride
+        return start..<(start + stride)
     }
 }
 
@@ -85,6 +98,7 @@ public extension BebopMapKey where Self: FixedWidthInteger {
         compareOrdered(Self(littleEndian: bytes.loadUnaligned(as: Self.self)), key)
     }
 
+    @inlinable
     @inline(__always)
     static func findFixedMapKey(_ key: Self, in bytes: UnsafeRawBufferPointer) -> Int? {
         let width = MemoryLayout<Self>.size
@@ -199,8 +213,8 @@ func compareMapBytes(_ lhs: UnsafeRawBufferPointer, _ rhs: UnsafeRawBufferPointe
     return lhs.count - rhs.count
 }
 
+@inlinable
 @inline(__always)
-@usableFromInline
 func loadWireOffset(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> UInt32 {
     UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
 }
@@ -344,14 +358,22 @@ extension BebopViewReader {
     }
 
     @inlinable
-    func readSlot<T>(
-        _ range: Range<Int>, _ decode: (inout BebopViewReader) throws -> T
+    static func decodeSlot<T>(
+        _ encoded: BebopView, limits: BebopDecodeLimits, depth: UInt16, validates: Bool,
+        _ decode: (inout BebopViewReader) throws -> T
     ) throws -> T {
-        var reader = BebopViewReader(encoded.slice(range), limits: decodeLimits, depth: depth)
+        var reader = BebopViewReader(encoded, limits: limits, depth: depth)
         reader.validates = validates
         let value = try decode(&reader)
         try reader.finish()
         return value
+    }
+
+    @inlinable
+    func readSlot<T>(
+        _ range: Range<Int>, _ decode: (inout BebopViewReader) throws -> T
+    ) throws -> T {
+        try Self.decodeSlot(encoded.slice(range), limits: decodeLimits, depth: depth, validates: validates, decode)
     }
 
     @inlinable
