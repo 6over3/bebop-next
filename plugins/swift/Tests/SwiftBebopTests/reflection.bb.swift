@@ -660,20 +660,12 @@ public struct Containers: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(2, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil,
                         value: { _valueReader0 in
                             try _valueReader0.readMapView(
-                                keyStride: 8, valueStride: nil,
-                                less: BebopMapOrder.less,
-                                key: { _keyReader1 in
-                                    try _keyReader1.readUInt64()
-                                },
+                                key: UInt64.self, valueStride: nil,
                                 value: { _valueReader1 in
-                                    try _valueReader1.readArrayView(stride: nil, trivial: false) { _elementReader2 in
+                                    try _valueReader1.readArrayView(stride: nil) { _elementReader2 in
                                         try _elementReader2.readNested { _nestedReader3 in try Values.readView(from: &_nestedReader3) }
                                     }
                                 }
@@ -687,7 +679,7 @@ public struct Containers: BebopRecord, BebopFieldVisitable {
         public var values: BebopArrayView<Values.View>? {
             get throws {
                 try message.decodeField(3, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(count: 2, stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(count: 2, stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Values.readView(from: &_nestedReader1) }
                     }
                 }
@@ -731,20 +723,12 @@ public struct Containers: BebopRecord, BebopFieldVisitable {
         if reader.validatesWire {
             _ = try message.decodeField(2) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil,
                     value: { _valueReader0 in
                         try _valueReader0.readMapView(
-                            keyStride: 8, valueStride: nil,
-                            less: BebopMapOrder.less,
-                            key: { _keyReader1 in
-                                try _keyReader1.readUInt64()
-                            },
+                            key: UInt64.self, valueStride: nil,
                             value: { _valueReader1 in
-                                try _valueReader1.readArrayView(stride: nil, trivial: false) { _elementReader2 in
+                                try _valueReader1.readArrayView(stride: nil) { _elementReader2 in
                                     try _elementReader2.readNested { _nestedReader3 in try Values.readView(from: &_nestedReader3) }
                                 }
                             }
@@ -753,7 +737,7 @@ public struct Containers: BebopRecord, BebopFieldVisitable {
                 )
             }
             _ = try message.decodeField(3) { _field in
-                try _field.readArrayView(count: 2, stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(count: 2, stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try Values.readView(from: &_nestedReader1) }
                 }
             }

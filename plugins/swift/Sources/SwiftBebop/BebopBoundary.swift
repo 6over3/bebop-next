@@ -45,6 +45,93 @@ struct BoundaryTable: Sendable {
     }
 }
 
+/// A scalar or string that can be used as a key in a Bebop map view.
+public protocol BebopMapKey: Hashable, Sendable {
+    /// The encoded size, or nil for variable-width keys.
+    static var wireWidth: Int? { get }
+    /// Reads one bounded key and optionally validates its contents.
+    static func readMapKey(_ bytes: BebopView, validate: Bool) throws -> Self
+    /// Compares one validated key slot to a lookup key using wire order.
+    static func compareMapKey(_ bytes: UnsafeRawBufferPointer, to key: Self) -> Int
+}
+
+public extension BebopMapKey where Self: FixedWidthInteger {
+    static var wireWidth: Int? { MemoryLayout<Self>.size }
+
+    static func readMapKey(_ bytes: BebopView, validate: Bool) throws -> Self {
+        bytes.withUnsafeBytes { Self(littleEndian: $0.loadUnaligned(as: Self.self)) }
+    }
+
+    static func compareMapKey(_ bytes: UnsafeRawBufferPointer, to key: Self) -> Int {
+        compareOrdered(Self(littleEndian: bytes.loadUnaligned(as: Self.self)), key)
+    }
+}
+
+extension UInt8: BebopMapKey {}
+extension Int8: BebopMapKey {}
+extension UInt16: BebopMapKey {}
+extension Int16: BebopMapKey {}
+extension UInt32: BebopMapKey {}
+extension Int32: BebopMapKey {}
+extension UInt64: BebopMapKey {}
+extension Int64: BebopMapKey {}
+extension UInt128: BebopMapKey {}
+extension Int128: BebopMapKey {}
+
+extension Bool: BebopMapKey {
+    public static var wireWidth: Int? { 1 }
+
+    public static func readMapKey(_ bytes: BebopView, validate: Bool) throws -> Self {
+        bytes[0] != 0
+    }
+
+    public static func compareMapKey(_ bytes: UnsafeRawBufferPointer, to key: Self) -> Int {
+        let candidate = bytes[0] != 0
+        if candidate == key { return 0 }
+        if candidate { return 1 }
+        return -1
+    }
+}
+
+extension BebopUUID: BebopMapKey {
+    public static var wireWidth: Int? { 16 }
+
+    public static func readMapKey(_ bytes: BebopView, validate: Bool) throws -> Self {
+        bytes.withUnsafeBytes { $0.loadUnaligned(as: Self.self) }
+    }
+
+    public static func compareMapKey(_ bytes: UnsafeRawBufferPointer, to key: Self) -> Int {
+        Swift.withUnsafeBytes(of: key.uuid) { compareMapBytes(bytes, $0) }
+    }
+}
+
+extension BebopStringView: BebopMapKey {
+    public static var wireWidth: Int? { nil }
+
+    public static func readMapKey(_ bytes: BebopView, validate: Bool) throws -> Self {
+        var reader = BebopViewReader(bytes)
+        reader.validates = validate
+        return try reader.readStringView(bounded: true)
+    }
+
+    public static func compareMapKey(_ bytes: UnsafeRawBufferPointer, to key: Self) -> Int {
+        key.rawBytes.withUnsafeBytes { compareMapBytes(UnsafeRawBufferPointer(rebasing: bytes.dropLast()), $0) }
+    }
+}
+
+private func compareOrdered<T: Comparable>(_ lhs: T, _ rhs: T) -> Int {
+    if lhs < rhs { return -1 }
+    if lhs > rhs { return 1 }
+    return 0
+}
+
+func compareMapBytes(_ lhs: UnsafeRawBufferPointer, _ rhs: UnsafeRawBufferPointer) -> Int {
+    for (left, right) in zip(lhs, rhs) {
+        if left != right { return Int(left) - Int(right) }
+    }
+    return lhs.count - rhs.count
+}
+
 @inline(__always)
 func loadWireOffset(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> UInt32 {
     UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
@@ -86,7 +173,8 @@ extension BebopWriter {
     }
 }
 
-private func checkedColumnSize(count: Int, stride: Int) throws -> Int {
+@inlinable
+func checkedColumnSize(count: Int, stride: Int) throws -> Int {
     let (size, overflow) = count.multipliedReportingOverflow(by: stride)
     guard stride >= 0, !overflow else { throw BebopDecodingError.invalidLength }
     return size

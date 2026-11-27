@@ -108,7 +108,7 @@ import Testing
 @Test func contiguousByteArrayViewsBorrowTheirPayload() throws {
     let encoded: [UInt8] = [3, 0, 0, 0, 10, 20, 30]
     var reader = BebopViewReader(BebopView(encoded))
-    let view = try reader.readArrayView(stride: 1, trivial: true) { reader in
+    let view = try reader.readArrayView(stride: 1, elementValidation: .scalar) { reader in
         try reader.readByte()
     }
 
@@ -123,7 +123,7 @@ import Testing
     var reader = BebopViewReader(BebopView([2, 0, 0, 0, 1, 0, 0, 0]))
 
     #expect(throws: BebopDecodingError.unexpectedEndOfData) {
-        try reader.readArrayView(stride: 4, trivial: true) { reader in
+        try reader.readArrayView(stride: 4, elementValidation: .scalar) { reader in
             try reader.readUInt32()
         }
     }
@@ -133,8 +133,7 @@ import Testing
     let encoded: [UInt8] = [2, 0, 0, 0, 7, 7, 1, 0, 0, 0, 2, 0, 0, 0]
     var view = BebopViewReader(BebopView(encoded))
     #expect(throws: BebopDecodingError.duplicateMapKey) {
-        try view.readMapView(keyStride: 1, valueStride: 4, less: BebopMapOrder.less,
-            key: { try $0.readByte() }, value: { try $0.readUInt32() })
+        try view.readMapView(key: UInt8.self, valueStride: 4, value: { try $0.readUInt32() })
     }
     #expect(throws: BebopDecodingError.duplicateMapKey) {
         try encoded.withUnsafeBytes { bytes in

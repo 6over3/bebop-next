@@ -317,7 +317,7 @@ struct SwiftGeneratorTests {
         #expect(code.contains("public let items: [Int32]"))
         #expect(code.contains("readLengthPrefixedArray"))
         #expect(code.contains("writeLengthPrefixedArray"))
-        #expect(code.contains("readArrayView(stride: 4, trivial: true)"))
+        #expect(code.contains("readArrayView(stride: 4, elementValidation: .scalar)"))
     }
 
     @Test func boolArraysUseValidatedElementReads() throws {
@@ -341,7 +341,30 @@ struct SwiftGeneratorTests {
         #expect(code.contains("try _elementReader0.readBool()"))
         #expect(code.contains("writeDynamicArray(values, variable: false) { _elementWriter0, _element0 in"))
         #expect(code.contains("_elementWriter0.writeBool(_element0)"))
-        #expect(code.contains("readArrayView(stride: 1, trivial: false)"))
+        #expect(code.contains("readArrayView(stride: 1, elementValidation: .scalar)"))
+    }
+
+    @Test func fixedRecordColumnsCarryNestedLimits() throws {
+        let code = try generate(
+            DefinitionDescriptor(
+                kind: .struct, name: "Entity", fqn: "test.Entity",
+                structDef: StructDef(fields: [
+                    FieldDescriptor(name: "position", type: TypeDescriptor(
+                        kind: .fixedArray, fixedArrayElement: TypeDescriptor(kind: .float32),
+                        fixedArraySize: 3
+                    ))
+                ], isMutable: false)
+            ),
+            DefinitionDescriptor(
+                kind: .struct, name: "Snapshot", fqn: "test.Snapshot",
+                structDef: StructDef(fields: [
+                    FieldDescriptor(name: "entities", type: TypeDescriptor(
+                        kind: .array, arrayElement: TypeDescriptor(kind: .defined, definedFqn: "test.Entity")
+                    ))
+                ], isMutable: false)
+            )
+        )
+        #expect(code.contains("stride: 12, elementValidation: .packed(.init(maxCollectionElements: 3, maxDepth: 1))"))
     }
 
     @Test func structMapField() throws {

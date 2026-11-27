@@ -2337,7 +2337,7 @@ public struct DecoratorUsage: BebopRecord, BebopFieldVisitable {
         public var args: BebopArrayView<DecoratorArg.View>? {
             get throws {
                 try message.decodeField(2, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DecoratorArg.readView(from: &_nestedReader1) }
                     }
                 }
@@ -2349,11 +2349,7 @@ public struct DecoratorUsage: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(3, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil,
                         value: { _valueReader0 in
                             try _valueReader0.readNested { _nestedReader1 in try LiteralValue.readView(from: &_nestedReader1) }
                         }
@@ -2393,17 +2389,13 @@ public struct DecoratorUsage: BebopRecord, BebopFieldVisitable {
                 try _field.readStringView(bounded: true)
             }
             _ = try message.decodeField(2) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DecoratorArg.readView(from: &_nestedReader1) }
                 }
             }
             _ = try message.decodeField(3) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil,
                     value: { _valueReader0 in
                         try _valueReader0.readNested { _nestedReader1 in try LiteralValue.readView(from: &_nestedReader1) }
                     }
@@ -2722,7 +2714,7 @@ public struct FieldDescriptor: BebopRecord, BebopFieldVisitable {
         public var decorators: BebopArrayView<DecoratorUsage.View>? {
             get throws {
                 try message.decodeField(5, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                     }
                 }
@@ -2769,7 +2761,7 @@ public struct FieldDescriptor: BebopRecord, BebopFieldVisitable {
                 try _field.readUInt32()
             }
             _ = try message.decodeField(5) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                 }
             }
@@ -3094,7 +3086,7 @@ public struct EnumMemberDescriptor: BebopRecord, BebopFieldVisitable {
         public var decorators: BebopArrayView<DecoratorUsage.View>? {
             get throws {
                 try message.decodeField(4, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                     }
                 }
@@ -3147,7 +3139,7 @@ public struct EnumMemberDescriptor: BebopRecord, BebopFieldVisitable {
                 try _field.readUInt64()
             }
             _ = try message.decodeField(4) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                 }
             }
@@ -3535,7 +3527,7 @@ public struct UnionBranchDescriptor: BebopRecord, BebopFieldVisitable {
         public var decorators: BebopArrayView<DecoratorUsage.View>? {
             get throws {
                 try message.decodeField(6, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                     }
                 }
@@ -3585,7 +3577,7 @@ public struct UnionBranchDescriptor: BebopRecord, BebopFieldVisitable {
                 try _field.readStringView(bounded: true)
             }
             _ = try message.decodeField(6) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                 }
             }
@@ -4002,7 +3994,7 @@ public struct MethodDescriptor: BebopRecord, BebopFieldVisitable {
         public var decorators: BebopArrayView<DecoratorUsage.View>? {
             get throws {
                 try message.decodeField(7, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                     }
                 }
@@ -4055,7 +4047,7 @@ public struct MethodDescriptor: BebopRecord, BebopFieldVisitable {
                 try _field.readUInt32()
             }
             _ = try message.decodeField(7) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                 }
             }
@@ -4324,7 +4316,7 @@ public struct EnumDef: BebopRecord, BebopFieldVisitable {
         public var members: BebopArrayView<EnumMemberDescriptor.View>? {
             get throws {
                 try message.decodeField(2, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try EnumMemberDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -4371,7 +4363,7 @@ public struct EnumDef: BebopRecord, BebopFieldVisitable {
                 try _field.readNested { _nestedReader0 in try TypeKind.readView(from: &_nestedReader0) }
             }
             _ = try message.decodeField(2) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try EnumMemberDescriptor.readView(from: &_nestedReader1) }
                 }
             }
@@ -4596,7 +4588,7 @@ public struct StructDef: BebopRecord, BebopFieldVisitable {
         public var fields: BebopArrayView<FieldDescriptor.View>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try FieldDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -4650,7 +4642,7 @@ public struct StructDef: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try FieldDescriptor.readView(from: &_nestedReader1) }
                 }
             }
@@ -4817,7 +4809,7 @@ public struct MessageDef: BebopRecord, BebopFieldVisitable {
         public var fields: BebopArrayView<FieldDescriptor.View>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try FieldDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -4852,7 +4844,7 @@ public struct MessageDef: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try FieldDescriptor.readView(from: &_nestedReader1) }
                 }
             }
@@ -4991,7 +4983,7 @@ public struct UnionDef: BebopRecord, BebopFieldVisitable {
         public var branches: BebopArrayView<UnionBranchDescriptor.View>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try UnionBranchDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -5026,7 +5018,7 @@ public struct UnionDef: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try UnionBranchDescriptor.readView(from: &_nestedReader1) }
                 }
             }
@@ -5163,7 +5155,7 @@ public struct ServiceDef: BebopRecord, BebopFieldVisitable {
         public var methods: BebopArrayView<MethodDescriptor.View>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try MethodDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -5198,7 +5190,7 @@ public struct ServiceDef: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try MethodDescriptor.readView(from: &_nestedReader1) }
                 }
             }
@@ -5761,7 +5753,7 @@ public struct DecoratorParamDef: BebopRecord, BebopFieldVisitable {
         public var allowedValues: BebopArrayView<LiteralValue.View>? {
             get throws {
                 try message.decodeField(6, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try LiteralValue.readView(from: &_nestedReader1) }
                     }
                 }
@@ -5811,7 +5803,7 @@ public struct DecoratorParamDef: BebopRecord, BebopFieldVisitable {
                 try _field.readNested { _nestedReader0 in try LiteralValue.readView(from: &_nestedReader0) }
             }
             _ = try message.decodeField(6) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try LiteralValue.readView(from: &_nestedReader1) }
                 }
             }
@@ -6145,7 +6137,7 @@ public struct DecoratorDef: BebopRecord, BebopFieldVisitable {
         public var params: BebopArrayView<DecoratorParamDef.View>? {
             get throws {
                 try message.decodeField(3, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DecoratorParamDef.readView(from: &_nestedReader1) }
                     }
                 }
@@ -6206,7 +6198,7 @@ public struct DecoratorDef: BebopRecord, BebopFieldVisitable {
                 try _field.readBool()
             }
             _ = try message.decodeField(3) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DecoratorParamDef.readView(from: &_nestedReader1) }
                 }
             }
@@ -6828,7 +6820,7 @@ public struct DefinitionDescriptor: BebopRecord, BebopFieldVisitable {
         public var decorators: BebopArrayView<DecoratorUsage.View>? {
             get throws {
                 try message.decodeField(6, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                     }
                 }
@@ -6839,7 +6831,7 @@ public struct DefinitionDescriptor: BebopRecord, BebopFieldVisitable {
         public var nested: BebopArrayView<DefinitionDescriptor.View>? {
             get throws {
                 try message.decodeField(7, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DefinitionDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -6945,12 +6937,12 @@ public struct DefinitionDescriptor: BebopRecord, BebopFieldVisitable {
                 try _field.readNested { _nestedReader0 in try Visibility.readView(from: &_nestedReader0) }
             }
             _ = try message.decodeField(6) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DecoratorUsage.readView(from: &_nestedReader1) }
                 }
             }
             _ = try message.decodeField(7) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DefinitionDescriptor.readView(from: &_nestedReader1) }
                 }
             }
@@ -7404,7 +7396,7 @@ public struct Location: BebopRecord, BebopFieldVisitable {
         public var path: BebopArrayView<Int32>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: 4, trivial: true) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: 4, elementValidation: .scalar) { _elementReader0 in
                         try _elementReader0.readInt32()
                     }
                 }
@@ -7417,7 +7409,7 @@ public struct Location: BebopRecord, BebopFieldVisitable {
         public var span: BebopArrayView<Int32>? {
             get throws {
                 try message.decodeField(2, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(count: 4, stride: 4, trivial: true) { _elementReader0 in
+                    try fieldReader.readArrayView(count: 4, stride: 4, elementValidation: .scalar) { _elementReader0 in
                         try _elementReader0.readInt32()
                     }
                 }
@@ -7446,7 +7438,7 @@ public struct Location: BebopRecord, BebopFieldVisitable {
         public var detachedComments: BebopArrayView<BebopStringView>? {
             get throws {
                 try message.decodeField(5, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil, elementValidation: .strings) { _elementReader0 in
                         try _elementReader0.readStringView(bounded: true)
                     }
                 }
@@ -7481,12 +7473,12 @@ public struct Location: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: 4, trivial: true) { _elementReader0 in
+                try _field.readArrayView(stride: 4, elementValidation: .scalar) { _elementReader0 in
                     try _elementReader0.readInt32()
                 }
             }
             _ = try message.decodeField(2) { _field in
-                try _field.readArrayView(count: 4, stride: 4, trivial: true) { _elementReader0 in
+                try _field.readArrayView(count: 4, stride: 4, elementValidation: .scalar) { _elementReader0 in
                     try _elementReader0.readInt32()
                 }
             }
@@ -7497,7 +7489,7 @@ public struct Location: BebopRecord, BebopFieldVisitable {
                 try _field.readStringView(bounded: true)
             }
             _ = try message.decodeField(5) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil, elementValidation: .strings) { _elementReader0 in
                     try _elementReader0.readStringView(bounded: true)
                 }
             }
@@ -7682,7 +7674,7 @@ public struct SourceCodeInfo: BebopRecord, BebopFieldVisitable {
         public var locations: BebopArrayView<Location.View>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Location.readView(from: &_nestedReader1) }
                     }
                 }
@@ -7717,7 +7709,7 @@ public struct SourceCodeInfo: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try Location.readView(from: &_nestedReader1) }
                 }
             }
@@ -8038,7 +8030,7 @@ public struct SchemaDescriptor: BebopRecord, BebopFieldVisitable {
         public var imports: BebopArrayView<BebopStringView>? {
             get throws {
                 try message.decodeField(4, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil, elementValidation: .strings) { _elementReader0 in
                         try _elementReader0.readStringView(bounded: true)
                     }
                 }
@@ -8049,7 +8041,7 @@ public struct SchemaDescriptor: BebopRecord, BebopFieldVisitable {
         public var definitions: BebopArrayView<DefinitionDescriptor.View>? {
             get throws {
                 try message.decodeField(5, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try DefinitionDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -8102,12 +8094,12 @@ public struct SchemaDescriptor: BebopRecord, BebopFieldVisitable {
                 try _field.readNested { _nestedReader0 in try Edition.readView(from: &_nestedReader0) }
             }
             _ = try message.decodeField(4) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil, elementValidation: .strings) { _elementReader0 in
                     try _elementReader0.readStringView(bounded: true)
                 }
             }
             _ = try message.decodeField(5) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try DefinitionDescriptor.readView(from: &_nestedReader1) }
                 }
             }
@@ -8306,7 +8298,7 @@ public struct DescriptorSet: BebopRecord, BebopFieldVisitable {
         public var schemas: BebopArrayView<SchemaDescriptor.View>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try SchemaDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -8341,7 +8333,7 @@ public struct DescriptorSet: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try SchemaDescriptor.readView(from: &_nestedReader1) }
                 }
             }

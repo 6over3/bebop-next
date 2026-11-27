@@ -66,9 +66,10 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
 
     @inlinable @inline(__always)
     mutating func ensureCapacity(for additional: Int) {
-        precondition(additional >= 0 && UInt64(additional) <= UInt64(UInt32.max) - UInt64(_count),
+        let maximumSize = Int(clamping: UInt32.max)
+        precondition(additional >= 0 && additional <= maximumSize &- _count,
                      "BebopWriter size overflow")
-        let required = _count + additional
+        let required = _count &+ additional
         if _slowPath(required > capacity) {
             grow(to: required)
         }
@@ -345,6 +346,7 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
         _count &+= byteCount
     }
 
+    @inlinable
     mutating func writeColumn(
         count: Int, variable: Bool, _ encode: (inout BebopWriter, Int) -> Void
     ) {
@@ -362,12 +364,19 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
         }
     }
 
+    @inlinable
     public mutating func writeDynamicArray<T>(
         _ values: [T], variable: Bool, _ encode: (inout BebopWriter, T) -> Void
     ) {
         writeUInt32(UInt32(values.count))
-        writeColumn(count: values.count, variable: variable) { writer, index in
-            encode(&writer, values[index])
+        if variable {
+            writeColumn(count: values.count, variable: true) { writer, index in
+                encode(&writer, values[index])
+            }
+        } else {
+            for value in values {
+                encode(&self, value)
+            }
         }
     }
 

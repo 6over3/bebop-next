@@ -22,7 +22,7 @@ public struct BebopReader {
         self.init(data: data, limits: limits, depth: 0)
     }
 
-    @usableFromInline
+    @inlinable
     init(data: UnsafeRawBufferPointer, limits: BebopDecodeLimits, depth: UInt16) {
         base = data.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!
         end = data.count
@@ -323,12 +323,39 @@ public struct BebopReader {
         return try readBytes(count)
     }
 
+    @inlinable
     public mutating func readDynamicArray<T>(
         stride: Int?, _ decode: (inout BebopReader) throws -> T
     ) throws -> [T] {
-        let count = Int(try readUInt32())
-        try checkCollectionCount(count, limits: decodeLimits)
-        let column = try readColumn(count: count, stride: stride)
+        let wireCount = try readUInt32()
+        guard wireCount <= decodeLimits.maxCollectionElements else {
+            throw BebopDecodingError.limitExceeded
+        }
+        let count = Int(wireCount)
+        guard let stride else {
+            return try readVariableArray(count: count, decode)
+        }
+        let size = try checkedColumnSize(count: count, stride: stride)
+        try ensureBytes(size)
+        let start = base + offset
+        advance(by: size)
+        var result: [T] = []
+        result.reserveCapacity(count)
+        for index in 0..<count {
+            let bytes = UnsafeRawBufferPointer(start: start + index * stride, count: stride)
+            var element = BebopReader(data: bytes, limits: decodeLimits, depth: depth)
+            let value = try decode(&element)
+            guard element.position == stride else { throw BebopDecodingError.trailingData }
+            result.append(value)
+        }
+        return result
+    }
+
+    @usableFromInline
+    mutating func readVariableArray<T>(
+        count: Int, _ decode: (inout BebopReader) throws -> T
+    ) throws -> [T] {
+        let column = try readColumn(count: count, stride: nil)
         var result: [T] = []
         result.reserveCapacity(count)
         for index in 0..<count {
@@ -419,6 +446,7 @@ public struct BebopReader {
     }
 
     /// Decodes a nested generated record while enforcing the configured depth limit.
+    @inlinable
     public mutating func readNested<Value>(
         _ decode: (inout BebopReader) throws -> Value
     ) throws -> Value {

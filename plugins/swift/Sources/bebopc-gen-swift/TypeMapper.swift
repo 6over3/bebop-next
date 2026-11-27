@@ -405,7 +405,7 @@ enum TypeMapper {
                 for: element, reader: elementReader, depth: depth + 1, bounded: true
             )
             return """
-                try \(r).readArrayView(\(count)stride: \(stride(for: element)), trivial: \(isBulkScalar(elementKind))) { \(elementReader) in
+                try \(r).readArrayView(\(count)stride: \(stride(for: element))\(columnValidationArgument(for: element, label: "elementValidation"))) { \(elementReader) in
                 \(indent(inner))
                 }
                 """
@@ -413,14 +413,13 @@ enum TypeMapper {
             guard let key = type.mapKey, let value = type.mapValue else {
                 throw CodegenError.malformedType("map missing key or value type")
             }
-            let keyReader = "_keyReader\(depth)"
             let valueReader = "_valueReader\(depth)"
-            let keyRead = try viewReadExpression(
-                for: key,
-                reader: keyReader,
-                depth: depth + 1,
-                bounded: true
-            )
+            let keyType: String
+            if key.kind == .string {
+                keyType = "BebopStringView"
+            } else {
+                keyType = try swiftType(for: key)
+            }
             let valueRead = try viewReadExpression(
                 for: value,
                 reader: valueReader,
@@ -429,11 +428,7 @@ enum TypeMapper {
             )
             return """
                 try \(r).readMapView(
-                    keyStride: \(stride(for: key)), valueStride: \(stride(for: value)),
-                    less: BebopMapOrder.less,
-                    key: { \(keyReader) in
-                \(indent(keyRead, 2))
-                    },
+                    key: \(keyType).self, valueStride: \(stride(for: value))\(columnValidationArgument(for: value, label: "valueValidation")),
                     value: { \(valueReader) in
                 \(indent(valueRead, 2))
                     }
@@ -500,6 +495,48 @@ enum TypeMapper {
 
     static func stride(for type: TypeDescriptor) -> String {
         fixedSize(for: type).map { String($0) } ?? "nil"
+    }
+
+    private static func columnValidationArgument(for type: TypeDescriptor, label: String) -> String {
+        if type.kind == .string {
+            return ", \(label): .strings"
+        }
+        guard let limits = packedLimits(for: type) else { return "" }
+        if limits.depth == 0, limits.collection == 0 {
+            return ", \(label): .scalar"
+        }
+        return ", \(label): .packed(.init(maxCollectionElements: \(limits.collection), maxDepth: \(limits.depth)))"
+    }
+
+    private static func packedLimits(for type: TypeDescriptor) -> (depth: UInt16, collection: UInt32)? {
+        guard let kind = type.kind else { return nil }
+        if kind == .bool || isBulkScalar(kind) { return (0, 0) }
+        switch kind {
+        case .fixedArray:
+            guard let count = type.fixedArraySize, let element = type.fixedArrayElement else {
+                return nil
+            }
+            if count == 0 { return (0, 0) }
+            guard let limits = packedLimits(for: element) else { return nil }
+            return (limits.depth, max(count, limits.collection))
+        case .defined:
+            guard let fqn = type.definedFqn else { return nil }
+            if fqn == "bebop.Empty" { return (1, 0) }
+            guard let definition = definitionMap[fqn] else { return nil }
+            if definition.enumDef != nil { return (1, 0) }
+            guard let body = definition.structDef else { return nil }
+            var depth: UInt16 = 0
+            var collection: UInt32 = 0
+            for field in body.fields ?? [] {
+                guard let type = field.type, let limits = packedLimits(for: type) else { return nil }
+                depth = max(depth, limits.depth)
+                collection = max(collection, limits.collection)
+            }
+            guard depth < UInt16.max else { return nil }
+            return (depth + 1, collection)
+        default:
+            return nil
+        }
     }
 
     static func fixedSize(for type: TypeDescriptor) -> Int? {

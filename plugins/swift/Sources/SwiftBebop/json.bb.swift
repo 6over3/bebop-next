@@ -962,7 +962,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
             public var values: BebopArrayView<Value.View>? {
                 get throws {
                     try message.decodeField(1, validate: false) { fieldReader in
-                        try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                        try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                             try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                         }
                     }
@@ -997,7 +997,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
             let message = try reader.readMessageView()
             if reader.validatesWire {
                 _ = try message.decodeField(1) { _field in
-                    try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try _field.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                     }
                 }
@@ -1149,11 +1149,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
                 get throws {
                     try message.decodeField(1, validate: false) { fieldReader in
                         try fieldReader.readMapView(
-                            keyStride: nil, valueStride: nil,
-                            less: BebopMapOrder.less,
-                            key: { _keyReader0 in
-                                try _keyReader0.readStringView(bounded: true)
-                            },
+                            key: BebopStringView.self, valueStride: nil,
                             value: { _valueReader0 in
                                 try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                             }
@@ -1191,11 +1187,7 @@ public enum Value: BebopRecord, BebopReflectable, Codable {
             if reader.validatesWire {
                 _ = try message.decodeField(1) { _field in
                     try _field.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil,
                         value: { _valueReader0 in
                             try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                         }
@@ -1359,11 +1351,7 @@ public struct Object: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil,
                         value: { _valueReader0 in
                             try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                         }
@@ -1401,11 +1389,7 @@ public struct Object: BebopRecord, BebopFieldVisitable {
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil,
                     value: { _valueReader0 in
                         try _valueReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                     }
@@ -1546,7 +1530,7 @@ public struct List: BebopRecord, BebopFieldVisitable {
         public var values: BebopArrayView<Value.View>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                     }
                 }
@@ -1581,7 +1565,7 @@ public struct List: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try Value.readView(from: &_nestedReader1) }
                 }
             }

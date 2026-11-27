@@ -449,7 +449,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         public var filesToGenerate: BebopArrayView<BebopStringView>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil, elementValidation: .strings) { _elementReader0 in
                         try _elementReader0.readStringView(bounded: true)
                     }
                 }
@@ -484,7 +484,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         public var schemas: BebopArrayView<SchemaDescriptor.View>? {
             get throws {
                 try message.decodeField(4, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try SchemaDescriptor.readView(from: &_nestedReader1) }
                     }
                 }
@@ -497,11 +497,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(5, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                         value: { _valueReader0 in
                             try _valueReader0.readStringView(bounded: true)
                         }
@@ -538,7 +534,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil, elementValidation: .strings) { _elementReader0 in
                     try _elementReader0.readStringView(bounded: true)
                 }
             }
@@ -549,17 +545,13 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
                 try _field.readNested { _nestedReader0 in try Version.readView(from: &_nestedReader0) }
             }
             _ = try message.decodeField(4) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try SchemaDescriptor.readView(from: &_nestedReader1) }
                 }
             }
             _ = try message.decodeField(5) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                     value: { _valueReader0 in
                         try _valueReader0.readStringView(bounded: true)
                     }
@@ -985,7 +977,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
         public var span: BebopArrayView<Int32>? {
             get throws {
                 try message.decodeField(5, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(count: 4, stride: 4, trivial: true) { _elementReader0 in
+                    try fieldReader.readArrayView(count: 4, stride: 4, elementValidation: .scalar) { _elementReader0 in
                         try _elementReader0.readInt32()
                     }
                 }
@@ -1032,7 +1024,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
                 try _field.readStringView(bounded: true)
             }
             _ = try message.decodeField(5) { _field in
-                try _field.readArrayView(count: 4, stride: 4, trivial: true) { _elementReader0 in
+                try _field.readArrayView(count: 4, stride: 4, elementValidation: .scalar) { _elementReader0 in
                     try _elementReader0.readInt32()
                 }
             }
@@ -1665,7 +1657,7 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
         public var files: BebopArrayView<GeneratedFile.View>? {
             get throws {
                 try message.decodeField(2, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try GeneratedFile.readView(from: &_nestedReader1) }
                     }
                 }
@@ -1676,7 +1668,7 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
         public var diagnostics: BebopArrayView<Diagnostic.View>? {
             get throws {
                 try message.decodeField(3, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: nil) { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Diagnostic.readView(from: &_nestedReader1) }
                     }
                 }
@@ -1714,12 +1706,12 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
                 try _field.readStringView(bounded: true)
             }
             _ = try message.decodeField(2) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try GeneratedFile.readView(from: &_nestedReader1) }
                 }
             }
             _ = try message.decodeField(3) { _field in
-                try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+                try _field.readArrayView(stride: nil) { _elementReader0 in
                     try _elementReader0.readNested { _nestedReader1 in try Diagnostic.readView(from: &_nestedReader1) }
                 }
             }

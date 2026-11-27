@@ -651,11 +651,7 @@ public struct CallHeader: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(3, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                         value: { _valueReader0 in
                             try _valueReader0.readStringView(bounded: true)
                         }
@@ -708,11 +704,7 @@ public struct CallHeader: BebopRecord, BebopFieldVisitable {
             }
             _ = try message.decodeField(3) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                     value: { _valueReader0 in
                         try _valueReader0.readStringView(bounded: true)
                     }
@@ -978,11 +970,7 @@ public struct RpcError: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(3, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                         value: { _valueReader0 in
                             try _valueReader0.readStringView(bounded: true)
                         }
@@ -1026,11 +1014,7 @@ public struct RpcError: BebopRecord, BebopFieldVisitable {
             }
             _ = try message.decodeField(3) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                     value: { _valueReader0 in
                         try _valueReader0.readStringView(bounded: true)
                     }
@@ -1204,11 +1188,7 @@ public struct TrailingMetadata: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                         value: { _valueReader0 in
                             try _valueReader0.readStringView(bounded: true)
                         }
@@ -1246,11 +1226,7 @@ public struct TrailingMetadata: BebopRecord, BebopFieldVisitable {
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                     value: { _valueReader0 in
                         try _valueReader0.readStringView(bounded: true)
                     }
@@ -1587,7 +1563,7 @@ public struct ServiceInfo: BebopRecord, BebopFieldVisitable {
             try _field.readStringView(bounded: true)
         }
         let methods = try reader.readStructField(_layout, segment: 1, offset: 0, trailing: 0, width: nil) { _field in
-            try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+            try _field.readArrayView(stride: nil) { _elementReader0 in
                 try _elementReader0.readNested { _nestedReader1 in try MethodInfo.readView(from: &_nestedReader1) }
             }
         }
@@ -1708,7 +1684,7 @@ public struct DiscoveryResponse: BebopRecord, BebopFieldVisitable {
         let _bebopRecordStart = reader.position
         let _layout = try reader.readStructLayout(segments: 1)
         let services = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
-            try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+            try _field.readArrayView(stride: nil) { _elementReader0 in
                 try _elementReader0.readNested { _nestedReader1 in try ServiceInfo.readView(from: &_nestedReader1) }
             }
         }
@@ -2046,17 +2022,13 @@ public struct BatchRequest: BebopRecord, BebopFieldVisitable {
         let _bebopRecordStart = reader.position
         let _layout = try reader.readStructLayout(segments: 2)
         let calls = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
-            try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+            try _field.readArrayView(stride: nil) { _elementReader0 in
                 try _elementReader0.readNested { _nestedReader1 in try BatchCall.readView(from: &_nestedReader1) }
             }
         }
         let metadata = try reader.readStructField(_layout, segment: 1, offset: 0, trailing: 0, width: nil) { _field in
             try _field.readMapView(
-                keyStride: nil, valueStride: nil,
-                less: BebopMapOrder.less,
-                key: { _keyReader0 in
-                    try _keyReader0.readStringView(bounded: true)
-                },
+                key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                 value: { _valueReader0 in
                     try _valueReader0.readStringView(bounded: true)
                 }
@@ -2211,17 +2183,13 @@ public struct BatchSuccess: BebopRecord, BebopFieldVisitable {
         let _bebopRecordStart = reader.position
         let _layout = try reader.readStructLayout(segments: 2)
         let payloads = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
-            try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+            try _field.readArrayView(stride: nil) { _elementReader0 in
                 try _elementReader0.readByteArrayView(bounded: true)
             }
         }
         let metadata = try reader.readStructField(_layout, segment: 1, offset: 0, trailing: 0, width: nil) { _field in
             try _field.readMapView(
-                keyStride: nil, valueStride: nil,
-                less: BebopMapOrder.less,
-                key: { _keyReader0 in
-                    try _keyReader0.readStringView(bounded: true)
-                },
+                key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                 value: { _valueReader0 in
                     try _valueReader0.readStringView(bounded: true)
                 }
@@ -2645,7 +2613,7 @@ public struct BatchResponse: BebopRecord, BebopFieldVisitable {
         let _bebopRecordStart = reader.position
         let _layout = try reader.readStructLayout(segments: 1)
         let results = try reader.readStructField(_layout, segment: 0, offset: 0, trailing: 0, width: nil) { _field in
-            try _field.readArrayView(stride: nil, trivial: false) { _elementReader0 in
+            try _field.readArrayView(stride: nil) { _elementReader0 in
                 try _elementReader0.readNested { _nestedReader1 in try BatchResult.readView(from: &_nestedReader1) }
             }
         }
@@ -2982,11 +2950,7 @@ public struct FutureDispatchRequest: BebopRecord, BebopFieldVisitable {
             get throws {
                 try message.decodeField(4, validate: false) { fieldReader in
                     try fieldReader.readMapView(
-                        keyStride: nil, valueStride: nil,
-                        less: BebopMapOrder.less,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringView(bounded: true)
-                        },
+                        key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                         value: { _valueReader0 in
                             try _valueReader0.readStringView(bounded: true)
                         }
@@ -3053,11 +3017,7 @@ public struct FutureDispatchRequest: BebopRecord, BebopFieldVisitable {
             }
             _ = try message.decodeField(4) { _field in
                 try _field.readMapView(
-                    keyStride: nil, valueStride: nil,
-                    less: BebopMapOrder.less,
-                    key: { _keyReader0 in
-                        try _keyReader0.readStringView(bounded: true)
-                    },
+                    key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                     value: { _valueReader0 in
                         try _valueReader0.readStringView(bounded: true)
                     }
@@ -3357,7 +3317,7 @@ public struct FutureResolveRequest: BebopRecord, BebopFieldVisitable {
         public var ids: BebopArrayView<BebopUUID>? {
             get throws {
                 try message.decodeField(1, validate: false) { fieldReader in
-                    try fieldReader.readArrayView(stride: 16, trivial: true) { _elementReader0 in
+                    try fieldReader.readArrayView(stride: 16, elementValidation: .scalar) { _elementReader0 in
                         try _elementReader0.readUUID()
                     }
                 }
@@ -3392,7 +3352,7 @@ public struct FutureResolveRequest: BebopRecord, BebopFieldVisitable {
         let message = try reader.readMessageView()
         if reader.validatesWire {
             _ = try message.decodeField(1) { _field in
-                try _field.readArrayView(stride: 16, trivial: true) { _elementReader0 in
+                try _field.readArrayView(stride: 16, elementValidation: .scalar) { _elementReader0 in
                     try _elementReader0.readUUID()
                 }
             }
@@ -3543,11 +3503,7 @@ public struct FutureSuccess: BebopRecord, BebopFieldVisitable {
         }
         let metadata = try reader.readStructField(_layout, segment: 1, offset: 0, trailing: 0, width: nil) { _field in
             try _field.readMapView(
-                keyStride: nil, valueStride: nil,
-                less: BebopMapOrder.less,
-                key: { _keyReader0 in
-                    try _keyReader0.readStringView(bounded: true)
-                },
+                key: BebopStringView.self, valueStride: nil, valueValidation: .strings,
                 value: { _valueReader0 in
                     try _valueReader0.readStringView(bounded: true)
                 }
