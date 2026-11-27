@@ -5,6 +5,8 @@ export const maxWireSize = 0xffff_ffff;
 
 /** Slices a contiguous payload using a fixed stride or uint32 end offsets. */
 export class BebopColumn {
+  private dataView: DataView | undefined;
+
   constructor(
     readonly count: number,
     readonly payload: Uint8Array,
@@ -12,22 +14,42 @@ export class BebopColumn {
     private readonly offsets?: DataView,
   ) {}
 
+  get view(): DataView {
+    return (this.dataView ??= new DataView(
+      this.payload.buffer, this.payload.byteOffset, this.payload.byteLength,
+    ));
+  }
+
   at(index: number): Uint8Array {
+    const start = this.startAt(index);
+    return this.payload.subarray(start, this.endAt(index, start));
+  }
+
+  startAt(index: number): number {
     if (!Number.isInteger(index) || index < 0 || index >= this.count) {
       throw new BebopRuntimeError("slot index is out of bounds");
     }
     if (this.stride !== undefined) {
-      const start = index * this.stride;
-      return this.payload.subarray(start, start + this.stride);
+      return index * this.stride;
     }
-    const start = index === 0 ? 0 : this.offsets!.getUint32((index - 1) * 4, true);
-    const end = index + 1 === this.count
-      ? this.payload.length
-      : this.offsets!.getUint32(index * 4, true);
+    if (index === 0) {
+      return 0;
+    }
+    return this.offsets!.getUint32((index - 1) * 4, true);
+  }
+
+  endAt(index: number, start: number): number {
+    if (this.stride !== undefined) {
+      return start + this.stride;
+    }
+    let end = this.payload.length;
+    if (index + 1 < this.count) {
+      end = this.offsets!.getUint32(index * 4, true);
+    }
     if (start > end || end > this.payload.length) {
       throw new BebopRuntimeError("invalid slot boundary");
     }
-    return this.payload.subarray(start, end);
+    return end;
   }
 
   /** Locates a struct field within its segment. Negative offsets are relative to its end. */
@@ -84,17 +106,23 @@ export function orderKey(key: BebopWireKey, kind: BebopKeyOrder): OrderedKey {
 
 export function compareKeys(left: OrderedKey, right: OrderedKey): number {
   if (left instanceof Uint8Array && right instanceof Uint8Array) {
-    const length = Math.min(left.length, right.length);
-    for (let i = 0; i < length; i++) {
-      const difference = left[i]! - right[i]!;
-      if (difference !== 0) {
-        return difference;
-      }
-    }
-    return left.length - right.length;
+    return compareKeyBytes(left, 0, left.length, right);
   }
   if (left instanceof Uint8Array || right instanceof Uint8Array) {
     throw new BebopRuntimeError("map key type mismatch");
   }
   return Number(left > right) - Number(left < right);
+}
+
+export function compareKeyBytes(
+  left: Uint8Array, start: number, end: number, right: Uint8Array,
+): number {
+  const length = Math.min(end - start, right.length);
+  for (let i = 0; i < length; i++) {
+    const difference = left[start + i]! - right[i]!;
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+  return end - start - right.length;
 }

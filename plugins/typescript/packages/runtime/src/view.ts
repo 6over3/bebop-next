@@ -1,4 +1,4 @@
-import { compareKeys, orderKey, type BebopColumn, type BebopKeyOrder, type BebopWireKey } from "./boundary.js";
+import { compareKeyBytes, compareKeys, orderKey, type BebopColumn, type BebopKeyOrder, type BebopWireKey } from "./boundary.js";
 import { BebopRuntimeError } from "./error.js";
 import { BebopMessageView } from "./message.js";
 import {
@@ -48,20 +48,20 @@ type BebopViewContext = {
   readonly depth: number;
 };
 
+const defaultViewOptions = resolveBebopReaderOptions({ copyArrays: false });
+
 /** A zero-copy cursor used by generated aggregate views. */
 export class BebopViewReader extends BebopReader {
-  readonly encoded: Uint8Array;
-
   constructor(
-    encoded: Uint8Array,
-    options: BebopReaderOptions = {},
+    encoded: Uint8Array | BebopColumn,
+    options: BebopReaderOptions = defaultViewOptions,
     depth = 0,
     readonly validates = true,
   ) {
     super(encoded, resolveViewOptions(options), depth);
-    this.encoded = encoded;
   }
 
+  get encoded(): Uint8Array { return this.buffer; }
   get position(): number { return this.index; }
   get remaining(): number { return this.length - this.index; }
 
@@ -84,9 +84,10 @@ export class BebopViewReader extends BebopReader {
   }
 
   private skipStringBytes(length: number): void {
-    const bytes = this.readStringBytes(length);
+    const start = this.index;
+    const end = this.consumeStringBytes(length);
     if (this.validates) {
-      validateUtf8(bytes);
+      this.validateStringBytes(start, end);
     }
   }
 
@@ -135,7 +136,7 @@ export class BebopViewReader extends BebopReader {
     const nested = new BebopViewReader(body, this.options, this.nestingDepth, this.validates);
     const value = decode(nested);
     nested.finish();
-    return { encoded: this.encoded.subarray(start, this.position), value };
+    return { encoded: this.encodedFrom(start), value };
   }
 
   readArrayView<Value>(
@@ -178,9 +179,10 @@ export class BebopViewReader extends BebopReader {
     const keys = this.readColumn(count, keySize);
     const values = this.readColumn(count, valueSize);
     if (this.validates) {
+      const keyReader = new ColumnReader(keys, this.options, this.nestingDepth);
       let previous: ReturnType<typeof viewKey> | undefined;
       for (let i = 0; i < count; i++) {
-        const key = viewKey(this.readViewSlot(keys.at(i), decodeKey), kind);
+        const key = viewKey(keyReader.readSlotAt(i, decodeKey), kind);
         if (previous !== undefined && compareKeys(previous, key) >= 0) {
           throw new BebopRuntimeError("map keys must be strictly increasing");
         }
@@ -205,11 +207,18 @@ export class BebopViewReader extends BebopReader {
   }
 
   private validateColumn(column: BebopColumn, skip: ViewDecoder<void>): void {
-    if (this.validates) {
+    if (this.validates && column.count > 0) {
+      const reader = new ColumnReader(column, this.options, this.nestingDepth);
       for (let i = 0; i < column.count; i++) {
-        this.readViewSlot(column.at(i), skip);
+        reader.readSlotAt(i, skip);
       }
     }
+  }
+}
+
+class ColumnReader extends BebopViewReader {
+  readSlotAt<Value>(index: number, decode: ViewDecoder<Value>): Value {
+    return this.readColumnSlot(index, decode);
   }
 }
 
@@ -246,7 +255,7 @@ class ArrayView<Value> implements BebopArrayView<Value> {
     if (!Number.isInteger(index) || index < 0 || index >= this.length) {
       throw new RangeError(`array index is out of bounds: ${index}`);
     }
-    return readSlot(this.column.at(index), this.decode, this.context, false);
+    return readColumnSlot(this.column, index, this.decode, this.context);
   }
 
   *[Symbol.iterator](): Iterator<Value> {
@@ -285,11 +294,11 @@ class MapView<Key extends BebopWireKey | BebopStringView, Value> implements Bebo
   get size(): number { return this.keys.count; }
 
   private keyAt(index: number): Key {
-    return readSlot(this.keys.at(index), this.decodeKey, this.context, false);
+    return readColumnSlot(this.keys, index, this.decodeKey, this.context);
   }
 
   private valueAt(index: number): Value {
-    return readSlot(this.values.at(index), this.decodeValue, this.context, false);
+    return readColumnSlot(this.values, index, this.decodeValue, this.context);
   }
 
   private find(key: SearchKey<Key>): number | undefined {
@@ -297,18 +306,26 @@ class MapView<Key extends BebopWireKey | BebopStringView, Value> implements Bebo
       return undefined;
     }
     const target = viewKey(key, this.kind);
+    if (this.kind === "string" && target instanceof Uint8Array) {
+      return this.search(index => {
+        const start = this.keys.startAt(index);
+        const end = this.keys.endAt(index, start);
+        return compareKeyBytes(this.keys.payload, start, end - 1, target);
+      });
+    }
+    const reader = new ColumnReader(this.keys, this.context.options, this.context.depth, false);
+    return this.search(index => {
+      const candidate = reader.readSlotAt(index, this.decodeKey);
+      return compareKeys(viewKey(candidate, this.kind), target);
+    });
+  }
+
+  private search(compare: (index: number) => number): number | undefined {
     let first = 0;
     let last = this.size;
     while (first < last) {
       const middle = first + Math.floor((last - first) / 2);
-      let candidate: ReturnType<typeof viewKey>;
-      if (this.kind === "string") {
-        const bytes = this.keys.at(middle);
-        candidate = bytes.subarray(0, bytes.length - 1);
-      } else {
-        candidate = viewKey(this.keyAt(middle), this.kind);
-      }
-      const order = compareKeys(candidate, target);
+      const order = compare(middle);
       if (order === 0) {
         return middle;
       }
@@ -363,6 +380,13 @@ function readSlot<Value>(
   return value;
 }
 
+function readColumnSlot<Value>(
+  column: BebopColumn, index: number, decode: ViewDecoder<Value>, context: BebopViewContext,
+): Value {
+  const reader = new ColumnReader(column, context.options, context.depth, false);
+  return reader.readSlotAt(index, decode);
+}
+
 export function readMessageField<Value>(
   message: BebopMessageView,
   tag: number,
@@ -379,6 +403,9 @@ export function readMessageField<Value>(
 }
 
 function resolveViewOptions(options: BebopReaderOptions): ResolvedBebopReaderOptions {
+  if (options === defaultViewOptions) {
+    return defaultViewOptions;
+  }
   const resolved = resolveBebopReaderOptions(options);
   return resolved.copyArrays
     ? Object.freeze({ ...resolved, copyArrays: false })

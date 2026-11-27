@@ -42,6 +42,37 @@ describe("collection views", () => {
       .toThrow();
   });
 
+  test("keeps a shared column cursor bounded to each slot", () => {
+    const bytes = strings(["one", "two"]);
+    expect(() => new BebopViewReader(bytes).readArrayView(
+      reader => reader.readStringBody(),
+      undefined,
+      reader => { reader.readUint64(); },
+    )).toThrow("unexpected end of Bebop data");
+
+    const view = new BebopViewReader(bytes).readArrayView(
+      reader => reader.readView(reader.remaining),
+      undefined,
+      reader => { reader.skipStringBody(); },
+    );
+    const first = view.get(0);
+    const second = view.get(1);
+    expect(first).toEqual(new Uint8Array([111, 110, 101, 0]));
+    expect(second).toEqual(new Uint8Array([116, 119, 111, 0]));
+    expect(first.buffer).toBe(bytes.buffer);
+    expect(second.buffer).toBe(bytes.buffer);
+  });
+
+  test("rejects truncated UTF-8 within a checked slot", () => {
+    const bytes = strings(["a", "é"]);
+    bytes[12] = 0xc3;
+    expect(() => new BebopViewReader(bytes).readArrayView(
+      reader => reader.readStringBodyView(),
+      undefined,
+      reader => { reader.skipStringBody(); },
+    )).toThrow("malformed UTF-8 string");
+  });
+
   test("finds sorted string keys and opens only a matching value", () => {
     const map = new Map([["z", "last"], ["a", "first"], ["\u0000b", "zero"]]);
     const writer = new BebopWriter();
