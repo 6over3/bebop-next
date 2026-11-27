@@ -326,7 +326,7 @@ type MapKeyCodec<Key> = {
 
 function fixedMapKey<Key extends number | bigint | boolean>(
   width: number, load: (wire: DataView, offset: number) => Key,
-  searchSparse?: (wire: DataView, count: number) => (key: SearchKey<Key>) => number | undefined,
+  searchWide?: (wire: DataView, count: number) => (key: SearchKey<Key>) => number | undefined,
 ): MapKeyCodec<Key> {
   return {
     width,
@@ -353,30 +353,8 @@ function fixedMapKey<Key extends number | bigint | boolean>(
         return () => undefined;
       }
       const wire = keys.view;
-      const first = load(wire, 0);
-      const last = load(wire, (count - 1) * width);
-      if (typeof first === "number" && typeof last === "number" && last - first === count - 1) {
-        return (key) => {
-          if (typeof key !== "number") {
-            return undefined;
-          }
-          const position = key - first;
-          if (Number.isInteger(position) && position >= 0 && position < count) {
-            return position;
-          }
-          return undefined;
-        };
-      }
-      if (typeof first === "bigint" && typeof last === "bigint" && last - first === BigInt(count - 1)) {
-        return (key) => {
-          if (typeof key === "bigint" && key >= first && key <= last) {
-            return Number(key - first);
-          }
-          return undefined;
-        };
-      }
-      if (searchSparse !== undefined) {
-        return searchSparse(wire, count);
+      if (searchWide !== undefined) {
+        return searchWide(wire, count);
       }
       return (key) => {
         let lower = 0;

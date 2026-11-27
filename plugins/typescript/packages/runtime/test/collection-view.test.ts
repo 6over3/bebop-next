@@ -96,8 +96,10 @@ describe("collection views", () => {
     expect([...view].map(([key]) => key.string)).toEqual(["\u0000b", "a", "z"]);
   });
 
-  test("looks up dense signed keys and sparse keys in the same view API", () => {
+  test("looks up signed keys across column lengths", () => {
     for (const entries of [
+      new Map<number, number>(),
+      new Map([[-1, 10]]),
       new Map([[1, 30], [-1, 10], [0, 20]]),
       new Map([[5, 30], [-9, 10], [0, 20]]),
       new Map([[-0x8000_0000, 10], [0, 20], [0x7fff_ffff, 30]]),
@@ -110,6 +112,7 @@ describe("collection views", () => {
       for (const [key, value] of entries) {
         expect(view.get(key)).toBe(value);
       }
+      expect(view.has(-10)).toBe(false);
       expect(view.has(9)).toBe(false);
       expect(view.has(0.5)).toBe(false);
     }
