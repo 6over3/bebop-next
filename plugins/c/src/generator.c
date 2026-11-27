@@ -1020,6 +1020,7 @@ typedef struct {
   bool is_mutable;
   bool in_step_fn;
   bool in_view_depth;
+  bool suppress_deprecation;
   gen_emit_mode_t emit_mode;
   const char* error;
 } gen_ctx_t;
@@ -1045,6 +1046,7 @@ static void ctx_init(gen_ctx_t* ctx, const bebop_plugin_request_t* req)
   ctx->is_mutable = false;
   ctx->in_step_fn = false;
   ctx->in_view_depth = false;
+  ctx->suppress_deprecation = false;
   ctx->emit_mode = GEN_EMIT_IMPL;
 }
 
@@ -1824,36 +1826,153 @@ static void emit_container_types_for_def(gen_ctx_t* ctx, const bebop_descriptor_
   }
 }
 
-static bool field_is_deprecated(const bebop_descriptor_field_t* f)
+static bool usage_is_deprecated(const bebop_descriptor_usage_t* usage)
+{
+  const char* fqn = bebop_descriptor_usage_fqn(usage);
+  return fqn && (strcmp(fqn, "deprecated") == 0 || strcmp(fqn, "bebop.deprecated") == 0);
+}
+
+static const bebop_descriptor_usage_t* field_deprecation(const bebop_descriptor_field_t* f)
 {
   uint32_t n = bebop_descriptor_field_decorator_count(f);
   for (uint32_t i = 0; i < n; i++) {
     const bebop_descriptor_usage_t* u = bebop_descriptor_field_decorator_at(f, i);
-    const char* fqn = bebop_descriptor_usage_fqn(u);
-    if (fqn && (strcmp(fqn, "deprecated") == 0 || strcmp(fqn, "bebop.deprecated") == 0)) {
-      return true;
+    if (usage_is_deprecated(u)) {
+      return u;
+    }
+  }
+  return NULL;
+}
+
+static bool field_is_deprecated(const bebop_descriptor_field_t* field)
+{
+  return field_deprecation(field) != NULL;
+}
+
+static const bebop_descriptor_usage_t* def_deprecation(const bebop_descriptor_def_t* def)
+{
+  const uint32_t count = bebop_descriptor_def_decorator_count(def);
+  for (uint32_t i = 0; i < count; ++i) {
+    const bebop_descriptor_usage_t* usage = bebop_descriptor_def_decorator_at(def, i);
+    if (usage_is_deprecated(usage)) {
+      return usage;
+    }
+  }
+  return NULL;
+}
+
+static const bebop_descriptor_usage_t* member_deprecation(const bebop_descriptor_member_t* member)
+{
+  const uint32_t count = bebop_descriptor_member_decorator_count(member);
+  for (uint32_t i = 0; i < count; ++i) {
+    const bebop_descriptor_usage_t* usage = bebop_descriptor_member_decorator_at(member, i);
+    if (usage_is_deprecated(usage)) {
+      return usage;
+    }
+  }
+  return NULL;
+}
+
+static const bebop_descriptor_usage_t* branch_deprecation(const bebop_descriptor_branch_t* branch)
+{
+  const uint32_t count = bebop_descriptor_branch_decorator_count(branch);
+  for (uint32_t i = 0; i < count; ++i) {
+    const bebop_descriptor_usage_t* usage = bebop_descriptor_branch_decorator_at(branch, i);
+    if (usage_is_deprecated(usage)) {
+      return usage;
+    }
+  }
+  return NULL;
+}
+
+static void emit_deprecation_attribute(gen_ctx_t* ctx, const bebop_descriptor_usage_t* usage)
+{
+  const bebop_descriptor_literal_t* reason = bebop_descriptor_usage_arg_value(usage, 0);
+  if (reason && bebop_descriptor_literal_kind(reason) == BEBOP_LITERAL_STRING) {
+    size_t length;
+    const char* text = bebop_descriptor_literal_as_string_n(reason, &length);
+    sb_puts(&ctx->out, "BEBOP_DEPRECATED_MSG(\"");
+    sb_escape_string_n(&ctx->out, text, length);
+    sb_puts(&ctx->out, "\")");
+  } else {
+    sb_puts(&ctx->out, "BEBOP_DEPRECATED");
+  }
+}
+
+static void emit_deprecation_line(gen_ctx_t* ctx, const bebop_descriptor_usage_t* usage)
+{
+  if (!usage) {
+    return;
+  }
+  sb_indent(&ctx->out, ctx->indent);
+  emit_deprecation_attribute(ctx, usage);
+  sb_putc(&ctx->out, '\n');
+}
+
+static bool request_has_deprecation(const bebop_plugin_request_t* request)
+{
+  const uint32_t count = bebop_plugin_request_schema_count(request);
+  for (uint32_t i = 0; i < count; ++i) {
+    const bebop_descriptor_schema_t* schema = bebop_plugin_request_schema_at(request, i);
+    const uint32_t definitions = bebop_descriptor_schema_def_count(schema);
+    for (uint32_t j = 0; j < definitions; ++j) {
+      gen_definition_iterator_t iterator;
+      gen_definition_iterator_init(&iterator, bebop_descriptor_schema_def_at(schema, j));
+      const bebop_descriptor_def_t* def;
+      while ((def = gen_definition_next(&iterator)) != NULL) {
+        if (def_deprecation(def)) {
+          return true;
+        }
+        for (uint32_t k = 0; k < bebop_descriptor_def_field_count(def); ++k) {
+          if (field_is_deprecated(bebop_descriptor_def_field_at(def, k))) {
+            return true;
+          }
+        }
+        for (uint32_t k = 0; k < bebop_descriptor_def_member_count(def); ++k) {
+          if (member_deprecation(bebop_descriptor_def_member_at(def, k))) {
+            return true;
+          }
+        }
+        for (uint32_t k = 0; k < bebop_descriptor_def_branch_count(def); ++k) {
+          if (branch_deprecation(bebop_descriptor_def_branch_at(def, k))) {
+            return true;
+          }
+        }
+      }
     }
   }
   return false;
 }
 
-static const char* deprecated_msg(const bebop_descriptor_field_t* f)
+static void emit_deprecation_push(gen_ctx_t* ctx)
 {
-  uint32_t n = bebop_descriptor_field_decorator_count(f);
-  for (uint32_t i = 0; i < n; i++) {
-    const bebop_descriptor_usage_t* u = bebop_descriptor_field_decorator_at(f, i);
-    const char* fqn = bebop_descriptor_usage_fqn(u);
-    if (fqn && (strcmp(fqn, "deprecated") == 0 || strcmp(fqn, "bebop.deprecated") == 0)) {
-      if (bebop_descriptor_usage_arg_count(u) > 0) {
-        const bebop_descriptor_literal_t* arg = bebop_descriptor_usage_arg_value(u, 0);
-        if (arg && bebop_descriptor_literal_kind(arg) == BEBOP_LITERAL_STRING) {
-          return bebop_descriptor_literal_as_string(arg);
-        }
-      }
-      break;
-    }
+  if (!ctx->suppress_deprecation) {
+    return;
   }
-  return NULL;
+  emit(ctx, "#if defined(__clang__)");
+  emit(ctx, "#pragma clang diagnostic push");
+  emit(ctx, "#pragma clang diagnostic ignored \"-Wdeprecated-declarations\"");
+  emit(ctx, "#elif defined(__GNUC__)");
+  emit(ctx, "#pragma GCC diagnostic push");
+  emit(ctx, "#pragma GCC diagnostic ignored \"-Wdeprecated-declarations\"");
+  emit(ctx, "#elif defined(_MSC_VER)");
+  emit(ctx, "#pragma warning(push)");
+  emit(ctx, "#pragma warning(disable: 4996)");
+  emit(ctx, "#endif");
+}
+
+static void emit_deprecation_pop(gen_ctx_t* ctx)
+{
+  if (!ctx->suppress_deprecation) {
+    return;
+  }
+  emit(ctx, "#if defined(__clang__)");
+  emit(ctx, "#pragma clang diagnostic pop");
+  emit(ctx, "#elif defined(__GNUC__)");
+  emit(ctx, "#pragma GCC diagnostic pop");
+  emit(ctx, "#elif defined(_MSC_VER)");
+  emit(ctx, "#pragma warning(pop)");
+  emit(ctx, "#endif");
 }
 
 static unsigned definition_view_depth(
@@ -2166,6 +2285,7 @@ static void emit_file_header(gen_ctx_t* ctx, const bebop_descriptor_schema_t* sc
 
   sb_puts(&ctx->out, "// @@bebop_insertion_point(includes)\n\n");
   sb_puts(&ctx->out, "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n");
+  emit_deprecation_push(ctx);
   sb_puts(&ctx->out, "// @@bebop_insertion_point(forward_declarations)\n\n");
 }
 
@@ -2174,6 +2294,7 @@ static void emit_file_footer(gen_ctx_t* ctx)
   sb_puts(&ctx->out, "// @@bebop_insertion_point(declarations)\n\n");
   sb_puts(&ctx->out, "// @@bebop_insertion_point(definitions)\n\n");
   sb_puts(&ctx->out, "#ifdef __cplusplus\n}\n#endif\n\n");
+  emit_deprecation_pop(ctx);
   sb_puts(&ctx->out, "#endif\n");
   sb_puts(&ctx->out, "// @@bebop_insertion_point(eof)\n");
 }
@@ -2220,6 +2341,7 @@ static void emit_source_header(gen_ctx_t* ctx, const bebop_descriptor_schema_t* 
   }
   sb_puts(&ctx->out, ".bb.h\"\n");
   sb_puts(&ctx->out, "#undef BEBOP_WIRE_GENERATED_IMPLEMENTATION\n\n");
+  emit_deprecation_push(ctx);
 }
 
 static void gen_forward_decls(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
@@ -2231,7 +2353,10 @@ static void gen_forward_decls(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     bebop_def_kind_t kind = bebop_descriptor_def_kind(d);
     if (kind == BEBOP_DEF_STRUCT || kind == BEBOP_DEF_MESSAGE || kind == BEBOP_DEF_UNION) {
       const char* name = type_name(ctx, bebop_descriptor_def_fqn(d));
+      const bebop_descriptor_usage_t* deprecation = def_deprecation(d);
+      emit_deprecation_line(ctx, deprecation);
       emit(ctx, "typedef struct %s %s;", name, name);
+      emit_deprecation_line(ctx, deprecation);
       emit(ctx, "typedef struct %s_View %s_View;", name, name);
     }
   }
@@ -2567,6 +2692,8 @@ static void gen_enum(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   }
 
   emit_doc(ctx, doc);
+  const bebop_descriptor_usage_t* deprecation = def_deprecation(def);
+  emit_deprecation_line(ctx, deprecation);
   emit(ctx, "typedef enum : %s {", info->ctype);
 
   ctx->indent++;
@@ -2579,6 +2706,14 @@ static void gen_enum(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     emit_doc(ctx, mdoc);
     sb_indent(&ctx->out, ctx->indent);
     sb_enum_member(&ctx->out, name, mname);
+    const bebop_descriptor_usage_t* usage = member_deprecation(m);
+    if (!usage) {
+      usage = deprecation;
+    }
+    if (usage) {
+      sb_putc(&ctx->out, ' ');
+      emit_deprecation_attribute(ctx, usage);
+    }
     if (is_signed && mval > INT64_MAX) {
       const uint64_t magnitude = UINT64_C(0) - mval;
       if (magnitude == (UINT64_C(1) << 63)) {
@@ -2660,17 +2795,10 @@ static void emit_field_decl(
 
   sb_indent(&ctx->out, ctx->indent);
 
-  if (field_is_deprecated(f)) {
-    const char* msg = deprecated_msg(f);
-    if (msg) {
-      gen_sb_t escaped;
-      sb_init(&escaped);
-      sb_escape_string(&escaped, msg);
-      sb_printf(&ctx->out, "BEBOP_DEPRECATED_MSG(\"%s\") ", escaped.data ? escaped.data : "");
-      sb_free(&escaped);
-    } else {
-      sb_puts(&ctx->out, "BEBOP_DEPRECATED ");
-    }
+  const bebop_descriptor_usage_t* deprecation = field_deprecation(f);
+  if (deprecation) {
+    emit_deprecation_attribute(ctx, deprecation);
+    sb_putc(&ctx->out, ' ');
   }
 
   if (is_message) {
@@ -2852,6 +2980,8 @@ static void gen_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   uint32_t branch_count = bebop_descriptor_def_branch_count(def);
 
   emit_doc(ctx, doc);
+  const bebop_descriptor_usage_t* deprecation = def_deprecation(def);
+  emit_deprecation_line(ctx, deprecation);
   emit(ctx, "typedef enum : uint8_t {");
   ctx->indent++;
   sb_indent(&ctx->out, ctx->indent);
@@ -2864,6 +2994,14 @@ static void gen_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     if (bname) {
       sb_indent(&ctx->out, ctx->indent);
       sb_enum_member(&ctx->out, name, bname);
+      const bebop_descriptor_usage_t* usage = branch_deprecation(b);
+      if (!usage) {
+        usage = deprecation;
+      }
+      if (usage) {
+        sb_putc(&ctx->out, ' ');
+        emit_deprecation_attribute(ctx, usage);
+      }
       sb_printf(&ctx->out, " = %u,\n", (unsigned)bebop_descriptor_branch_discriminator(b));
     }
   }
@@ -2890,6 +3028,14 @@ static void gen_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     }
 
     sb_indent(&ctx->out, ctx->indent);
+    const bebop_descriptor_usage_t* usage = branch_deprecation(b);
+    if (!usage) {
+      usage = deprecation;
+    }
+    if (usage) {
+      emit_deprecation_attribute(ctx, usage);
+      sb_putc(&ctx->out, ' ');
+    }
     if (type_fqn) {
       name_from_fqn(&ctx->out, ctx->opts.prefix, type_fqn);
     }
@@ -5445,37 +5591,9 @@ static void gen_decode_message(gen_ctx_t* ctx, const bebop_descriptor_def_t* def
   emit(ctx, "Bebop_Reader *message_reader = rd;");
   emit_nl(ctx);
 
-  bool clears_deprecated = false;
-  for (uint32_t i = 0; i < field_count; ++i) {
-    if (field_is_deprecated(bebop_descriptor_def_field_at(def, i))) {
-      clears_deprecated = true;
-      break;
-    }
-  }
-  if (clears_deprecated) {
-    emit(ctx, "#if defined(__clang__)");
-    emit(ctx, "#pragma clang diagnostic push");
-    emit(ctx, "#pragma clang diagnostic ignored \"-Wdeprecated-declarations\"");
-    emit(ctx, "#elif defined(__GNUC__)");
-    emit(ctx, "#pragma GCC diagnostic push");
-    emit(ctx, "#pragma GCC diagnostic ignored \"-Wdeprecated-declarations\"");
-    emit(ctx, "#elif defined(_MSC_VER)");
-    emit(ctx, "#pragma warning(push)");
-    emit(ctx, "#pragma warning(disable: 4996)");
-    emit(ctx, "#endif");
-  }
   for (uint32_t i = 0; i < field_count; i++) {
     const bebop_descriptor_field_t* f = bebop_descriptor_def_field_at(def, i);
     emit(ctx, "BEBOP_CLEAR(v->%s);", safe_field_name(bebop_descriptor_field_name(f)));
-  }
-  if (clears_deprecated) {
-    emit(ctx, "#if defined(__clang__)");
-    emit(ctx, "#pragma clang diagnostic pop");
-    emit(ctx, "#elif defined(__GNUC__)");
-    emit(ctx, "#pragma GCC diagnostic pop");
-    emit(ctx, "#elif defined(_MSC_VER)");
-    emit(ctx, "#pragma warning(pop)");
-    emit(ctx, "#endif");
   }
   emit(ctx, "if (index.directory_kind == BEBOP_MESSAGE_DIRECTORY_EMPTY) goto decoded;");
   emit_nl(ctx);
@@ -7177,6 +7295,7 @@ static int generate(
     ctx_free(&ctx);
     return send_error(bctx, alloc, error);
   }
+  ctx.suppress_deprecation = request_has_deprecation(req);
 
   bebop_plugin_response_builder_t* b = bebop_plugin_response_builder_create(alloc);
   if (!b) {
@@ -7328,6 +7447,7 @@ static int generate(
             gen_reflection(&ctx, bebop_descriptor_schema_def_at(schema, j));
           }
         }
+        emit_deprecation_pop(&ctx);
         add_file(b, alloc, make_output_name(alloc, path, "bb.c"), sb_steal(&ctx.out));
         break;
       }

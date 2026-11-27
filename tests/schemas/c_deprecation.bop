@@ -1,0 +1,43 @@
+import "bebop/decorators.bop";
+
+@deprecated("record reason")
+mut struct OldRecord {
+    value: uint32;
+}
+
+@deprecated("message reason")
+message OldMessage {
+    value(1): uint32;
+}
+
+@deprecated("union reason")
+union OldUnion {
+    Item(1): OldRecord;
+}
+
+@deprecated("enum reason")
+enum OldState : uint64 {
+    ZERO = 0;
+}
+
+enum State : uint64 {
+    ZERO = 0;
+    @deprecated("member reason")
+    OLD = 1;
+}
+
+message Packet {
+    @deprecated("field reason")
+    old_value(1): uint32;
+    current(2): uint32;
+}
+
+mut struct ActiveRecord {
+    value: uint32;
+}
+
+union Choice {
+    @deprecated("branch reason")
+    Old(1): OldRecord;
+    Active(2): ActiveRecord;
+}

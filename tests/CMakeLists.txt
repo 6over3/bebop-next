@@ -416,6 +416,28 @@ else()
 endif()
 add_test(NAME c_deprecated COMMAND test_c_deprecated)
 
+set(BEBOP_C_DEPRECATION_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/c_deprecation")
+add_custom_command(
+    OUTPUT "${BEBOP_C_DEPRECATION_DIR}/c_deprecation.bb.c" "${BEBOP_C_DEPRECATION_DIR}/c_deprecation.bb.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_C_DEPRECATION_DIR}"
+    COMMAND $<TARGET_FILE:bebopc> build "${CMAKE_CURRENT_SOURCE_DIR}/schemas/c_deprecation.bop"
+            -I "${BEBOP_STD_DIR}" --plugin=c=$<TARGET_FILE:bebopc-gen-c>
+            --c_out=${BEBOP_C_DEPRECATION_DIR} --quiet
+    DEPENDS bebopc bebopc-gen-c "${CMAKE_CURRENT_SOURCE_DIR}/schemas/c_deprecation.bop"
+    VERBATIM
+)
+add_library(c_deprecation_generated OBJECT "${BEBOP_C_DEPRECATION_DIR}/c_deprecation.bb.c")
+target_include_directories(c_deprecation_generated PRIVATE "${BEBOP_C_DEPRECATION_DIR}")
+target_link_libraries(c_deprecation_generated PRIVATE bebop::bebop)
+add_test(NAME c_deprecation_diagnostics COMMAND ${CMAKE_COMMAND}
+    "-Dcompiler=${CMAKE_C_COMPILER}"
+    "-Dcompiler_id=${CMAKE_C_COMPILER_ID}"
+    "-Dcompiler_flags=${CMAKE_C_FLAGS}"
+    "-Dmsvc=${MSVC}"
+    "-Doutput_dir=${BEBOP_C_DEPRECATION_DIR}"
+    "-Druntime_dir=${CMAKE_SOURCE_DIR}/bebop/include"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/c_deprecation_test.cmake")
+
 set(BEBOP_C_UNION_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/c_unknown_union")
 add_custom_command(
     OUTPUT "${BEBOP_C_UNION_DIR}/unknown_union.bb.c" "${BEBOP_C_UNION_DIR}/unknown_union.bb.h"
