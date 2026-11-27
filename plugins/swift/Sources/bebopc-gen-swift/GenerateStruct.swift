@@ -67,14 +67,19 @@ enum GenerateStruct {
             body.append("\(vis)init(\(initParams)) {\n\(initAssigns)\n}")
         }
 
-        let hasFixedArray = fieldDecls.contains { $0.type.kind == .fixedArray }
+        let hasFixedArray = fieldDecls.contains { CollectionConformance.containsFixedArray($0.type) }
 
         if hasFixedArray {
+            if fieldDecls.contains(where: {
+                CollectionConformance.containsFixedArray($0.type) && CollectionConformance.containsStringMap($0.type)
+            }) {
+                body.append(CollectionConformance.dictionaryKey)
+            }
             var equalityBody: [String] = []
             for field in fieldDecls {
-                if field.type.kind == .fixedArray {
+                if CollectionConformance.containsFixedArray(field.type) {
                     equalityBody.append(
-                        contentsOf: try fixedArrayEqualityLines(
+                        contentsOf: try CollectionConformance.equalityLines(
                             type: field.type,
                             lhs: "lhs.\(field.swiftName)",
                             rhs: "rhs.\(field.swiftName)"
@@ -95,9 +100,9 @@ enum GenerateStruct {
 
             var hashBody: [String] = []
             for f in fieldDecls {
-                if f.type.kind == .fixedArray {
+                if CollectionConformance.containsFixedArray(f.type) {
                     hashBody.append(
-                        contentsOf: try fixedArrayHashLines(
+                        contentsOf: try CollectionConformance.hashLines(
                             type: f.type,
                             value: f.swiftName
                         )
@@ -120,6 +125,13 @@ enum GenerateStruct {
                             type: f.type, container: "\(f.swiftName)Container", value: f.swiftName
                         )
                     )
+                } else if CollectionConformance.containsFixedArray(f.type) {
+                    encCodableBody.append("do {")
+                    encCodableBody.append(contentsOf: try CollectionConformance.encodeLines(
+                        type: f.type, value: f.swiftName,
+                        encoder: "container.superEncoder(forKey: .\(f.swiftName))"
+                    ).map { indent($0) })
+                    encCodableBody.append("}")
                 } else {
                     encCodableBody.append("try container.encode(\(f.swiftName), forKey: .\(f.swiftName))")
                 }
@@ -139,6 +151,11 @@ enum GenerateStruct {
                         type: f.type, container: "\(f.swiftName)Container"
                     )
                     decCodableBody.append("let \(f.swiftName) = try \(decodeExpr)")
+                } else if CollectionConformance.containsFixedArray(f.type) {
+                    let expression = try CollectionConformance.decodeExpression(
+                        type: f.type, decoder: "container.superDecoder(forKey: .\(f.swiftName))"
+                    )
+                    decCodableBody.append("let \(f.swiftName) = try \(expression)")
                 } else {
                     decCodableBody.append(
                         "let \(f.swiftName) = try container.decode(\(f.swiftType).self, forKey: .\(f.swiftName))"

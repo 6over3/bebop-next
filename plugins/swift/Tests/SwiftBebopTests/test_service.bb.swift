@@ -493,6 +493,7 @@ public protocol WidgetServiceHandler: BebopHandler {
         context: RpcContext
     ) async throws -> AsyncThrowingStream<CountResponse, Error>
 
+    /// Collect inputs into one response.
     func uploadWidgets(
         _ requests: AsyncThrowingStream<EchoRequest.View, Error>,
         context: RpcContext
@@ -634,6 +635,7 @@ public struct WidgetServiceClient<C: BebopChannel>: Sendable {
         try await listWidgets(CountRequest(n: n), context: context)
     }
 
+    /// Collect inputs into one response.
     @available(*, deprecated, message: "use CollectV2")
     public func uploadWidgets(
         context: RpcContext = RpcContext()

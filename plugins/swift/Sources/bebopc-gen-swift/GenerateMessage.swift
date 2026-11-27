@@ -100,12 +100,12 @@ enum GenerateMessage {
         // ==
         var eqBody: [String] = []
         for field in fieldDecls {
-            if field.type.kind == .fixedArray {
+            if CollectionConformance.containsFixedArray(field.type) {
                 eqBody.append("switch (lhs.\(field.swiftName), rhs.\(field.swiftName)) {")
                 eqBody.append("case (.none, .none): break")
                 eqBody.append("case let (.some(left), .some(right)):")
                 eqBody.append(
-                    contentsOf: try fixedArrayEqualityLines(
+                    contentsOf: try CollectionConformance.equalityLines(
                         type: field.type,
                         lhs: "left",
                         rhs: "right"
@@ -127,11 +127,11 @@ enum GenerateMessage {
         // hash
         var hashBody: [String] = []
         for f in fieldDecls {
-            if f.type.kind == .fixedArray {
+            if CollectionConformance.containsFixedArray(f.type) {
                 hashBody.append("if let value = \(f.swiftName) {")
                 hashBody.append("    hasher.combine(true)")
                 hashBody.append(
-                    contentsOf: try fixedArrayHashLines(type: f.type, value: "value")
+                    contentsOf: try CollectionConformance.hashLines(type: f.type, value: "value")
                         .map { "    " + $0 }
                 )
                 hashBody.append("} else {")
@@ -236,6 +236,11 @@ enum GenerateMessage {
         }
 
         if !fieldDecls.isEmpty {
+            if fieldDecls.contains(where: {
+                CollectionConformance.containsFixedArray($0.type) && CollectionConformance.containsStringMap($0.type)
+            }) {
+                body.append(CollectionConformance.dictionaryKey)
+            }
             var encCodableBody = ["var container = encoder.container(keyedBy: CodingKeys.self)"]
             for f in fieldDecls {
                 if f.type.kind == .fixedArray {
@@ -247,6 +252,13 @@ enum GenerateMessage {
                         type: f.type, container: "\(f.swiftName)Container", value: f.swiftName
                     )
                     encCodableBody.append(contentsOf: encLines.map { "    " + $0 })
+                    encCodableBody.append("}")
+                } else if CollectionConformance.containsFixedArray(f.type) {
+                    encCodableBody.append("if let \(f.swiftName) = \(f.swiftName) {")
+                    encCodableBody.append(contentsOf: try CollectionConformance.encodeLines(
+                        type: f.type, value: f.swiftName,
+                        encoder: "container.superEncoder(forKey: .\(f.swiftName))"
+                    ).map { "    " + $0 })
                     encCodableBody.append("}")
                 } else {
                     encCodableBody.append(
@@ -271,6 +283,13 @@ enum GenerateMessage {
                         type: f.type, container: "\(f.swiftName)Container"
                     )
                     decCodableBody.append("    \(f.swiftName) = try \(decodeExpr)")
+                    decCodableBody.append("}")
+                } else if CollectionConformance.containsFixedArray(f.type) {
+                    decCodableBody.append("if container.contains(.\(f.swiftName)), try !container.decodeNil(forKey: .\(f.swiftName)) {")
+                    let expression = try CollectionConformance.decodeExpression(
+                        type: f.type, decoder: "container.superDecoder(forKey: .\(f.swiftName))"
+                    ).replacingOccurrences(of: "\n", with: "\n    ")
+                    decCodableBody.append("    \(f.swiftName) = try \(expression)")
                     decCodableBody.append("}")
                 } else {
                     decCodableBody.append(

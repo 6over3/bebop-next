@@ -84,4 +84,11 @@ cp "$TMPDIR/test/literals.bb.swift" "$SWIFT_DIR/Tests/SwiftBebopTests/"
   -q 2>/dev/null
 cp "$TMPDIR/test/reflection.bb.swift" "$SWIFT_DIR/Tests/SwiftBebopTests/"
 
+"$BEBOPC" build \
+  "$REPO_ROOT/tests/schemas/nested_collections.bop" \
+  --plugin=swift="$PLUGIN" \
+  --swift_out="$TMPDIR/test" \
+  -q 2>/dev/null
+cp "$TMPDIR/test/nested_collections.bb.swift" "$SWIFT_DIR/Tests/SwiftBebopTests/"
+
 echo "Done."

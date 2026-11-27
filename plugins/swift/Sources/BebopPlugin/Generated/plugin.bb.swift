@@ -707,7 +707,9 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
         case (.none, .none): break
         case let (.some(left), .some(right)):
             for _i0 in 0..<4 {
-                if left[_i0] != right[_i0] { return false }
+                if left[_i0] != right[_i0] {
+                    return false
+                }
             }
         default: return false
         }

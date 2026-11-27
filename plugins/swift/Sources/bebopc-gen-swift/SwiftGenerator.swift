@@ -229,6 +229,15 @@ func fixedArrayEncodeLines(
             "    var \(innerContainer) = \(container).nestedUnkeyedContainer()",
         ] + innerLines.map { "    " + $0 } + ["}"]
     }
+    if CollectionConformance.containsFixedArray(elem) {
+        let encoder = "_encoder\(depth)"
+        return [
+            "for \(idx) in 0..<\(size) {",
+            "    let \(encoder) = \(container).superEncoder()",
+        ] + (try CollectionConformance.encodeLines(
+            type: elem, value: "\(value)[\(idx)]", encoder: encoder, depth: depth + 1
+        )).map { "    " + $0 } + ["}"]
+    }
     return ["for \(idx) in 0..<\(size) { try \(container).encode(\(value)[\(idx)]) }"]
 }
 
@@ -248,6 +257,12 @@ func fixedArrayDecodeExpr(
         )
         return "\(fullType) { _ in var \(innerContainer) = try \(container).nestedUnkeyedContainer(); return try \(innerExpr) }"
     }
+    if CollectionConformance.containsFixedArray(elem) {
+        let decoder = "_decoder\(depth)"
+        let expression = try CollectionConformance.decodeExpression(type: elem, decoder: decoder, depth: depth + 1)
+            .replacingOccurrences(of: "\n", with: "\n    ")
+        return "\(fullType) { _ in\n    let \(decoder) = try \(container).superDecoder()\n    return try \(expression)\n}"
+    }
     return "\(fullType) { _ in try \(container).decode(\(elemSwiftType).self) }"
 }
 
@@ -263,34 +278,26 @@ func fixedArrayEqualityLines(
     let index = "_i\(depth)"
     let left = "\(lhs)[\(index)]"
     let right = "\(rhs)[\(index)]"
-    let body = if element.kind == .fixedArray {
-        try fixedArrayEqualityLines(
-            type: element,
-            lhs: left,
-            rhs: right,
-            depth: depth + 1
-        )
-    } else {
-        ["if \(left) != \(right) { return false }"]
-    }
+    let body = try CollectionConformance.equalityLines(
+        type: element, lhs: left, rhs: right, depth: depth + 1
+    )
     return ["for \(index) in 0..<\(size) {"] + body.map { "    " + $0 } + ["}"]
 }
 
 func fixedArrayHashLines(
     type: TypeDescriptor,
     value: String,
-    depth: Int = 0
+    depth: Int = 0,
+    hasher: String = "hasher"
 ) throws -> [String] {
     guard let size = type.fixedArraySize, let element = type.fixedArrayElement else {
         throw CodegenError.malformedType("fixed array missing size or element type")
     }
     let index = "_i\(depth)"
     let elementValue = "\(value)[\(index)]"
-    let body = if element.kind == .fixedArray {
-        try fixedArrayHashLines(type: element, value: elementValue, depth: depth + 1)
-    } else {
-        ["hasher.combine(\(elementValue))"]
-    }
+    let body = try CollectionConformance.hashLines(
+        type: element, value: elementValue, hasher: hasher, depth: depth + 1
+    )
     return ["for \(index) in 0..<\(size) {"] + body.map { "    " + $0 } + ["}"]
 }
 
