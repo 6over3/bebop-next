@@ -222,7 +222,7 @@ export interface BebopArrayView<Value> extends Iterable<Value> {
   readonly length: number;
   readonly size: number;
   /** Build byte offsets in caller-owned storage. Keep the storage unchanged while using the result. */
-  index(offsets: Uint32Array): BebopArrayView<Value>;
+  index(offsets: Uint32Array | Float64Array): BebopArrayView<Value>;
   at(index: number): Value | undefined;
   get(index: number): Value;
   toArray(): Value[];
@@ -237,17 +237,20 @@ class ArrayView<Value> implements BebopArrayView<Value> {
     private readonly context: BebopViewContext,
     private readonly elementSize?: number,
     private readonly skip: (reader: BebopViewReader) => void = decode,
-    private readonly offsets?: Uint32Array,
+    private readonly offsets?: Uint32Array | Float64Array,
   ) {}
 
   get size(): number { return this.length; }
 
-  index(offsets: Uint32Array): BebopArrayView<Value> {
+  index(offsets: Uint32Array | Float64Array): BebopArrayView<Value> {
     if (this.elementSize !== undefined) {
       return this;
     }
     if (offsets.length <= this.length) {
       throw new RangeError(`array index storage requires ${this.length + 1} offsets`);
+    }
+    if (offsets.BYTES_PER_ELEMENT === 4 && this.body.byteLength > 0xffff_ffff) {
+      throw new RangeError("array byte offsets above 4 GiB require Float64Array storage");
     }
     const reader = new BebopViewReader(this.body, this.context.options, this.context.depth);
     for (let index = 0; index < this.length; index++) {

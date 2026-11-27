@@ -50,6 +50,10 @@ describe("view indexes", () => {
     expect(indexed.at(values.length)).toBeUndefined();
     expect(() => indexed.get(-1)).toThrow(RangeError);
     expect(indexed.toArray()).toEqual(values);
+    const wideOffsets = new Float64Array(values.length + 1);
+    const wideIndex = view.index(wideOffsets);
+    expect(wideOffsets[values.length]).toBe(view.encoded.length - 4);
+    expect(wideIndex.get(200)).toBe(values[200]);
   });
 
   test("checks index capacity and leaves fixed-size access direct", () => {
