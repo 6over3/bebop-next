@@ -4456,20 +4456,22 @@ typename ViewTraits<T>::Type FromViewSlot(
 template <typename T>
 Result<typename ViewTraits<T>::Type> ReadViewSlot(
     Reader& reader, Traversal& context) noexcept {
-  auto value = [&] {
-    if constexpr (WireString<T>) {
-      return reader.ReadStringBody();
-    } else if constexpr (IsByteArray<T>) {
-      return ViewTraits<T>::ReadBody(reader, context);
-    } else {
-      return ViewTraits<T>::Read(reader, context);
+  if constexpr (WireString<T>) {
+    return reader.ReadStringBody();
+  } else {
+    auto value = [&] {
+      if constexpr (IsByteArray<T>) {
+        return ViewTraits<T>::ReadBody(reader, context);
+      } else {
+        return ViewTraits<T>::Read(reader, context);
+      }
+    }();
+    if (value && reader.remaining() != 0) {
+      return std::unexpected(
+          Error{ErrorCode::kTrailingData, reader.absolute_position()});
     }
-  }();
-  if (value && reader.remaining() != 0) {
-    return std::unexpected(
-        Error{ErrorCode::kTrailingData, reader.absolute_position()});
+    return value;
   }
-  return value;
 }
 
 template <typename View, typename Value>

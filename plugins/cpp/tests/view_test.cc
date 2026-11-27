@@ -208,6 +208,13 @@ void CheckMaps() {
   Check(prefix_view && prefix_view->Find("prefix")->At(0) == "one");
   Check(prefix_view->Find(std::string_view("prefix\0", 7))->At(0) == "two");
   Check(!prefix_view->Find("pref") && !prefix_view->Find("prefix-z"));
+  const auto last_key = prefix_view->At(1)->first;
+  const auto* terminator =
+      reinterpret_cast<const std::byte*>(last_key.data() + last_key.size());
+  bytes[static_cast<std::size_t>(terminator - bytes.data())] = std::byte{1};
+  auto invalid_string = bebop::ParseView<Map>(prefixes.written());
+  Check(!invalid_string &&
+        invalid_string.error().code == bebop::ErrorCode::kInvalidString);
 }
 
 void CheckWideMapKeys() {
