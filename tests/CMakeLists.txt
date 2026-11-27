@@ -459,6 +459,20 @@ target_include_directories(test_c_view_depth PRIVATE "${BEBOP_C_DEPTH_DIR}")
 target_link_libraries(test_c_view_depth PRIVATE bebop::bebop unity)
 add_test(NAME c_view_depth COMMAND test_c_view_depth)
 
+set(BEBOP_C_MAP_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/c_map_decode")
+add_custom_command(
+    OUTPUT "${BEBOP_C_MAP_DIR}/map_decode.bb.c" "${BEBOP_C_MAP_DIR}/map_decode.bb.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_C_MAP_DIR}"
+    COMMAND $<TARGET_FILE:bebopc> build "${CMAKE_CURRENT_SOURCE_DIR}/schemas/map_decode.bop"
+            --plugin=c=$<TARGET_FILE:bebopc-gen-c> --c_out=${BEBOP_C_MAP_DIR} --quiet
+    DEPENDS bebopc bebopc-gen-c "${CMAKE_CURRENT_SOURCE_DIR}/schemas/map_decode.bop"
+    VERBATIM
+)
+add_executable(test_c_map_decode test_c_map_decode.c "${BEBOP_C_MAP_DIR}/map_decode.bb.c")
+target_include_directories(test_c_map_decode PRIVATE "${BEBOP_C_MAP_DIR}")
+target_link_libraries(test_c_map_decode PRIVATE bebop::bebop unity)
+add_test(NAME c_map_decode COMMAND test_c_map_decode)
+
 set(BEBOP_NUMERIC_SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/schemas/numeric.bop")
 set(BEBOP_C_NUMERIC_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/c_numeric")
 set(BEBOP_C_NUMERIC_SOURCE "${BEBOP_C_NUMERIC_DIR}/numeric.bb.c")

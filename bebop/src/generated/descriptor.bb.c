@@ -1869,7 +1869,12 @@ static Bebop_Result Bebop_DecoratorUsage_decode_body(Bebop_Context *ctx, Bebop_R
                         if (BEBOP_WIRE_UNLIKELY(!_k0 || !_v0)) return BEBOP_RESULT_OOM;
                         if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &(*_k0)))) != BEBOP_RESULT_OK)) return r;
                         if (BEBOP_WIRE_UNLIKELY((r = Bebop_LiteralValue_decode_reader(ctx, rd, BEBOP_WIRE_MUTPTR(Bebop_LiteralValue, &(*_v0)))) != BEBOP_RESULT_OK)) return r;
-                        bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->export_data.value), _k0, _v0);
+                        if (BEBOP_WIRE_UNLIKELY(!bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->export_data.value), _k0, _v0))) {
+                            return BEBOP_RESULT_OOM;
+                        }
+                    }
+                    if (BEBOP_WIRE_UNLIKELY((v->export_data.value).length != _len0)) {
+                        return BEBOP_RESULT_MALFORMED;
                     }
                 }
             }
@@ -1928,7 +1933,12 @@ static Bebop_Result Bebop_DecoratorUsage_decode_body(Bebop_Context *ctx, Bebop_R
                         if (BEBOP_WIRE_UNLIKELY(!_k0 || !_v0)) return BEBOP_RESULT_OOM;
                         if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &(*_k0)))) != BEBOP_RESULT_OK)) return r;
                         if (BEBOP_WIRE_UNLIKELY((r = Bebop_LiteralValue_decode_reader(ctx, rd, BEBOP_WIRE_MUTPTR(Bebop_LiteralValue, &(*_v0)))) != BEBOP_RESULT_OK)) return r;
-                        bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->export_data.value), _k0, _v0);
+                        if (BEBOP_WIRE_UNLIKELY(!bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->export_data.value), _k0, _v0))) {
+                            return BEBOP_RESULT_OOM;
+                        }
+                    }
+                    if (BEBOP_WIRE_UNLIKELY((v->export_data.value).length != _len0)) {
+                        return BEBOP_RESULT_MALFORMED;
                     }
                 }
             }
@@ -1984,7 +1994,12 @@ static Bebop_Result Bebop_DecoratorUsage_decode_body(Bebop_Context *ctx, Bebop_R
                         if (BEBOP_WIRE_UNLIKELY(!_k0 || !_v0)) return BEBOP_RESULT_OOM;
                         if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &(*_k0)))) != BEBOP_RESULT_OK)) return r;
                         if (BEBOP_WIRE_UNLIKELY((r = Bebop_LiteralValue_decode_reader(ctx, rd, BEBOP_WIRE_MUTPTR(Bebop_LiteralValue, &(*_v0)))) != BEBOP_RESULT_OK)) return r;
-                        bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->export_data.value), _k0, _v0);
+                        if (BEBOP_WIRE_UNLIKELY(!bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->export_data.value), _k0, _v0))) {
+                            return BEBOP_RESULT_OOM;
+                        }
+                    }
+                    if (BEBOP_WIRE_UNLIKELY((v->export_data.value).length != _len0)) {
+                        return BEBOP_RESULT_MALFORMED;
                     }
                 }
                 break;

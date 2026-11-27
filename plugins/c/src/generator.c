@@ -5237,17 +5237,18 @@ static void gen_decode_type_ex(
     } else if (w->state == 1) {
       bebop_type_kind_t kind2 = bebop_descriptor_type_kind(w->type);
       if (kind2 == BEBOP_TYPE_MAP) {
+        char map[GEN_PATH_SIZE * 2];
         if (ctx->is_mutable) {
-          emit(ctx, "bebop_map_set(&%s, _k%d, _v%d);", w->access, w->loop_var, w->loop_var);
+          snprintf(map, sizeof(map), "&%s", w->access);
         } else {
-          emit(
-              ctx,
-              "bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &%s), _k%d, _v%d);",
-              w->access,
-              w->loop_var,
-              w->loop_var
-          );
+          snprintf(map, sizeof(map), "BEBOP_WIRE_MUTPTR(Bebop_Map, &%s)", w->access);
         }
+        emit(ctx, "if (BEBOP_WIRE_UNLIKELY(!bebop_map_set(%s, _k%d, _v%d))) {",
+             map, w->loop_var, w->loop_var);
+        ctx->indent++;
+        emit(ctx, "%s;", ret_oom);
+        ctx->indent--;
+        emit(ctx, "}");
       }
       ctx->indent--;
       emit(ctx, "}");
@@ -5264,6 +5265,11 @@ static void gen_decode_type_ex(
         ctx->indent--;
         emit(ctx, "}");
       } else if (kind2 == BEBOP_TYPE_MAP) {
+        emit(ctx, "if (BEBOP_WIRE_UNLIKELY((%s).length != _len%d)) {", w->access, w->loop_var);
+        ctx->indent++;
+        emit(ctx, "%s;", ret_malformed);
+        ctx->indent--;
+        emit(ctx, "}");
         ctx->indent--;
         emit(ctx, "}");
       }

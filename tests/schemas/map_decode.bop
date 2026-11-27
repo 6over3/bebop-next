@@ -1,0 +1,13 @@
+package map_decode;
+
+mut struct Mutable {
+    values: map[uint32, uint32];
+}
+
+struct Immutable {
+    values: map[uint32, uint32];
+}
+
+mut struct Nested {
+    values: map[uint32, map[string, uint32]];
+}

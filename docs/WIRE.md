@@ -144,6 +144,8 @@ de ad be ef    // 4 bytes, no prefix
 - Key-value pairs in sequence: key followed immediately by value
 - No padding between entries
 
+Keys are unique. Owning decoders reject duplicate keys; structural views may defer this check until materialization.
+
 Example: `map[uint8, int32] = {1: 100, 2: 200}` encodes as:
 
 ```

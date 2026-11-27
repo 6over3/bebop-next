@@ -1911,7 +1911,12 @@ static Bebop_Result Reflection_MapContainer_decode_body(Bebop_Context *ctx, Bebo
             if (BEBOP_WIRE_UNLIKELY(!_k0 || !_v0)) return BEBOP_RESULT_OOM;
             if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &(*_k0)))) != BEBOP_RESULT_OK)) return r;
             if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_i32(rd, BEBOP_WIRE_MUTPTR(int32_t, &(*_v0)))) != BEBOP_RESULT_OK)) return r;
-            bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->string_to_int), _k0, _v0);
+            if (BEBOP_WIRE_UNLIKELY(!bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->string_to_int), _k0, _v0))) {
+                return BEBOP_RESULT_OOM;
+            }
+        }
+        if (BEBOP_WIRE_UNLIKELY((v->string_to_int).length != _len0)) {
+            return BEBOP_RESULT_MALFORMED;
         }
     }
     {
@@ -1925,7 +1930,12 @@ static Bebop_Result Reflection_MapContainer_decode_body(Bebop_Context *ctx, Bebo
             if (BEBOP_WIRE_UNLIKELY(!_k0 || !_v0)) return BEBOP_RESULT_OOM;
             if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_i32(rd, BEBOP_WIRE_MUTPTR(int32_t, &(*_k0)))) != BEBOP_RESULT_OK)) return r;
             if (BEBOP_WIRE_UNLIKELY((r = Reflection_Point_decode_reader(ctx, rd, BEBOP_WIRE_MUTPTR(Reflection_Point, &(*_v0)))) != BEBOP_RESULT_OK)) return r;
-            bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->int_to_point), _k0, _v0);
+            if (BEBOP_WIRE_UNLIKELY(!bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->int_to_point), _k0, _v0))) {
+                return BEBOP_RESULT_OOM;
+            }
+        }
+        if (BEBOP_WIRE_UNLIKELY((v->int_to_point).length != _len0)) {
+            return BEBOP_RESULT_MALFORMED;
         }
     }
     // @@bebop_insertion_point(decode_end:Reflection_MapContainer)
@@ -3471,7 +3481,12 @@ static Bebop_Result Reflection_AnyContainer_decode_body(Bebop_Context *ctx, Bebo
             if (BEBOP_WIRE_UNLIKELY(!_k0 || !_v0)) return BEBOP_RESULT_OOM;
             if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &(*_k0)))) != BEBOP_RESULT_OK)) return r;
             if (BEBOP_WIRE_UNLIKELY((r = Bebop_Any_decode_reader(ctx, rd, BEBOP_WIRE_MUTPTR(Bebop_Any, &(*_v0)))) != BEBOP_RESULT_OK)) return r;
-            bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->named), _k0, _v0);
+            if (BEBOP_WIRE_UNLIKELY(!bebop_map_set(BEBOP_WIRE_MUTPTR(Bebop_Map, &v->named), _k0, _v0))) {
+                return BEBOP_RESULT_OOM;
+            }
+        }
+        if (BEBOP_WIRE_UNLIKELY((v->named).length != _len0)) {
+            return BEBOP_RESULT_MALFORMED;
         }
     }
     // @@bebop_insertion_point(decode_end:Reflection_AnyContainer)
