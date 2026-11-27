@@ -464,6 +464,7 @@ public struct BebopArrayView<Element: Sendable>: Sendable, Sequence {
     private let limits: BebopDecodeLimits
     private let depth: UInt16
     private let decode: @Sendable (inout BebopViewReader) throws -> Element
+    private var offsets: [Int]?
 
     @usableFromInline
     init(
@@ -482,9 +483,30 @@ public struct BebopArrayView<Element: Sendable>: Sendable, Sequence {
         self.limits = limits
         self.depth = depth
         self.decode = decode
+        self.offsets = nil
     }
 
     public var isEmpty: Bool { count == 0 }
+
+    /// Fills and retains offset storage. Reserve `count + 1` entries to avoid growth.
+    public func index(into storage: inout [Int]) throws -> Self {
+        if elementSize != nil {
+            return self
+        }
+        storage.removeAll(keepingCapacity: true)
+        storage.reserveCapacity(count + 1)
+        var reader = BebopViewReader(encoded, limits: limits, depth: depth)
+        reader.offset = prefixSize
+        for _ in 0..<count {
+            storage.append(reader.position)
+            let _: Element = try decode(&reader)
+        }
+        storage.append(reader.position)
+        try reader.finish()
+        var view = self
+        view.offsets = storage
+        return view
+    }
 
     public var first: Element? {
         var iterator = makeIterator()
@@ -529,7 +551,7 @@ public struct BebopArrayView<Element: Sendable>: Sendable, Sequence {
     }
 }
 
-extension BebopArrayView: Collection where Element: BebopScalar {
+extension BebopArrayView: Collection {
     public typealias Index = Int
 
     public var startIndex: Int { 0 }
@@ -537,14 +559,29 @@ extension BebopArrayView: Collection where Element: BebopScalar {
 
     public func index(after index: Int) -> Int { index + 1 }
 
+    /// Variable-length access is linear unless offset storage has been indexed.
     public subscript(position: Int) -> Element {
         precondition(position >= 0 && position < count, "BebopArrayView index out of bounds")
-        guard let elementSize else {
-            preconditionFailure("scalar array view is not fixed-width")
+        let range: Range<Int>
+        if let elementSize {
+            let start = prefixSize + position * elementSize
+            range = start..<(start + elementSize)
+        } else if let offsets {
+            range = offsets[position]..<offsets[position + 1]
+        } else {
+            var reader = BebopViewReader(encoded, limits: limits, depth: depth)
+            do {
+                reader.offset = prefixSize
+                for _ in 0..<position {
+                    let _: Element = try decode(&reader)
+                }
+                return try decode(&reader)
+            } catch {
+                preconditionFailure("validated Bebop array invariant failed: \(error)")
+            }
         }
-        let start = prefixSize + position * elementSize
         var reader = BebopViewReader(
-            encoded.slice(start..<(start + elementSize)),
+            encoded.slice(range),
             limits: limits,
             depth: depth
         )
@@ -566,6 +603,11 @@ public extension BebopArrayView where Element == UInt8 {
     var bytes: BebopView { encoded.slice(prefixSize..<encoded.count) }
 }
 
+private enum MapViewLookup<Key: Hashable & Sendable>: Sendable {
+    case keys([Key: Int])
+    case strings([String: Int])
+}
+
 /// An immutable, lazily materialized view over wire-order map entries.
 ///
 /// Constructing a view validates each encoded key and value without allocating
@@ -580,6 +622,7 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
     private let depth: UInt16
     private let readKey: @Sendable (inout BebopViewReader) throws -> Key
     private let readValue: @Sendable (inout BebopViewReader) throws -> Value
+    private var lookup: MapViewLookup<Key>?
 
     @usableFromInline
     init(
@@ -596,9 +639,43 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
         self.depth = depth
         self.readKey = key
         self.readValue = value
+        self.lookup = nil
     }
 
     public var isEmpty: Bool { count == 0 }
+
+    /// Fills and retains key offsets. Reserve `count` entries to avoid growth.
+    public func index(into storage: inout [Key: Int]) throws -> Self {
+        storage.removeAll(keepingCapacity: true)
+        storage.reserveCapacity(count)
+        var reader = BebopViewReader(encoded, limits: limits, depth: depth)
+        reader.offset = 4
+        for _ in 0..<count {
+            let key = try readKey(&reader)
+            guard storage.updateValue(reader.position, forKey: key) == nil else {
+                throw BebopDecodingError.duplicateMapKey
+            }
+            let _: Value = try readValue(&reader)
+        }
+        try reader.finish()
+        var view = self
+        view.lookup = .keys(storage)
+        return view
+    }
+
+    private func value(at offset: Int?) -> Value? {
+        guard let offset else {
+            return nil
+        }
+        var reader = BebopViewReader(
+            encoded.slice(offset..<encoded.count), limits: limits, depth: depth
+        )
+        do {
+            return try readValue(&reader)
+        } catch {
+            preconditionFailure("validated Bebop map invariant failed: \(error)")
+        }
+    }
 
     public var first: Element? {
         var iterator = makeIterator()
@@ -648,15 +725,52 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
 }
 
 public extension BebopMapView where Key: Equatable {
-    /// Finds the first entry matching `key` in O(n) time.
+    /// Finds a key in linear time, or expected constant time after indexing.
     subscript(key: Key) -> Value? {
-        first { $0.key == key }?.value
+        switch lookup {
+        case .keys(let offsets):
+            return value(at: offsets[key])
+        case .strings(let offsets):
+            guard let stringKey = key as? BebopStringView else {
+                preconditionFailure("string index requires string view keys")
+            }
+            return value(at: offsets[stringKey.string])
+        case nil:
+            return first { $0.key == key }?.value
+        }
     }
 }
 
 public extension BebopMapView where Key == BebopStringView {
-    /// Finds the first entry matching `key` in O(n) time.
+    /// Fills and retains native string-key offsets without retaining decoded values.
+    func index(into storage: inout [String: Int]) throws -> Self {
+        storage.removeAll(keepingCapacity: true)
+        storage.reserveCapacity(count)
+        var reader = BebopViewReader(encoded, limits: limits, depth: depth)
+        reader.offset = 4
+        for _ in 0..<count {
+            let key = try readKey(&reader).string
+            guard storage.updateValue(reader.position, forKey: key) == nil else {
+                throw BebopDecodingError.duplicateMapKey
+            }
+            let _: Value = try readValue(&reader)
+        }
+        try reader.finish()
+        var view = self
+        view.lookup = .strings(storage)
+        return view
+    }
+
+    /// Finds a key in linear time, or expected constant time after indexing.
     subscript(key: String) -> Value? {
-        first { $0.key == key }?.value
+        switch lookup {
+        case .strings(let offsets):
+            return value(at: offsets[key])
+        case .keys(let offsets):
+            let stringKey = BebopStringView(validated: BebopView(Array(key.utf8)))
+            return value(at: offsets[stringKey])
+        case nil:
+            return first { $0.key == key }?.value
+        }
     }
 }
