@@ -4594,34 +4594,28 @@ class MapView {
   }
 
   std::optional<mapped_type> Find(const key_type& key) const noexcept {
+    if constexpr (std::same_as<Key, key_type> && std::integral<Key> &&
+                  !std::same_as<Key, bool> &&
+                  internal::WireStride<Key> == sizeof(Key)) {
+      return FindInteger(key);
+    }
+
     std::size_t lower = 0;
     std::size_t upper = size();
-    if constexpr (std::integral<key_type> && sizeof(key_type) <= 8 &&
-                  !std::same_as<key_type, bool>) {
-      if (upper != 0) {
-        const auto first = internal::FromViewSlot<Key>(columns_.keys.Slot(0));
-        const auto last =
-            internal::FromViewSlot<Key>(columns_.keys.Slot(upper - 1));
-        if (key < first || key > last) {
-          return std::nullopt;
-        }
-        const auto span = static_cast<std::uint64_t>(last) -
-                          static_cast<std::uint64_t>(first);
-        if (span == upper - 1) {
-          const auto position = static_cast<std::size_t>(
-              static_cast<std::uint64_t>(key) -
-              static_cast<std::uint64_t>(first));
-          return internal::FromViewSlot<Value>(columns_.values.Slot(position));
-        }
-      }
-    }
     while (lower < upper) {
       const auto position = lower + (upper - lower) / 2;
-      auto candidate =
+      const auto candidate =
           internal::FromViewSlot<Key>(columns_.keys.Slot(position));
-      if (internal::WireLess(candidate, key)) {
+      int order;
+      if constexpr (internal::WireString<key_type>) {
+        order = std::string_view(candidate).compare(std::string_view(key));
+      } else {
+        order = internal::WireLess(key, candidate) -
+                internal::WireLess(candidate, key);
+      }
+      if (order < 0) {
         lower = position + 1;
-      } else if (internal::WireLess(key, candidate)) {
+      } else if (order > 0) {
         upper = position;
       } else {
         return internal::FromViewSlot<Value>(columns_.values.Slot(position));
@@ -4636,6 +4630,33 @@ class MapView {
 
  private:
   friend struct internal::MapViewTraits<Key, Value>;
+
+  std::optional<mapped_type> FindInteger(const key_type& key) const noexcept {
+    if (empty()) {
+      return std::nullopt;
+    }
+    const auto* keys = columns_.keys.payload.data();
+    const auto read = [keys](std::size_t index) {
+      key_type value;
+      std::memcpy(&value, keys + index * sizeof(key_type), sizeof(value));
+      return value;
+    };
+
+    std::size_t index = 0;
+    std::size_t length = size();
+    while (length > 1) {
+      const auto half = length / 2;
+      const auto middle = index + half;
+      if (read(middle) <= key) {
+        index = middle;
+      }
+      length -= half;
+    }
+    if (read(index) == key) {
+      return internal::FromViewSlot<Value>(columns_.values.Slot(index));
+    }
+    return std::nullopt;
+  }
 
   MapView(std::span<const std::byte> encoded, internal::MapColumns columns)
       : encoded_(encoded), columns_(columns) {

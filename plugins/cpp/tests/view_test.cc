@@ -186,13 +186,28 @@ void CheckMaps() {
   Check(fixed.Patch(8, std::int32_t{-8}).has_value());
   Check(!bebop::ParseView<Fixed>(fixed.written()));
 
-  bebop::Writer dense(bytes);
-  EncodeValue(dense, Fixed{{-2, 30}, {-1, 50}, {0, 70}, {1, 90}});
-  WithoutAllocations([&] {
-    auto view = bebop::ParseView<Fixed>(dense.written());
-    Check(view && view->Find(-2) == 30 && view->Find(0) == 70);
-    Check(!view->Find(-3) && !view->Find(2));
-  });
+  for (const auto& entries : {
+           Fixed{}, Fixed{{-2, 30}}, Fixed{{-2, 30}, {-1, 50}, {0, 70}},
+           Fixed{{INT32_MIN, 10}, {-2, 30}, {0, 50}, {7, 70}, {INT32_MAX, 90}}}) {
+    bebop::Writer writer(bytes);
+    EncodeValue(writer, entries);
+    WithoutAllocations([&] {
+      auto view = bebop::ParseView<Fixed>(writer.written());
+      Check(view.has_value());
+      for (const auto& [key, value] : entries) {
+        Check(view->Find(key) == value);
+      }
+      Check(!view->Find(-3) && !view->Find(2));
+    });
+  }
+
+  bebop::Writer prefixes(bytes);
+  EncodeValue(prefixes,
+      Map{{"prefix", {"one"}}, {std::string("prefix\0", 7), {"two"}}});
+  auto prefix_view = bebop::ParseView<Map>(prefixes.written());
+  Check(prefix_view && prefix_view->Find("prefix")->At(0) == "one");
+  Check(prefix_view->Find(std::string_view("prefix\0", 7))->At(0) == "two");
+  Check(!prefix_view->Find("pref") && !prefix_view->Find("prefix-z"));
 }
 
 void CheckWideMapKeys() {
