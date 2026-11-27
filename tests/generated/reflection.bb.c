@@ -75,18 +75,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Point_view_read(Bebop_Reader *rd, Reflect
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Point_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Point_view(Bebop_View encoded, Reflection_Point_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Point_View view;
-    if ((r = Reflection_Point_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Point_View Reflection_Point_view(Bebop_View encoded) {
-    return (Reflection_Point_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Point_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Point_view_x(const Reflection_Point_View *view, float *out) {
@@ -196,18 +202,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Color_view_read(Bebop_Reader *rd, Reflect
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Color_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Color_view(Bebop_View encoded, Reflection_Color_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Color_View view;
-    if ((r = Reflection_Color_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Color_View Reflection_Color_view(Bebop_View encoded) {
-    return (Reflection_Color_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Color_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Color_view_r(const Reflection_Color_View *view, uint8_t *out) {
@@ -413,18 +425,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_AllScalars_view_read(Bebop_Reader *rd, Re
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_AllScalars_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_AllScalars_view(Bebop_View encoded, Reflection_AllScalars_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_AllScalars_View view;
-    if ((r = Reflection_AllScalars_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_AllScalars_View Reflection_AllScalars_view(Bebop_View encoded) {
-    return (Reflection_AllScalars_View) {encoded.data, encoded.length};
+    if ((r = Reflection_AllScalars_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_AllScalars_view_f_bool(const Reflection_AllScalars_View *view, bool *out) {
@@ -1076,18 +1094,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_OptionalFields_view_read(Bebop_Reader *rd
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_OptionalFields_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_OptionalFields_view(Bebop_View encoded, Reflection_OptionalFields_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_OptionalFields_View view;
-    if ((r = Reflection_OptionalFields_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_OptionalFields_View Reflection_OptionalFields_view(Bebop_View encoded) {
-    return (Reflection_OptionalFields_View) {encoded.data, encoded.length};
+    if ((r = Reflection_OptionalFields_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_String Reflection_OptionalFields_name(Reflection_OptionalFields_View view) {
@@ -1288,18 +1312,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_view_read(Bebop_Reader *rd
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_ArrayContainer_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_ArrayContainer_view(Bebop_View encoded, Reflection_ArrayContainer_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_ArrayContainer_View view;
-    if ((r = Reflection_ArrayContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_ArrayContainer_View Reflection_ArrayContainer_view(Bebop_View encoded) {
-    return (Reflection_ArrayContainer_View) {encoded.data, encoded.length};
+    if ((r = Reflection_ArrayContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_ArrayContainer_view_integers(const Reflection_ArrayContainer_View *view, Bebop_SequenceView *out) {
@@ -1381,10 +1411,6 @@ static Bebop_Result Reflection_ArrayContainer_view_integers_at(const Bebop_Seque
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_integers_count(Bebop_SequenceView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT int32_t Reflection_ArrayContainer_integers_at(Bebop_SequenceView view, uint32_t index) {
@@ -1507,10 +1533,6 @@ static Bebop_Result Reflection_ArrayContainer_view_strings_at(const Bebop_Sequen
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_strings_count(Bebop_SequenceView view) {
-    return view.count;
-}
-
 BEBOP_WIRE_HOT Bebop_String Reflection_ArrayContainer_strings_at(Bebop_SequenceView view, uint32_t index) {
     Bebop_String out = {0};
     if (Reflection_ArrayContainer_view_strings_at(&view, index, &out) != BEBOP_RESULT_OK) {
@@ -1610,10 +1632,6 @@ static Bebop_Result Reflection_ArrayContainer_view_points_at(const Bebop_Sequenc
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_points_count(Bebop_SequenceView view) {
-    return view.count;
-}
-
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_ArrayContainer_points_at(Bebop_SequenceView view, uint32_t index) {
     Reflection_Point_View out = {0};
     if (Reflection_ArrayContainer_view_points_at(&view, index, &out) != BEBOP_RESULT_OK) {
@@ -1687,18 +1705,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_FixedArrayContainer_view_read(Bebop_Reade
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_FixedArrayContainer_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_FixedArrayContainer_view(Bebop_View encoded, Reflection_FixedArrayContainer_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_FixedArrayContainer_View view;
-    if ((r = Reflection_FixedArrayContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_FixedArrayContainer_View Reflection_FixedArrayContainer_view(Bebop_View encoded) {
-    return (Reflection_FixedArrayContainer_View) {encoded.data, encoded.length};
+    if ((r = Reflection_FixedArrayContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_FixedArrayContainer_view_coords(const Reflection_FixedArrayContainer_View *view, Bebop_SequenceView *out) {
@@ -1779,10 +1803,6 @@ static Bebop_Result Reflection_FixedArrayContainer_view_coords_at(const Bebop_Se
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_f32(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Reflection_FixedArrayContainer_coords_count(Bebop_SequenceView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT float Reflection_FixedArrayContainer_coords_at(Bebop_SequenceView view, uint32_t index) {
@@ -1956,18 +1976,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_view_read(Bebop_Reader *rd, 
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_MapContainer_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_MapContainer_view(Bebop_View encoded, Reflection_MapContainer_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_MapContainer_View view;
-    if ((r = Reflection_MapContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_MapContainer_View Reflection_MapContainer_view(Bebop_View encoded) {
-    return (Reflection_MapContainer_View) {encoded.data, encoded.length};
+    if ((r = Reflection_MapContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_MapContainer_view_string_to_int(const Reflection_MapContainer_View *view, Bebop_MapView *out) {
@@ -2094,10 +2120,6 @@ static Bebop_Result Reflection_MapContainer_view_string_to_int_at(const Bebop_Ma
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_string_to_int_count(Bebop_MapView view) {
-    return view.count;
-}
-
 BEBOP_WIRE_HOT Reflection_MapContainer_string_to_int_entry Reflection_MapContainer_string_to_int_at(Bebop_MapView view, uint32_t index) {
     Reflection_MapContainer_string_to_int_entry out = {0};
     if (Reflection_MapContainer_view_string_to_int_at(&view, index, &out) != BEBOP_RESULT_OK) {
@@ -2207,10 +2229,6 @@ static Bebop_Result Reflection_MapContainer_view_int_to_point_at(const Bebop_Map
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_int_to_point_count(Bebop_MapView view) {
-    return view.count;
-}
-
 BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContainer_int_to_point_at(Bebop_MapView view, uint32_t index) {
     Reflection_MapContainer_int_to_point_entry out = {0};
     if (Reflection_MapContainer_view_int_to_point_at(&view, index, &out) != BEBOP_RESULT_OK) {
@@ -2286,18 +2304,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_Inner_view_read(Bebop_Reader *rd, R
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Outer_Inner_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Outer_Inner_view(Bebop_View encoded, Reflection_Outer_Inner_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Outer_Inner_View view;
-    if ((r = Reflection_Outer_Inner_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Outer_Inner_View Reflection_Outer_Inner_view(Bebop_View encoded) {
-    return (Reflection_Outer_Inner_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Outer_Inner_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Outer_Inner_view_value(const Reflection_Outer_Inner_View *view, Bebop_String *out) {
@@ -2401,18 +2425,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_view_read(Bebop_Reader *rd, Reflect
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Outer_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Outer_view(Bebop_View encoded, Reflection_Outer_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Outer_View view;
-    if ((r = Reflection_Outer_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Outer_View Reflection_Outer_view(Bebop_View encoded) {
-    return (Reflection_Outer_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Outer_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Outer_view_id(const Reflection_Outer_View *view, int32_t *out) {
@@ -2520,18 +2550,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_WithEnum_view_read(Bebop_Reader *rd, Refl
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_WithEnum_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_WithEnum_view(Bebop_View encoded, Reflection_WithEnum_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_WithEnum_View view;
-    if ((r = Reflection_WithEnum_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_WithEnum_View Reflection_WithEnum_view(Bebop_View encoded) {
-    return (Reflection_WithEnum_View) {encoded.data, encoded.length};
+    if ((r = Reflection_WithEnum_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_WithEnum_view_status(const Reflection_WithEnum_View *view, Reflection_Status *out) {
@@ -2635,18 +2671,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Circle_view_read(Bebop_Reader *rd, 
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Shape_Circle_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Shape_Circle_view(Bebop_View encoded, Reflection_Shape_Circle_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Shape_Circle_View view;
-    if ((r = Reflection_Shape_Circle_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Shape_Circle_View Reflection_Shape_Circle_view(Bebop_View encoded) {
-    return (Reflection_Shape_Circle_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Shape_Circle_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Shape_Circle_view_radius(const Reflection_Shape_Circle_View *view, float *out) {
@@ -2752,18 +2794,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Rectangle_view_read(Bebop_Reader *r
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Shape_Rectangle_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Shape_Rectangle_view(Bebop_View encoded, Reflection_Shape_Rectangle_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Shape_Rectangle_View view;
-    if ((r = Reflection_Shape_Rectangle_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Shape_Rectangle_View Reflection_Shape_Rectangle_view(Bebop_View encoded) {
-    return (Reflection_Shape_Rectangle_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Shape_Rectangle_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Shape_Rectangle_view_width(const Reflection_Shape_Rectangle_View *view, float *out) {
@@ -2889,18 +2937,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Triangle_view_read(Bebop_Reader *rd
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Shape_Triangle_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Shape_Triangle_view(Bebop_View encoded, Reflection_Shape_Triangle_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Shape_Triangle_View view;
-    if ((r = Reflection_Shape_Triangle_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Shape_Triangle_View Reflection_Shape_Triangle_view(Bebop_View encoded) {
-    return (Reflection_Shape_Triangle_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Shape_Triangle_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Shape_Triangle_view_a(const Reflection_Shape_Triangle_View *view, Reflection_Point_View *out) {
@@ -3110,18 +3164,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_view_read(Bebop_Reader *rd, Reflect
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Shape_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Shape_view(Bebop_View encoded, Reflection_Shape_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Shape_View view;
-    if ((r = Reflection_Shape_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Shape_View Reflection_Shape_view(Bebop_View encoded) {
-    return (Reflection_Shape_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Shape_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Reflection_Shape_Disc Reflection_Shape_discriminator(Reflection_Shape_View view) {
@@ -3260,18 +3320,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Event_view_read(Bebop_Reader *rd, Reflect
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_Event_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_Event_view(Bebop_View encoded, Reflection_Event_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_Event_View view;
-    if ((r = Reflection_Event_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_Event_View Reflection_Event_view(Bebop_View encoded) {
-    return (Reflection_Event_View) {encoded.data, encoded.length};
+    if ((r = Reflection_Event_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_Event_view_id(const Reflection_Event_View *view, Bebop_UUID *out) {
@@ -3454,18 +3520,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_view_read(Bebop_Reader *rd, 
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Reflection_AnyContainer_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Reflection_AnyContainer_view(Bebop_View encoded, Reflection_AnyContainer_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Reflection_AnyContainer_View view;
-    if ((r = Reflection_AnyContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Reflection_AnyContainer_View Reflection_AnyContainer_view(Bebop_View encoded) {
-    return (Reflection_AnyContainer_View) {encoded.data, encoded.length};
+    if ((r = Reflection_AnyContainer_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_AnyContainer_view_items(const Reflection_AnyContainer_View *view, Bebop_SequenceView *out) {
@@ -3574,10 +3646,6 @@ static Bebop_Result Reflection_AnyContainer_view_items_at(const Bebop_SequenceVi
     }
     if ((r = Bebop_Any_view_read(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_items_count(Bebop_SequenceView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT Bebop_Any_View Reflection_AnyContainer_items_at(Bebop_SequenceView view, uint32_t index) {
@@ -3716,10 +3784,6 @@ static Bebop_Result Reflection_AnyContainer_view_named_at(const Bebop_MapView *v
     out->key = key;
     out->value = value;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_named_count(Bebop_MapView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT Reflection_AnyContainer_named_entry Reflection_AnyContainer_named_at(Bebop_MapView view, uint32_t index) {

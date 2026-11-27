@@ -88,12 +88,12 @@ void test_node_view_depth(void)
   TEST_ASSERT_NOT_NULL(context);
   for (unsigned array = 0; array < 2; ++array) {
     const Bebop_View shallow = node_wire(context, 16, array != 0);
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, View_depth_Node_verify(shallow));
+    View_depth_Node_View view;
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, View_depth_Node_view(shallow, &view));
     const Bebop_View deep = node_wire(context, 1024, array != 0);
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, View_depth_Node_verify(deep));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, View_depth_Node_view(deep, &view));
     Bebop_Reader reader;
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_init(&reader, NULL, deep));
-    View_depth_Node_View view;
     TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, View_depth_Node_view_read(&reader, &view));
     bebop_reader_reset(&reader, shallow);
     TEST_ASSERT_EQUAL(
@@ -112,11 +112,11 @@ void test_union_view_depth(void)
   TEST_ASSERT_NOT_NULL(context);
   const Bebop_View shallow = tree_wire(context, 16);
   const Bebop_View deep = tree_wire(context, 1024);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, View_depth_Tree_verify(shallow));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, View_depth_Tree_verify(deep));
+  View_depth_Tree_View view;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, View_depth_Tree_view(shallow, &view));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, View_depth_Tree_view(deep, &view));
   Bebop_Reader reader;
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_init(&reader, NULL, deep));
-  View_depth_Tree_View view;
   TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, View_depth_Tree_view_read(&reader, &view));
   bebop_context_free(context);
 }

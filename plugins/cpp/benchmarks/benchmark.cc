@@ -212,10 +212,11 @@ void Run(std::size_t entity_count) {
     KeepAlive(decoded.entities.value.data);
     return decoded.entities.value.length;
   });
-  Measure("c view verify", encoded->size(), iterations, [&](std::size_t) {
-    Check(Bench_Snapshot_verify(c_input) == BEBOP_RESULT_OK);
-    KeepAlive(c_input.data);
-    return c_input.length;
+  Measure("c view parse", encoded->size(), iterations, [&](std::size_t) {
+    Bench_Snapshot_View parsed{};
+    Check(Bench_Snapshot_view(c_input, &parsed) == BEBOP_RESULT_OK);
+    KeepAlive(parsed.data);
+    return parsed.length;
   });
   Measure("cpp view parse", encoded->size(), iterations, [&](std::size_t) {
     auto parsed = bench::SnapshotView::Parse(*encoded);

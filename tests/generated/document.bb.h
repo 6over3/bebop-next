@@ -58,8 +58,8 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_decode(Bebop_Context *ctx, Bebop_View 
 BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Document_View *out);
 BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read_depth(Bebop_Reader *rd, Test_Document_View *out, uint32_t view_depth);
 #endif
-Bebop_Result Test_Document_verify(Bebop_View encoded);
-Test_Document_View Test_Document_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Test_Document_view(Bebop_View encoded, Test_Document_View *out);
 BEBOP_WIRE_HOT Bebop_String Test_Document_title(Test_Document_View view);
 BEBOP_WIRE_HOT bool Test_Document_has_title(Test_Document_View view);
 BEBOP_WIRE_HOT Bebop_Object_View Test_Document_metadata(Test_Document_View view);

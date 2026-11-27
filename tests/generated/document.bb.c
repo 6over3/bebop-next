@@ -315,18 +315,24 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Docum
     return Test_Document_view_read_depth(rd, out, 0);
 }
 
-Bebop_Result Test_Document_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Test_Document_view(Bebop_View encoded, Test_Document_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Test_Document_View view;
-    if ((r = Test_Document_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Test_Document_View Test_Document_view(Bebop_View encoded) {
-    return (Test_Document_View) {encoded.data, encoded.length};
+    if ((r = Test_Document_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_String Test_Document_title(Test_Document_View view) {
@@ -362,7 +368,7 @@ BEBOP_WIRE_HOT Bebop_Object_View Test_Document_metadata(Test_Document_View view)
     bool present;
     Bebop_Result r = bebop_message_index_field(&index, 2, &field, &present);
     if (r != BEBOP_RESULT_OK || !present) return out;
-    return Bebop_Object_view(field);
+    return (Bebop_Object_View) {field.data, field.length};
 }
 
 BEBOP_WIRE_HOT bool Test_Document_has_metadata(Test_Document_View view) {
@@ -383,7 +389,7 @@ BEBOP_WIRE_HOT Bebop_List_View Test_Document_tags(Test_Document_View view) {
     bool present;
     Bebop_Result r = bebop_message_index_field(&index, 3, &field, &present);
     if (r != BEBOP_RESULT_OK || !present) return out;
-    return Bebop_List_view(field);
+    return (Bebop_List_View) {field.data, field.length};
 }
 
 BEBOP_WIRE_HOT bool Test_Document_has_tags(Test_Document_View view) {
@@ -404,7 +410,7 @@ BEBOP_WIRE_HOT Bebop_Value_View Test_Document_content(Test_Document_View view) {
     bool present;
     Bebop_Result r = bebop_message_index_field(&index, 4, &field, &present);
     if (r != BEBOP_RESULT_OK || !present) return out;
-    return Bebop_Value_view(field);
+    return (Bebop_Value_View) {field.data, field.length};
 }
 
 BEBOP_WIRE_HOT bool Test_Document_has_content(Test_Document_View view) {

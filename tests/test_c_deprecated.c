@@ -35,7 +35,9 @@ static void test_deprecated_fields(void)
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_begin(&index, malformed));
     Bebop_View field;
     bool present;
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_field(&index, tags[i], &field, &present));
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, bebop_message_index_field(&index, tags[i], &field, &present)
+    );
     TEST_ASSERT_TRUE(present);
     bytes[(size_t)(field.data - bytes) + field.length - 1] = 255;
 
@@ -46,8 +48,8 @@ static void test_deprecated_fields(void)
     TEST_ASSERT_FALSE(BEBOP_HAS_VALUE(current.old_block));
     TEST_ASSERT_FALSE(BEBOP_HAS_VALUE(current.old_sparse));
     TEST_ASSERT_EQUAL_UINT32(42, BEBOP_VALUE(current.current));
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, DeprecationCurrent_verify(malformed));
-    const DeprecationCurrent_View view = DeprecationCurrent_view(malformed);
+    DeprecationCurrent_View view;
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, DeprecationCurrent_view(malformed, &view));
     TEST_ASSERT_FALSE(DeprecationCurrent_has_old_text(view));
     TEST_ASSERT_FALSE(DeprecationCurrent_has_old_block(view));
     TEST_ASSERT_FALSE(DeprecationCurrent_has_old_sparse(view));

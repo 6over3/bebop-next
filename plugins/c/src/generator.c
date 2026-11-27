@@ -6021,25 +6021,37 @@ static void gen_view_init(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   char name[GEN_PATH_SIZE];
   snprintf(name, sizeof(name), "%s", type_name(ctx, bebop_descriptor_def_fqn(def)));
   if (ctx->emit_mode == GEN_EMIT_DECL) {
-    emit(ctx, "Bebop_Result %s_verify(Bebop_View encoded);", name);
-    emit(ctx, "%s_View %s_view(Bebop_View encoded);", name, name);
+    emit(ctx, "//! Validate the encoded value and borrow its storage.");
+    emit(ctx, "Bebop_Result %s_view(Bebop_View encoded, %s_View *out);", name, name);
     return;
   }
-  emit(ctx, "Bebop_Result %s_verify(Bebop_View encoded) {", name);
+  emit(ctx, "Bebop_Result %s_view(Bebop_View encoded, %s_View *out) {", name, name);
   ctx->indent++;
-  emit(ctx, "if (!encoded.data) return BEBOP_RESULT_NULL;");
-  emit(ctx, "Bebop_Reader rd;");
-  emit(ctx, "Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);");
-  emit(ctx, "if (r != BEBOP_RESULT_OK) return r;");
-  emit(ctx, "%s_View view;", name);
-  emit(ctx, "if ((r = %s_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;", name);
-  emit(ctx, "return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;");
+  emit(ctx, "if (!encoded.data || !out) {");
+  ctx->indent++;
+  emit(ctx, "return BEBOP_RESULT_NULL;");
   ctx->indent--;
   emit(ctx, "}");
-  emit_nl(ctx);
-  emit(ctx, "%s_View %s_view(Bebop_View encoded) {", name, name);
+  emit(ctx, "Bebop_Reader rd;");
+  emit(ctx, "Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);");
+  emit(ctx, "if (r != BEBOP_RESULT_OK) {");
   ctx->indent++;
-  emit(ctx, "return (%s_View) {encoded.data, encoded.length};", name);
+  emit(ctx, "return r;");
+  ctx->indent--;
+  emit(ctx, "}");
+  emit(ctx, "%s_View view;", name);
+  emit(ctx, "if ((r = %s_view_read(&rd, &view)) != BEBOP_RESULT_OK) {", name);
+  ctx->indent++;
+  emit(ctx, "return r;");
+  ctx->indent--;
+  emit(ctx, "}");
+  emit(ctx, "if (bebop_reader_remaining(&rd) != 0) {");
+  ctx->indent++;
+  emit(ctx, "return BEBOP_RESULT_MALFORMED;");
+  ctx->indent--;
+  emit(ctx, "}");
+  emit(ctx, "*out = view;");
+  emit(ctx, "return BEBOP_RESULT_OK;");
   ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);
@@ -6136,7 +6148,7 @@ static void gen_message_view_getter(
     emit(ctx, "out.length = count;");
     emit(ctx, "return out;");
   } else if (kind == BEBOP_TYPE_DEFINED && !type_is_enum(ctx, type)) {
-    emit(ctx, "return %s_view(field);", type_name(ctx, bebop_descriptor_type_fqn(type)));
+    emit(ctx, "return (%s) {field.data, field.length};", out_type);
   } else if (kind == BEBOP_TYPE_ARRAY || kind == BEBOP_TYPE_MAP) {
     emit(ctx, "Bebop_Reader rd;");
     emit(ctx, "if ((r = bebop_reader_init(&rd, NULL, field)) != BEBOP_RESULT_OK) " "return out;");
@@ -6520,7 +6532,6 @@ static void gen_container_view_accessors(
     char element_type[GEN_PATH_SIZE];
     view_output_type(ctx, element, element_type, sizeof(element_type));
     if (ctx->emit_mode == GEN_EMIT_DECL) {
-      emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_SequenceView view);", owner, member);
       emit(
           ctx,
           "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(Bebop_SequenceView view);",
@@ -6628,12 +6639,6 @@ static void gen_container_view_accessors(
     ctx->indent--;
     emit(ctx, "}");
     emit_nl(ctx);
-    emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_SequenceView view) {", owner, member);
-    ctx->indent++;
-    emit(ctx, "return view.count;");
-    ctx->indent--;
-    emit(ctx, "}");
-    emit_nl(ctx);
     emit(
         ctx,
         "BEBOP_WIRE_HOT %s %s_%s_at(Bebop_SequenceView view, uint32_t index) {",
@@ -6669,7 +6674,6 @@ static void gen_container_view_accessors(
     emit(ctx, "%s value;", value_type);
     ctx->indent--;
     emit(ctx, "} %s;", entry_type);
-    emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_MapView view);", owner, member);
     emit(ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(Bebop_MapView view);", owner, member);
     emit(
         ctx,
@@ -6782,12 +6786,6 @@ static void gen_container_view_accessors(
   emit(ctx, "out->key = key;");
   emit(ctx, "out->value = value;");
   emit(ctx, "return BEBOP_RESULT_OK;");
-  ctx->indent--;
-  emit(ctx, "}");
-  emit_nl(ctx);
-  emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_MapView view) {", owner, member);
-  ctx->indent++;
-  emit(ctx, "return view.count;");
   ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);

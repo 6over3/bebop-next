@@ -90,18 +90,24 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Any_view_read(Bebop_Reader *rd, Bebop_Any_View
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Bebop_Any_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Bebop_Any_view(Bebop_View encoded, Bebop_Any_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Any_View view;
-    if ((r = Bebop_Any_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Bebop_Any_View Bebop_Any_view(Bebop_View encoded) {
-    return (Bebop_Any_View) {encoded.data, encoded.length};
+    if ((r = Bebop_Any_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Bebop_Any_view_type_url(const Bebop_Any_View *view, Bebop_String *out) {

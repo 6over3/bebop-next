@@ -68,8 +68,8 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Any_decode(Bebop_Context *ctx, Bebop_View enco
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Any_view_read(Bebop_Reader *rd, Bebop_Any_View *out);
 #endif
-Bebop_Result Bebop_Any_verify(Bebop_View encoded);
-Bebop_Any_View Bebop_Any_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Bebop_Any_view(Bebop_View encoded, Bebop_Any_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_Any_type_url(Bebop_Any_View view);
 BEBOP_WIRE_HOT Bebop_Bytes Bebop_Any_value(Bebop_Any_View view);
 

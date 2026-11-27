@@ -247,8 +247,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Point_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Point_view_read(Bebop_Reader *rd, Reflection_Point_View *out);
 #endif
-Bebop_Result Reflection_Point_verify(Bebop_View encoded);
-Reflection_Point_View Reflection_Point_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Point_view(Bebop_View encoded, Reflection_Point_View *out);
 BEBOP_WIRE_HOT float Reflection_Point_x(Reflection_Point_View view);
 BEBOP_WIRE_HOT float Reflection_Point_y(Reflection_Point_View view);
 #define REFLECTION_COLOR_MIN_SIZE 4
@@ -263,8 +263,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Color_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Color_view_read(Bebop_Reader *rd, Reflection_Color_View *out);
 #endif
-Bebop_Result Reflection_Color_verify(Bebop_View encoded);
-Reflection_Color_View Reflection_Color_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Color_view(Bebop_View encoded, Reflection_Color_View *out);
 BEBOP_WIRE_HOT uint8_t Reflection_Color_r(Reflection_Color_View view);
 BEBOP_WIRE_HOT uint8_t Reflection_Color_g(Reflection_Color_View view);
 BEBOP_WIRE_HOT uint8_t Reflection_Color_b(Reflection_Color_View view);
@@ -281,8 +281,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_AllScalars_decode(Bebop_Context *ctx, Beb
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_AllScalars_view_read(Bebop_Reader *rd, Reflection_AllScalars_View *out);
 #endif
-Bebop_Result Reflection_AllScalars_verify(Bebop_View encoded);
-Reflection_AllScalars_View Reflection_AllScalars_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_AllScalars_view(Bebop_View encoded, Reflection_AllScalars_View *out);
 BEBOP_WIRE_HOT bool Reflection_AllScalars_f_bool(Reflection_AllScalars_View view);
 BEBOP_WIRE_HOT uint8_t Reflection_AllScalars_f_byte(Reflection_AllScalars_View view);
 BEBOP_WIRE_HOT int8_t Reflection_AllScalars_f_int8(Reflection_AllScalars_View view);
@@ -309,8 +309,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_OptionalFields_decode(Bebop_Context *ctx,
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_OptionalFields_view_read(Bebop_Reader *rd, Reflection_OptionalFields_View *out);
 #endif
-Bebop_Result Reflection_OptionalFields_verify(Bebop_View encoded);
-Reflection_OptionalFields_View Reflection_OptionalFields_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_OptionalFields_view(Bebop_View encoded, Reflection_OptionalFields_View *out);
 BEBOP_WIRE_HOT Bebop_String Reflection_OptionalFields_name(Reflection_OptionalFields_View view);
 BEBOP_WIRE_HOT bool Reflection_OptionalFields_has_name(Reflection_OptionalFields_View view);
 BEBOP_WIRE_HOT int32_t Reflection_OptionalFields_age(Reflection_OptionalFields_View view);
@@ -329,26 +329,23 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_decode(Bebop_Context *ctx,
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_view_read(Bebop_Reader *rd, Reflection_ArrayContainer_View *out);
 #endif
-Bebop_Result Reflection_ArrayContainer_verify(Bebop_View encoded);
-Reflection_ArrayContainer_View Reflection_ArrayContainer_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_ArrayContainer_view(Bebop_View encoded, Reflection_ArrayContainer_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_integers(Reflection_ArrayContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
 Bebop_Result Reflection_ArrayContainer_integers_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_integers_count(Bebop_SequenceView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_integers_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_integers_next(Bebop_ViewIterator *iterator, int32_t *out);
 BEBOP_WIRE_HOT int32_t Reflection_ArrayContainer_integers_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_strings(Reflection_ArrayContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
 Bebop_Result Reflection_ArrayContainer_strings_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_strings_count(Bebop_SequenceView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_strings_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_strings_next(Bebop_ViewIterator *iterator, Bebop_String *out);
 BEBOP_WIRE_HOT Bebop_String Reflection_ArrayContainer_strings_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_points(Reflection_ArrayContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
 Bebop_Result Reflection_ArrayContainer_points_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_points_count(Bebop_SequenceView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_points_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_points_next(Bebop_ViewIterator *iterator, Reflection_Point_View *out);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_ArrayContainer_points_at(Bebop_SequenceView view, uint32_t index);
@@ -364,12 +361,11 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_FixedArrayContainer_decode(Bebop_Context 
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_FixedArrayContainer_view_read(Bebop_Reader *rd, Reflection_FixedArrayContainer_View *out);
 #endif
-Bebop_Result Reflection_FixedArrayContainer_verify(Bebop_View encoded);
-Reflection_FixedArrayContainer_View Reflection_FixedArrayContainer_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_FixedArrayContainer_view(Bebop_View encoded, Reflection_FixedArrayContainer_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_FixedArrayContainer_coords(Reflection_FixedArrayContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
 Bebop_Result Reflection_FixedArrayContainer_coords_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
-BEBOP_WIRE_HOT uint32_t Reflection_FixedArrayContainer_coords_count(Bebop_SequenceView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_FixedArrayContainer_coords_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_FixedArrayContainer_coords_next(Bebop_ViewIterator *iterator, float *out);
 BEBOP_WIRE_HOT float Reflection_FixedArrayContainer_coords_at(Bebop_SequenceView view, uint32_t index);
@@ -386,8 +382,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_decode(Bebop_Context *ctx, B
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_view_read(Bebop_Reader *rd, Reflection_MapContainer_View *out);
 #endif
-Bebop_Result Reflection_MapContainer_verify(Bebop_View encoded);
-Reflection_MapContainer_View Reflection_MapContainer_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_MapContainer_view(Bebop_View encoded, Reflection_MapContainer_View *out);
 BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_string_to_int(Reflection_MapContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
 Bebop_Result Reflection_MapContainer_string_to_int_index(Bebop_MapView *view, size_t *offsets, size_t capacity);
@@ -395,7 +391,6 @@ typedef struct {
     Bebop_String key;
     int32_t value;
 } Reflection_MapContainer_string_to_int_entry;
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_string_to_int_count(Bebop_MapView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_string_to_int_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Reflection_MapContainer_string_to_int_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_string_to_int_entry *out);
 BEBOP_WIRE_HOT Reflection_MapContainer_string_to_int_entry Reflection_MapContainer_string_to_int_at(Bebop_MapView view, uint32_t index);
@@ -406,7 +401,6 @@ typedef struct {
     int32_t key;
     Reflection_Point_View value;
 } Reflection_MapContainer_int_to_point_entry;
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_int_to_point_count(Bebop_MapView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_int_to_point_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Reflection_MapContainer_int_to_point_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_int_to_point_entry *out);
 BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContainer_int_to_point_at(Bebop_MapView view, uint32_t index);
@@ -422,8 +416,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_Inner_decode(Bebop_Context *ctx, Be
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_Inner_view_read(Bebop_Reader *rd, Reflection_Outer_Inner_View *out);
 #endif
-Bebop_Result Reflection_Outer_Inner_verify(Bebop_View encoded);
-Reflection_Outer_Inner_View Reflection_Outer_Inner_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Outer_Inner_view(Bebop_View encoded, Reflection_Outer_Inner_View *out);
 BEBOP_WIRE_HOT Bebop_String Reflection_Outer_Inner_value(Reflection_Outer_Inner_View view);
 BEBOP_WIRE_HOT int32_t Reflection_Outer_Inner_count(Reflection_Outer_Inner_View view);
 #define REFLECTION_OUTER_MIN_SIZE 0
@@ -438,8 +432,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_view_read(Bebop_Reader *rd, Reflection_Outer_View *out);
 #endif
-Bebop_Result Reflection_Outer_verify(Bebop_View encoded);
-Reflection_Outer_View Reflection_Outer_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Outer_view(Bebop_View encoded, Reflection_Outer_View *out);
 BEBOP_WIRE_HOT int32_t Reflection_Outer_id(Reflection_Outer_View view);
 BEBOP_WIRE_HOT Reflection_Outer_Inner_View Reflection_Outer_inner(Reflection_Outer_View view);
 #define REFLECTION_WITH_ENUM_MIN_SIZE 0
@@ -454,8 +448,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_WithEnum_decode(Bebop_Context *ctx, Bebop
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_WithEnum_view_read(Bebop_Reader *rd, Reflection_WithEnum_View *out);
 #endif
-Bebop_Result Reflection_WithEnum_verify(Bebop_View encoded);
-Reflection_WithEnum_View Reflection_WithEnum_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_WithEnum_view(Bebop_View encoded, Reflection_WithEnum_View *out);
 BEBOP_WIRE_HOT Reflection_Status Reflection_WithEnum_status(Reflection_WithEnum_View view);
 BEBOP_WIRE_HOT Bebop_String Reflection_WithEnum_name(Reflection_WithEnum_View view);
 #define REFLECTION_SHAPE_CIRCLE_MIN_SIZE 12
@@ -470,8 +464,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Circle_decode(Bebop_Context *ctx, B
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Circle_view_read(Bebop_Reader *rd, Reflection_Shape_Circle_View *out);
 #endif
-Bebop_Result Reflection_Shape_Circle_verify(Bebop_View encoded);
-Reflection_Shape_Circle_View Reflection_Shape_Circle_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Shape_Circle_view(Bebop_View encoded, Reflection_Shape_Circle_View *out);
 BEBOP_WIRE_HOT float Reflection_Shape_Circle_radius(Reflection_Shape_Circle_View view);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Circle_center(Reflection_Shape_Circle_View view);
 #define REFLECTION_SHAPE_RECTANGLE_MIN_SIZE 16
@@ -486,8 +480,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Rectangle_decode(Bebop_Context *ctx
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Rectangle_view_read(Bebop_Reader *rd, Reflection_Shape_Rectangle_View *out);
 #endif
-Bebop_Result Reflection_Shape_Rectangle_verify(Bebop_View encoded);
-Reflection_Shape_Rectangle_View Reflection_Shape_Rectangle_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Shape_Rectangle_view(Bebop_View encoded, Reflection_Shape_Rectangle_View *out);
 BEBOP_WIRE_HOT float Reflection_Shape_Rectangle_width(Reflection_Shape_Rectangle_View view);
 BEBOP_WIRE_HOT float Reflection_Shape_Rectangle_height(Reflection_Shape_Rectangle_View view);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Rectangle_origin(Reflection_Shape_Rectangle_View view);
@@ -503,8 +497,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Triangle_decode(Bebop_Context *ctx,
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Triangle_view_read(Bebop_Reader *rd, Reflection_Shape_Triangle_View *out);
 #endif
-Bebop_Result Reflection_Shape_Triangle_verify(Bebop_View encoded);
-Reflection_Shape_Triangle_View Reflection_Shape_Triangle_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Shape_Triangle_view(Bebop_View encoded, Reflection_Shape_Triangle_View *out);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Triangle_a(Reflection_Shape_Triangle_View view);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Triangle_b(Reflection_Shape_Triangle_View view);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Triangle_c(Reflection_Shape_Triangle_View view);
@@ -520,8 +514,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_view_read(Bebop_Reader *rd, Reflection_Shape_View *out);
 #endif
-Bebop_Result Reflection_Shape_verify(Bebop_View encoded);
-Reflection_Shape_View Reflection_Shape_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Shape_view(Bebop_View encoded, Reflection_Shape_View *out);
 BEBOP_WIRE_HOT Reflection_Shape_Disc Reflection_Shape_discriminator(Reflection_Shape_View view);
 BEBOP_WIRE_HOT bool Reflection_Shape_has_circle(Reflection_Shape_View view);
 BEBOP_WIRE_HOT Reflection_Shape_Circle_View Reflection_Shape_circle(Reflection_Shape_View view);
@@ -541,8 +535,8 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Event_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Event_view_read(Bebop_Reader *rd, Reflection_Event_View *out);
 #endif
-Bebop_Result Reflection_Event_verify(Bebop_View encoded);
-Reflection_Event_View Reflection_Event_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_Event_view(Bebop_View encoded, Reflection_Event_View *out);
 BEBOP_WIRE_HOT Bebop_UUID Reflection_Event_id(Reflection_Event_View view);
 BEBOP_WIRE_HOT uint64_t Reflection_Event_timestamp(Reflection_Event_View view);
 BEBOP_WIRE_HOT Bebop_Any_View Reflection_Event_payload(Reflection_Event_View view);
@@ -558,12 +552,11 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_decode(Bebop_Context *ctx, B
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_view_read(Bebop_Reader *rd, Reflection_AnyContainer_View *out);
 #endif
-Bebop_Result Reflection_AnyContainer_verify(Bebop_View encoded);
-Reflection_AnyContainer_View Reflection_AnyContainer_view(Bebop_View encoded);
+//! Validate the encoded value and borrow its storage.
+Bebop_Result Reflection_AnyContainer_view(Bebop_View encoded, Reflection_AnyContainer_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_AnyContainer_items(Reflection_AnyContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
 Bebop_Result Reflection_AnyContainer_items_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_items_count(Bebop_SequenceView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_items_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_AnyContainer_items_next(Bebop_ViewIterator *iterator, Bebop_Any_View *out);
 BEBOP_WIRE_HOT Bebop_Any_View Reflection_AnyContainer_items_at(Bebop_SequenceView view, uint32_t index);
@@ -574,7 +567,6 @@ typedef struct {
     Bebop_String key;
     Bebop_Any_View value;
 } Reflection_AnyContainer_named_entry;
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_named_count(Bebop_MapView view);
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_named_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Reflection_AnyContainer_named_next(Bebop_ViewIterator *iterator, Reflection_AnyContainer_named_entry *out);
 BEBOP_WIRE_HOT Reflection_AnyContainer_named_entry Reflection_AnyContainer_named_at(Bebop_MapView view, uint32_t index);

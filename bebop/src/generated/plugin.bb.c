@@ -87,18 +87,24 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Version_view_read(Bebop_Reader *rd, Bebop_Vers
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Bebop_Version_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Bebop_Version_view(Bebop_View encoded, Bebop_Version_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Version_View view;
-    if ((r = Bebop_Version_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Bebop_Version_View Bebop_Version_view(Bebop_View encoded) {
-    return (Bebop_Version_View) {encoded.data, encoded.length};
+    if ((r = Bebop_Version_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Bebop_Version_view_major(const Bebop_Version_View *view, int32_t *out) {
@@ -662,18 +668,24 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read(Bebop_Reader *r
     return Bebop_CodeGeneratorRequest_view_read_depth(rd, out, 0);
 }
 
-Bebop_Result Bebop_CodeGeneratorRequest_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Bebop_CodeGeneratorRequest_view(Bebop_View encoded, Bebop_CodeGeneratorRequest_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_CodeGeneratorRequest_View view;
-    if ((r = Bebop_CodeGeneratorRequest_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Bebop_CodeGeneratorRequest_View Bebop_CodeGeneratorRequest_view(Bebop_View encoded) {
-    return (Bebop_CodeGeneratorRequest_View) {encoded.data, encoded.length};
+    if ((r = Bebop_CodeGeneratorRequest_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorRequest_files_to_generate(Bebop_CodeGeneratorRequest_View view) {
@@ -786,10 +798,6 @@ static Bebop_Result Bebop_CodeGeneratorRequest_view_files_to_generate_at(const B
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_files_to_generate_count(Bebop_SequenceView view) {
-    return view.count;
-}
-
 BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorRequest_files_to_generate_at(Bebop_SequenceView view, uint32_t index) {
     Bebop_String out = {0};
     if (Bebop_CodeGeneratorRequest_view_files_to_generate_at(&view, index, &out) != BEBOP_RESULT_OK) {
@@ -831,7 +839,7 @@ BEBOP_WIRE_HOT Bebop_Version_View Bebop_CodeGeneratorRequest_compiler_version(Be
     bool present;
     Bebop_Result r = bebop_message_index_field(&index, 3, &field, &present);
     if (r != BEBOP_RESULT_OK || !present) return out;
-    return Bebop_Version_view(field);
+    return (Bebop_Version_View) {field.data, field.length};
 }
 
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_compiler_version(Bebop_CodeGeneratorRequest_View view) {
@@ -951,10 +959,6 @@ static Bebop_Result Bebop_CodeGeneratorRequest_view_schemas_at(const Bebop_Seque
     }
     if ((r = Bebop_SchemaDescriptor_view_read(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_schemas_count(Bebop_SequenceView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT Bebop_SchemaDescriptor_View Bebop_CodeGeneratorRequest_schemas_at(Bebop_SequenceView view, uint32_t index) {
@@ -1087,10 +1091,6 @@ static Bebop_Result Bebop_CodeGeneratorRequest_view_host_options_at(const Bebop_
     out->key = key;
     out->value = value;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_host_options_count(Bebop_MapView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT Bebop_CodeGeneratorRequest_host_options_entry Bebop_CodeGeneratorRequest_host_options_at(Bebop_MapView view, uint32_t index) {
@@ -1430,18 +1430,24 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_view_read(Bebop_Reader *rd, Bebop_D
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Bebop_Diagnostic_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Bebop_Diagnostic_view(Bebop_View encoded, Bebop_Diagnostic_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Diagnostic_View view;
-    if ((r = Bebop_Diagnostic_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Bebop_Diagnostic_View Bebop_Diagnostic_view(Bebop_View encoded) {
-    return (Bebop_Diagnostic_View) {encoded.data, encoded.length};
+    if ((r = Bebop_Diagnostic_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_DiagnosticSeverity Bebop_Diagnostic_severity(Bebop_Diagnostic_View view) {
@@ -1619,10 +1625,6 @@ static Bebop_Result Bebop_Diagnostic_view_span_at(const Bebop_SequenceView *view
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Bebop_Diagnostic_span_count(Bebop_SequenceView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT int32_t Bebop_Diagnostic_span_at(Bebop_SequenceView view, uint32_t index) {
@@ -1919,18 +1921,24 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_view_read(Bebop_Reader *rd, Bebo
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Bebop_GeneratedFile_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Bebop_GeneratedFile_view(Bebop_View encoded, Bebop_GeneratedFile_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_GeneratedFile_View view;
-    if ((r = Bebop_GeneratedFile_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Bebop_GeneratedFile_View Bebop_GeneratedFile_view(Bebop_View encoded) {
-    return (Bebop_GeneratedFile_View) {encoded.data, encoded.length};
+    if ((r = Bebop_GeneratedFile_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_String Bebop_GeneratedFile_name(Bebop_GeneratedFile_View view) {
@@ -2014,7 +2022,7 @@ BEBOP_WIRE_HOT Bebop_SourceCodeInfo_View Bebop_GeneratedFile_generated_code_info
     bool present;
     Bebop_Result r = bebop_message_index_field(&index, 4, &field, &present);
     if (r != BEBOP_RESULT_OK || !present) return out;
-    return Bebop_SourceCodeInfo_view(field);
+    return (Bebop_SourceCodeInfo_View) {field.data, field.length};
 }
 
 BEBOP_WIRE_HOT bool Bebop_GeneratedFile_has_generated_code_info(Bebop_GeneratedFile_View view) {
@@ -2367,18 +2375,24 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_view_read(Bebop_Reader *
     return BEBOP_RESULT_OK;
 }
 
-Bebop_Result Bebop_CodeGeneratorResponse_verify(Bebop_View encoded) {
-    if (!encoded.data) return BEBOP_RESULT_NULL;
+Bebop_Result Bebop_CodeGeneratorResponse_view(Bebop_View encoded, Bebop_CodeGeneratorResponse_View *out) {
+    if (!encoded.data || !out) {
+        return BEBOP_RESULT_NULL;
+    }
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, NULL, encoded);
-    if (r != BEBOP_RESULT_OK) return r;
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_CodeGeneratorResponse_View view;
-    if ((r = Bebop_CodeGeneratorResponse_view_read(&rd, &view)) != BEBOP_RESULT_OK) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
-}
-
-Bebop_CodeGeneratorResponse_View Bebop_CodeGeneratorResponse_view(Bebop_View encoded) {
-    return (Bebop_CodeGeneratorResponse_View) {encoded.data, encoded.length};
+    if ((r = Bebop_CodeGeneratorResponse_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
+        return r;
+    }
+    if (bebop_reader_remaining(&rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    *out = view;
+    return BEBOP_RESULT_OK;
 }
 
 BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorResponse_error(Bebop_CodeGeneratorResponse_View view) {
@@ -2515,10 +2529,6 @@ static Bebop_Result Bebop_CodeGeneratorResponse_view_files_at(const Bebop_Sequen
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorResponse_files_count(Bebop_SequenceView view) {
-    return view.count;
-}
-
 BEBOP_WIRE_HOT Bebop_GeneratedFile_View Bebop_CodeGeneratorResponse_files_at(Bebop_SequenceView view, uint32_t index) {
     Bebop_GeneratedFile_View out = {0};
     if (Bebop_CodeGeneratorResponse_view_files_at(&view, index, &out) != BEBOP_RESULT_OK) {
@@ -2635,10 +2645,6 @@ static Bebop_Result Bebop_CodeGeneratorResponse_view_diagnostics_at(const Bebop_
     }
     if ((r = Bebop_Diagnostic_view_read(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
-}
-
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorResponse_diagnostics_count(Bebop_SequenceView view) {
-    return view.count;
 }
 
 BEBOP_WIRE_HOT Bebop_Diagnostic_View Bebop_CodeGeneratorResponse_diagnostics_at(Bebop_SequenceView view, uint32_t index) {

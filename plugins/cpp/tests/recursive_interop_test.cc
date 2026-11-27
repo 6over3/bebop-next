@@ -60,9 +60,9 @@ void CheckCppToC() {
   Check(decoded.grid.value->data[2][1].value.value == 32u);
   Check(decoded.groups.value.data[1].data[0].value.value == 33u);
   Check(decoded.matrices.value.data[0].data[2][1].value.value == 34u);
-  const auto node_view = Recursive_wire_Node_view(view);
-  Check(
-      Recursive_wire_Node_pair_count(Recursive_wire_Node_pair(node_view)) == 2);
+  Recursive_wire_Node_View node_view{};
+  Check(Recursive_wire_Node_view(view, &node_view) == BEBOP_RESULT_OK);
+  Check(Recursive_wire_Node_pair(node_view).count == 2);
   auto pair_iterator =
       Recursive_wire_Node_pair_iter(Recursive_wire_Node_pair(node_view));
   Recursive_wire_Node_View child_view{};
