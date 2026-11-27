@@ -23,6 +23,10 @@ const defaultReaderOptions = Object.freeze({
   maxCollectionLength: defaultMaxCollectionLength,
   maxDepth: 128,
 });
+const defaultViewOptions = Object.freeze({
+  ...defaultReaderOptions,
+  copyArrays: false,
+});
 let sharedFatalTextDecoder: TextDecoder | undefined;
 
 export type BebopTypedArray =
@@ -59,6 +63,9 @@ export function resolveBebopReaderOptions(
   if (options === defaultReaderOptions) {
     return defaultReaderOptions;
   }
+  if (options === defaultViewOptions) {
+    return defaultViewOptions;
+  }
   const maxCollectionLength = options.maxCollectionLength ?? defaultMaxCollectionLength;
   if (
     maxCollectionLength !== Number.POSITIVE_INFINITY
@@ -80,6 +87,13 @@ export function resolveBebopReaderOptions(
     && options.maxDepth === maxDepth
   ) {
     return options as ResolvedBebopReaderOptions;
+  }
+  if (
+    !copyArrays
+    && maxCollectionLength === defaultViewOptions.maxCollectionLength
+    && maxDepth === defaultViewOptions.maxDepth
+  ) {
+    return defaultViewOptions;
   }
   return Object.freeze({
     copyArrays,
