@@ -822,7 +822,28 @@ target_link_libraries(test_json_wire PRIVATE bebop::bebop unity)
 target_include_directories(test_json_wire PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME json_wire COMMAND test_json_wire)
 
-# Reflection test
+# Reflection tests
+set(BEBOP_C_REFLECTION_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/c_reflection")
+add_custom_command(
+    OUTPUT "${BEBOP_C_REFLECTION_DIR}/reflection.bb.c" "${BEBOP_C_REFLECTION_DIR}/reflection.bb.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_C_REFLECTION_DIR}"
+    COMMAND $<TARGET_FILE:bebopc> build "${CMAKE_CURRENT_SOURCE_DIR}/schemas/reflection.bop"
+            -I "${BEBOP_STD_DIR}" --plugin=c=$<TARGET_FILE:bebopc-gen-c>
+            --c_out=${BEBOP_C_REFLECTION_DIR} --quiet
+    DEPENDS bebopc bebopc-gen-c "${CMAKE_CURRENT_SOURCE_DIR}/schemas/reflection.bop"
+    VERBATIM
+)
+foreach(variant IN ITEMS native fallback)
+    add_executable(test_c_reflection_${variant} test_c_reflection_metadata.c
+        "${BEBOP_C_REFLECTION_DIR}/reflection.bb.c")
+    target_include_directories(test_c_reflection_${variant} PRIVATE "${BEBOP_C_REFLECTION_DIR}")
+    target_link_libraries(test_c_reflection_${variant} PRIVATE bebop::bebop unity)
+    if(variant STREQUAL "fallback")
+        target_compile_definitions(test_c_reflection_${variant} PRIVATE BEBOP_WIRE_NO_I128=1)
+    endif()
+    add_test(NAME c_reflection_${variant} COMMAND test_c_reflection_${variant})
+endforeach()
+
 add_executable(test_reflection test_reflection.c generated/reflection.bb.c generated/bebop/any.bb.c)
 target_link_libraries(test_reflection PRIVATE bebop::bebop unity)
 target_include_directories(test_reflection PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

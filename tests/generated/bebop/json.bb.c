@@ -2337,9 +2337,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Null_refl_descriptor = {
     .name = "Null",
     .fqn = "bebop.Null",
     .package = "bebop",
+    .metadata = {.documentation = "JSON null. Empty struct, zero bytes on wire.", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 0,
         .fields = NULL,
+        .n_fields = 0,
         .sizeof_type = sizeof(Bebop_Null),
         .fixed_size = 0,
         .is_mutable = false,
@@ -2347,7 +2348,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Null_refl_descriptor = {
 };
 
 static const BebopReflection_FieldDescriptor Bebop_Value_Bool_refl_fields[1] = {
-    {"value", &BebopReflection_Type_Bool, 1, offsetof(Bebop_Value_Bool, value)},
+    {.name = "value", .type = &BebopReflection_Type_Bool, .index = 1, .offset = offsetof(Bebop_Value_Bool, value),
+        .value_offset = offsetof(Bebop_Value_Bool, value.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Value_Bool_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2355,15 +2359,19 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_Bool_refl_descriptor = {
     .name = "Bool",
     .fqn = "bebop.Value.Bool",
     .package = "bebop",
+    .metadata = {.documentation = "JSON boolean.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 1,
         .fields = Bebop_Value_Bool_refl_fields,
+        .n_fields = 1,
         .sizeof_type = sizeof(Bebop_Value_Bool),
     },
 };
 
 static const BebopReflection_FieldDescriptor Bebop_Value_Number_refl_fields[1] = {
-    {"value", &BebopReflection_Type_Float64, 1, offsetof(Bebop_Value_Number, value)},
+    {.name = "value", .type = &BebopReflection_Type_Float64, .index = 1, .offset = offsetof(Bebop_Value_Number, value),
+        .value_offset = offsetof(Bebop_Value_Number, value.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Value_Number_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2371,15 +2379,19 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_Number_refl_descriptor = 
     .name = "Number",
     .fqn = "bebop.Value.Number",
     .package = "bebop",
+    .metadata = {.documentation = "JSON number. Stored as float64 (IEEE 754 double).\nIntegers up to 2^53 are exact. Larger integers lose precision.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 1,
         .fields = Bebop_Value_Number_refl_fields,
+        .n_fields = 1,
         .sizeof_type = sizeof(Bebop_Value_Number),
     },
 };
 
 static const BebopReflection_FieldDescriptor Bebop_Value_String_refl_fields[1] = {
-    {"value", &BebopReflection_Type_String, 1, offsetof(Bebop_Value_String, value)},
+    {.name = "value", .type = &BebopReflection_Type_String, .index = 1, .offset = offsetof(Bebop_Value_String, value),
+        .value_offset = offsetof(Bebop_Value_String, value.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Value_String_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2387,9 +2399,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_String_refl_descriptor = 
     .name = "String",
     .fqn = "bebop.Value.String",
     .package = "bebop",
+    .metadata = {.documentation = "JSON string. UTF-8 encoded.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 1,
         .fields = Bebop_Value_String_refl_fields,
+        .n_fields = 1,
         .sizeof_type = sizeof(Bebop_Value_String),
     },
 };
@@ -2397,7 +2410,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_String_refl_descriptor = 
 static const BebopReflection_TypeDescriptor Bebop_Value_List_type_bebop_Value = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.Value"};
 static const BebopReflection_TypeDescriptor Bebop_Value_List_type_arr_bebop_Value = {BEBOP_REFLECTION_TYPE_ARRAY, &Bebop_Value_List_type_bebop_Value, NULL, NULL, 0, NULL};
 static const BebopReflection_FieldDescriptor Bebop_Value_List_refl_fields[1] = {
-    {"values", &Bebop_Value_List_type_arr_bebop_Value, 1, offsetof(Bebop_Value_List, values)},
+    {.name = "values", .type = &Bebop_Value_List_type_arr_bebop_Value, .index = 1, .offset = offsetof(Bebop_Value_List, values),
+        .value_offset = offsetof(Bebop_Value_List, values.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Value_List_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2405,9 +2421,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_List_refl_descriptor = {
     .name = "List",
     .fqn = "bebop.Value.List",
     .package = "bebop",
+    .metadata = {.documentation = "JSON array. Ordered list of values.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 1,
         .fields = Bebop_Value_List_refl_fields,
+        .n_fields = 1,
         .sizeof_type = sizeof(Bebop_Value_List),
     },
 };
@@ -2415,7 +2432,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_List_refl_descriptor = {
 static const BebopReflection_TypeDescriptor Bebop_Value_Map_type_bebop_Value = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.Value"};
 static const BebopReflection_TypeDescriptor Bebop_Value_Map_type_map_Bebop_String_bebop_Value = {BEBOP_REFLECTION_TYPE_MAP, NULL, &BebopReflection_Type_String, &Bebop_Value_Map_type_bebop_Value, 0, NULL};
 static const BebopReflection_FieldDescriptor Bebop_Value_Map_refl_fields[1] = {
-    {"fields", &Bebop_Value_Map_type_map_Bebop_String_bebop_Value, 1, offsetof(Bebop_Value_Map, fields)},
+    {.name = "fields", .type = &Bebop_Value_Map_type_map_Bebop_String_bebop_Value, .index = 1, .offset = offsetof(Bebop_Value_Map, fields),
+        .value_offset = offsetof(Bebop_Value_Map, fields.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Value_Map_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2423,20 +2443,33 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_Map_refl_descriptor = {
     .name = "Map",
     .fqn = "bebop.Value.Map",
     .package = "bebop",
+    .metadata = {.documentation = "JSON object. Unordered string-keyed map.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 1,
         .fields = Bebop_Value_Map_refl_fields,
+        .n_fields = 1,
         .sizeof_type = sizeof(Bebop_Value_Map),
     },
 };
 
 static const BebopReflection_UnionBranchDescriptor Bebop_Value_refl_branches[6] = {
-    {1, "Null", "bebop.Null", offsetof(Bebop_Value, null)},
-    {2, "Bool", "bebop.Value.Bool", offsetof(Bebop_Value, bool_)},
-    {3, "Number", "bebop.Value.Number", offsetof(Bebop_Value, number)},
-    {4, "String", "bebop.Value.String", offsetof(Bebop_Value, string)},
-    {5, "List", "bebop.Value.List", offsetof(Bebop_Value, list)},
-    {6, "Map", "bebop.Value.Map", offsetof(Bebop_Value, map)},
+    {.discriminator = 1, .name = "Null", .type_fqn = "bebop.Null", .offset = offsetof(Bebop_Value, null),
+        .metadata = {.documentation = "JSON null.", .n_decorators = 0},
+    },
+    {.discriminator = 2, .name = "Bool", .type_fqn = "bebop.Value.Bool", .offset = offsetof(Bebop_Value, bool_),
+        .metadata = {.documentation = "JSON boolean.", .n_decorators = 0},
+    },
+    {.discriminator = 3, .name = "Number", .type_fqn = "bebop.Value.Number", .offset = offsetof(Bebop_Value, number),
+        .metadata = {.documentation = "JSON number. Stored as float64 (IEEE 754 double).\nIntegers up to 2^53 are exact. Larger integers lose precision.", .n_decorators = 0},
+    },
+    {.discriminator = 4, .name = "String", .type_fqn = "bebop.Value.String", .offset = offsetof(Bebop_Value, string),
+        .metadata = {.documentation = "JSON string. UTF-8 encoded.", .n_decorators = 0},
+    },
+    {.discriminator = 5, .name = "List", .type_fqn = "bebop.Value.List", .offset = offsetof(Bebop_Value, list),
+        .metadata = {.documentation = "JSON array. Ordered list of values.", .n_decorators = 0},
+    },
+    {.discriminator = 6, .name = "Map", .type_fqn = "bebop.Value.Map", .offset = offsetof(Bebop_Value, map),
+        .metadata = {.documentation = "JSON object. Unordered string-keyed map.", .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Value_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2444,9 +2477,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_refl_descriptor = {
     .name = "Value",
     .fqn = "bebop.Value",
     .package = "bebop",
+    .metadata = {.documentation = "Dynamic JSON value.\nRepresents any JSON value: null, boolean, number, string, array, or object.\nUse for dynamic data when the schema is unknown at compile time.\n```bebop\nmessage Event {\n  type(1): string;\n  payload(2): bebop.Value;  // arbitrary JSON\n}\n```", .n_decorators = 0},
     .union_def = {
-        .n_branches = 6,
         .branches = Bebop_Value_refl_branches,
+        .n_branches = 6,
         .sizeof_type = sizeof(Bebop_Value),
     },
 };
@@ -2454,7 +2488,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Value_refl_descriptor = {
 static const BebopReflection_TypeDescriptor Bebop_Object_type_bebop_Value = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.Value"};
 static const BebopReflection_TypeDescriptor Bebop_Object_type_map_Bebop_String_bebop_Value = {BEBOP_REFLECTION_TYPE_MAP, NULL, &BebopReflection_Type_String, &Bebop_Object_type_bebop_Value, 0, NULL};
 static const BebopReflection_FieldDescriptor Bebop_Object_refl_fields[1] = {
-    {"fields", &Bebop_Object_type_map_Bebop_String_bebop_Value, 1, offsetof(Bebop_Object, fields)},
+    {.name = "fields", .type = &Bebop_Object_type_map_Bebop_String_bebop_Value, .index = 1, .offset = offsetof(Bebop_Object, fields),
+        .value_offset = offsetof(Bebop_Object, fields.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Object_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2462,9 +2499,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Object_refl_descriptor = {
     .name = "Object",
     .fqn = "bebop.Object",
     .package = "bebop",
+    .metadata = {.documentation = "JSON object. Unordered map of string keys to dynamic values.\nEquivalent to `Value.Map` but as a standalone type. Use when you know\nthe value is an object (not null, bool, number, string, or list).\n```bebop\nmessage Request {\n  headers(1): bebop.Object;  // {\"Content-Type\": \"application/json\", ...}\n}\n```", .n_decorators = 0},
     .message_def = {
-        .n_fields = 1,
         .fields = Bebop_Object_refl_fields,
+        .n_fields = 1,
         .sizeof_type = sizeof(Bebop_Object),
     },
 };
@@ -2472,7 +2510,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Object_refl_descriptor = {
 static const BebopReflection_TypeDescriptor Bebop_List_type_bebop_Value = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.Value"};
 static const BebopReflection_TypeDescriptor Bebop_List_type_arr_bebop_Value = {BEBOP_REFLECTION_TYPE_ARRAY, &Bebop_List_type_bebop_Value, NULL, NULL, 0, NULL};
 static const BebopReflection_FieldDescriptor Bebop_List_refl_fields[1] = {
-    {"values", &Bebop_List_type_arr_bebop_Value, 1, offsetof(Bebop_List, values)},
+    {.name = "values", .type = &Bebop_List_type_arr_bebop_Value, .index = 1, .offset = offsetof(Bebop_List, values),
+        .value_offset = offsetof(Bebop_List, values.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_List_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2480,9 +2521,10 @@ const BebopReflection_DefinitionDescriptor Bebop_List_refl_descriptor = {
     .name = "List",
     .fqn = "bebop.List",
     .package = "bebop",
+    .metadata = {.documentation = "JSON array. Ordered list of dynamic values.\nEquivalent to `Value.List` but as a standalone type. Use when you know\nthe value is an array.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 1,
         .fields = Bebop_List_refl_fields,
+        .n_fields = 1,
         .sizeof_type = sizeof(Bebop_List),
     },
 };

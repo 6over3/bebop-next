@@ -54,7 +54,7 @@ The trailing slash is included, so usage is `TYPE_URL_PREFIX + fqn`:
 type_url = TYPE_URL_PREFIX + "myapp.ChatMessage"
 // Result: "type.bebop.sh/myapp.ChatMessage"
 ``` */
-extern const char Bebop_TYPE_URL_PREFIX[];
+extern const char Bebop_TYPE_URL_PREFIX[15];
 
 #define BEBOP_ANY_MIN_SIZE 0
 #define BEBOP_ANY_FIXED_SIZE 0

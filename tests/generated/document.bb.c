@@ -422,10 +422,25 @@ static const BebopReflection_TypeDescriptor Test_Document_type_bebop_Object = {B
 static const BebopReflection_TypeDescriptor Test_Document_type_bebop_List = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.List"};
 static const BebopReflection_TypeDescriptor Test_Document_type_bebop_Value = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.Value"};
 static const BebopReflection_FieldDescriptor Test_Document_refl_fields[4] = {
-    {"title", &BebopReflection_Type_String, 1, offsetof(Test_Document, title)},
-    {"metadata", &Test_Document_type_bebop_Object, 2, offsetof(Test_Document, metadata)},
-    {"tags", &Test_Document_type_bebop_List, 3, offsetof(Test_Document, tags)},
-    {"content", &Test_Document_type_bebop_Value, 4, offsetof(Test_Document, content)},
+    {.name = "title", .type = &BebopReflection_Type_String, .index = 1, .offset = offsetof(Test_Document, title),
+        .value_offset = offsetof(Test_Document, title.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "metadata", .type = &Test_Document_type_bebop_Object, .index = 2, .offset = offsetof(Test_Document, metadata),
+        .value_offset = offsetof(Test_Document, metadata.value),
+        .indirect = true,
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "tags", .type = &Test_Document_type_bebop_List, .index = 3, .offset = offsetof(Test_Document, tags),
+        .value_offset = offsetof(Test_Document, tags.value),
+        .indirect = true,
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "content", .type = &Test_Document_type_bebop_Value, .index = 4, .offset = offsetof(Test_Document, content),
+        .value_offset = offsetof(Test_Document, content.value),
+        .indirect = true,
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Test_Document_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -433,9 +448,10 @@ const BebopReflection_DefinitionDescriptor Test_Document_refl_descriptor = {
     .name = "Document",
     .fqn = "test.Document",
     .package = "test",
+    .metadata = {.documentation = NULL, .n_decorators = 0},
     .message_def = {
-        .n_fields = 4,
         .fields = Test_Document_refl_fields,
+        .n_fields = 4,
         .sizeof_type = sizeof(Test_Document),
     },
 };

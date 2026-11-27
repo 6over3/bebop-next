@@ -3491,8 +3491,14 @@ const Bebop_TypeInfo Reflection_AnyContainer_type_info = {
 
 
 static const BebopReflection_FieldDescriptor Reflection_Point_refl_fields[2] = {
-    {"x", &BebopReflection_Type_Float32, 0, offsetof(Reflection_Point, x)},
-    {"y", &BebopReflection_Type_Float32, 0, offsetof(Reflection_Point, y)},
+    {.name = "x", .type = &BebopReflection_Type_Float32, .index = 0, .offset = offsetof(Reflection_Point, x),
+        .value_offset = offsetof(Reflection_Point, x),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "y", .type = &BebopReflection_Type_Float32, .index = 0, .offset = offsetof(Reflection_Point, y),
+        .value_offset = offsetof(Reflection_Point, y),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Point_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3500,9 +3506,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Point_refl_descriptor = {
     .name = "Point",
     .fqn = "reflection.Point",
     .package = "reflection",
+    .metadata = {.documentation = "Point with two coordinates", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_Point_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_Point),
         .fixed_size = 8,
         .is_mutable = false,
@@ -3510,10 +3517,22 @@ const BebopReflection_DefinitionDescriptor Reflection_Point_refl_descriptor = {
 };
 
 static const BebopReflection_FieldDescriptor Reflection_Color_refl_fields[4] = {
-    {"r", &BebopReflection_Type_Byte, 0, offsetof(Reflection_Color, r)},
-    {"g", &BebopReflection_Type_Byte, 0, offsetof(Reflection_Color, g)},
-    {"b", &BebopReflection_Type_Byte, 0, offsetof(Reflection_Color, b)},
-    {"a", &BebopReflection_Type_Byte, 0, offsetof(Reflection_Color, a)},
+    {.name = "r", .type = &BebopReflection_Type_Byte, .index = 0, .offset = offsetof(Reflection_Color, r),
+        .value_offset = offsetof(Reflection_Color, r),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "g", .type = &BebopReflection_Type_Byte, .index = 0, .offset = offsetof(Reflection_Color, g),
+        .value_offset = offsetof(Reflection_Color, g),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "b", .type = &BebopReflection_Type_Byte, .index = 0, .offset = offsetof(Reflection_Color, b),
+        .value_offset = offsetof(Reflection_Color, b),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "a", .type = &BebopReflection_Type_Byte, .index = 0, .offset = offsetof(Reflection_Color, a),
+        .value_offset = offsetof(Reflection_Color, a),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Color_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3521,9 +3540,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Color_refl_descriptor = {
     .name = "Color",
     .fqn = "reflection.Color",
     .package = "reflection",
+    .metadata = {.documentation = "RGB color", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 4,
         .fields = Reflection_Color_refl_fields,
+        .n_fields = 4,
         .sizeof_type = sizeof(Reflection_Color),
         .fixed_size = 4,
         .is_mutable = false,
@@ -3531,20 +3551,62 @@ const BebopReflection_DefinitionDescriptor Reflection_Color_refl_descriptor = {
 };
 
 static const BebopReflection_FieldDescriptor Reflection_AllScalars_refl_fields[14] = {
-    {"f_bool", &BebopReflection_Type_Bool, 0, offsetof(Reflection_AllScalars, f_bool)},
-    {"f_byte", &BebopReflection_Type_Byte, 0, offsetof(Reflection_AllScalars, f_byte)},
-    {"f_int8", &BebopReflection_Type_Int8, 0, offsetof(Reflection_AllScalars, f_int8)},
-    {"f_uint8", &BebopReflection_Type_Byte, 0, offsetof(Reflection_AllScalars, f_uint8)},
-    {"f_int16", &BebopReflection_Type_Int16, 0, offsetof(Reflection_AllScalars, f_int16)},
-    {"f_uint16", &BebopReflection_Type_UInt16, 0, offsetof(Reflection_AllScalars, f_uint16)},
-    {"f_int32", &BebopReflection_Type_Int32, 0, offsetof(Reflection_AllScalars, f_int32)},
-    {"f_uint32", &BebopReflection_Type_UInt32, 0, offsetof(Reflection_AllScalars, f_uint32)},
-    {"f_int64", &BebopReflection_Type_Int64, 0, offsetof(Reflection_AllScalars, f_int64)},
-    {"f_uint64", &BebopReflection_Type_UInt64, 0, offsetof(Reflection_AllScalars, f_uint64)},
-    {"f_float32", &BebopReflection_Type_Float32, 0, offsetof(Reflection_AllScalars, f_float32)},
-    {"f_float64", &BebopReflection_Type_Float64, 0, offsetof(Reflection_AllScalars, f_float64)},
-    {"f_string", &BebopReflection_Type_String, 0, offsetof(Reflection_AllScalars, f_string)},
-    {"f_uuid", &BebopReflection_Type_UUID, 0, offsetof(Reflection_AllScalars, f_uuid)},
+    {.name = "f_bool", .type = &BebopReflection_Type_Bool, .index = 0, .offset = offsetof(Reflection_AllScalars, f_bool),
+        .value_offset = offsetof(Reflection_AllScalars, f_bool),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_byte", .type = &BebopReflection_Type_Byte, .index = 0, .offset = offsetof(Reflection_AllScalars, f_byte),
+        .value_offset = offsetof(Reflection_AllScalars, f_byte),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_int8", .type = &BebopReflection_Type_Int8, .index = 0, .offset = offsetof(Reflection_AllScalars, f_int8),
+        .value_offset = offsetof(Reflection_AllScalars, f_int8),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_uint8", .type = &BebopReflection_Type_Byte, .index = 0, .offset = offsetof(Reflection_AllScalars, f_uint8),
+        .value_offset = offsetof(Reflection_AllScalars, f_uint8),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_int16", .type = &BebopReflection_Type_Int16, .index = 0, .offset = offsetof(Reflection_AllScalars, f_int16),
+        .value_offset = offsetof(Reflection_AllScalars, f_int16),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_uint16", .type = &BebopReflection_Type_UInt16, .index = 0, .offset = offsetof(Reflection_AllScalars, f_uint16),
+        .value_offset = offsetof(Reflection_AllScalars, f_uint16),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_int32", .type = &BebopReflection_Type_Int32, .index = 0, .offset = offsetof(Reflection_AllScalars, f_int32),
+        .value_offset = offsetof(Reflection_AllScalars, f_int32),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_uint32", .type = &BebopReflection_Type_UInt32, .index = 0, .offset = offsetof(Reflection_AllScalars, f_uint32),
+        .value_offset = offsetof(Reflection_AllScalars, f_uint32),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_int64", .type = &BebopReflection_Type_Int64, .index = 0, .offset = offsetof(Reflection_AllScalars, f_int64),
+        .value_offset = offsetof(Reflection_AllScalars, f_int64),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_uint64", .type = &BebopReflection_Type_UInt64, .index = 0, .offset = offsetof(Reflection_AllScalars, f_uint64),
+        .value_offset = offsetof(Reflection_AllScalars, f_uint64),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_float32", .type = &BebopReflection_Type_Float32, .index = 0, .offset = offsetof(Reflection_AllScalars, f_float32),
+        .value_offset = offsetof(Reflection_AllScalars, f_float32),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_float64", .type = &BebopReflection_Type_Float64, .index = 0, .offset = offsetof(Reflection_AllScalars, f_float64),
+        .value_offset = offsetof(Reflection_AllScalars, f_float64),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_string", .type = &BebopReflection_Type_String, .index = 0, .offset = offsetof(Reflection_AllScalars, f_string),
+        .value_offset = offsetof(Reflection_AllScalars, f_string),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "f_uuid", .type = &BebopReflection_Type_UUID, .index = 0, .offset = offsetof(Reflection_AllScalars, f_uuid),
+        .value_offset = offsetof(Reflection_AllScalars, f_uuid),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_AllScalars_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3552,9 +3614,10 @@ const BebopReflection_DefinitionDescriptor Reflection_AllScalars_refl_descriptor
     .name = "AllScalars",
     .fqn = "reflection.AllScalars",
     .package = "reflection",
+    .metadata = {.documentation = "All scalar types for comprehensive testing", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 14,
         .fields = Reflection_AllScalars_refl_fields,
+        .n_fields = 14,
         .sizeof_type = sizeof(Reflection_AllScalars),
         .fixed_size = 0,
         .is_mutable = false,
@@ -3562,9 +3625,18 @@ const BebopReflection_DefinitionDescriptor Reflection_AllScalars_refl_descriptor
 };
 
 static const BebopReflection_FieldDescriptor Reflection_OptionalFields_refl_fields[3] = {
-    {"name", &BebopReflection_Type_String, 1, offsetof(Reflection_OptionalFields, name)},
-    {"age", &BebopReflection_Type_Int32, 2, offsetof(Reflection_OptionalFields, age)},
-    {"active", &BebopReflection_Type_Bool, 3, offsetof(Reflection_OptionalFields, active)},
+    {.name = "name", .type = &BebopReflection_Type_String, .index = 1, .offset = offsetof(Reflection_OptionalFields, name),
+        .value_offset = offsetof(Reflection_OptionalFields, name.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "age", .type = &BebopReflection_Type_Int32, .index = 2, .offset = offsetof(Reflection_OptionalFields, age),
+        .value_offset = offsetof(Reflection_OptionalFields, age.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "active", .type = &BebopReflection_Type_Bool, .index = 3, .offset = offsetof(Reflection_OptionalFields, active),
+        .value_offset = offsetof(Reflection_OptionalFields, active.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_OptionalFields_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3572,9 +3644,10 @@ const BebopReflection_DefinitionDescriptor Reflection_OptionalFields_refl_descri
     .name = "OptionalFields",
     .fqn = "reflection.OptionalFields",
     .package = "reflection",
+    .metadata = {.documentation = "Message with optional fields", .n_decorators = 0},
     .message_def = {
-        .n_fields = 3,
         .fields = Reflection_OptionalFields_refl_fields,
+        .n_fields = 3,
         .sizeof_type = sizeof(Reflection_OptionalFields),
     },
 };
@@ -3584,9 +3657,18 @@ static const BebopReflection_TypeDescriptor Reflection_ArrayContainer_type_arr_B
 static const BebopReflection_TypeDescriptor Reflection_ArrayContainer_type_reflection_Point = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "reflection.Point"};
 static const BebopReflection_TypeDescriptor Reflection_ArrayContainer_type_arr_reflection_Point = {BEBOP_REFLECTION_TYPE_ARRAY, &Reflection_ArrayContainer_type_reflection_Point, NULL, NULL, 0, NULL};
 static const BebopReflection_FieldDescriptor Reflection_ArrayContainer_refl_fields[3] = {
-    {"integers", &Reflection_ArrayContainer_type_arr_int32_t, 0, offsetof(Reflection_ArrayContainer, integers)},
-    {"strings", &Reflection_ArrayContainer_type_arr_Bebop_String, 0, offsetof(Reflection_ArrayContainer, strings)},
-    {"points", &Reflection_ArrayContainer_type_arr_reflection_Point, 0, offsetof(Reflection_ArrayContainer, points)},
+    {.name = "integers", .type = &Reflection_ArrayContainer_type_arr_int32_t, .index = 0, .offset = offsetof(Reflection_ArrayContainer, integers),
+        .value_offset = offsetof(Reflection_ArrayContainer, integers),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "strings", .type = &Reflection_ArrayContainer_type_arr_Bebop_String, .index = 0, .offset = offsetof(Reflection_ArrayContainer, strings),
+        .value_offset = offsetof(Reflection_ArrayContainer, strings),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "points", .type = &Reflection_ArrayContainer_type_arr_reflection_Point, .index = 0, .offset = offsetof(Reflection_ArrayContainer, points),
+        .value_offset = offsetof(Reflection_ArrayContainer, points),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_ArrayContainer_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3594,9 +3676,10 @@ const BebopReflection_DefinitionDescriptor Reflection_ArrayContainer_refl_descri
     .name = "ArrayContainer",
     .fqn = "reflection.ArrayContainer",
     .package = "reflection",
+    .metadata = {.documentation = "Test for arrays", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 3,
         .fields = Reflection_ArrayContainer_refl_fields,
+        .n_fields = 3,
         .sizeof_type = sizeof(Reflection_ArrayContainer),
         .fixed_size = 0,
         .is_mutable = false,
@@ -3606,8 +3689,14 @@ const BebopReflection_DefinitionDescriptor Reflection_ArrayContainer_refl_descri
 static const BebopReflection_TypeDescriptor Reflection_FixedArrayContainer_type_arr_3_float = {BEBOP_REFLECTION_TYPE_FIXED_ARRAY, &BebopReflection_Type_Float32, NULL, NULL, 3, NULL};
 static const BebopReflection_TypeDescriptor Reflection_FixedArrayContainer_type_arr_16_uint8_t = {BEBOP_REFLECTION_TYPE_FIXED_ARRAY, &BebopReflection_Type_Byte, NULL, NULL, 16, NULL};
 static const BebopReflection_FieldDescriptor Reflection_FixedArrayContainer_refl_fields[2] = {
-    {"coords", &Reflection_FixedArrayContainer_type_arr_3_float, 0, offsetof(Reflection_FixedArrayContainer, coords)},
-    {"bytes", &Reflection_FixedArrayContainer_type_arr_16_uint8_t, 0, offsetof(Reflection_FixedArrayContainer, bytes)},
+    {.name = "coords", .type = &Reflection_FixedArrayContainer_type_arr_3_float, .index = 0, .offset = offsetof(Reflection_FixedArrayContainer, coords),
+        .value_offset = offsetof(Reflection_FixedArrayContainer, coords),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "bytes", .type = &Reflection_FixedArrayContainer_type_arr_16_uint8_t, .index = 0, .offset = offsetof(Reflection_FixedArrayContainer, bytes),
+        .value_offset = offsetof(Reflection_FixedArrayContainer, bytes),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_FixedArrayContainer_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3615,9 +3704,10 @@ const BebopReflection_DefinitionDescriptor Reflection_FixedArrayContainer_refl_d
     .name = "FixedArrayContainer",
     .fqn = "reflection.FixedArrayContainer",
     .package = "reflection",
+    .metadata = {.documentation = "Test for fixed arrays", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_FixedArrayContainer_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_FixedArrayContainer),
         .fixed_size = 28,
         .is_mutable = false,
@@ -3628,8 +3718,14 @@ static const BebopReflection_TypeDescriptor Reflection_MapContainer_type_map_Beb
 static const BebopReflection_TypeDescriptor Reflection_MapContainer_type_reflection_Point = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "reflection.Point"};
 static const BebopReflection_TypeDescriptor Reflection_MapContainer_type_map_int32_t_reflection_Point = {BEBOP_REFLECTION_TYPE_MAP, NULL, &BebopReflection_Type_Int32, &Reflection_MapContainer_type_reflection_Point, 0, NULL};
 static const BebopReflection_FieldDescriptor Reflection_MapContainer_refl_fields[2] = {
-    {"string_to_int", &Reflection_MapContainer_type_map_Bebop_String_int32_t, 0, offsetof(Reflection_MapContainer, string_to_int)},
-    {"int_to_point", &Reflection_MapContainer_type_map_int32_t_reflection_Point, 0, offsetof(Reflection_MapContainer, int_to_point)},
+    {.name = "string_to_int", .type = &Reflection_MapContainer_type_map_Bebop_String_int32_t, .index = 0, .offset = offsetof(Reflection_MapContainer, string_to_int),
+        .value_offset = offsetof(Reflection_MapContainer, string_to_int),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "int_to_point", .type = &Reflection_MapContainer_type_map_int32_t_reflection_Point, .index = 0, .offset = offsetof(Reflection_MapContainer, int_to_point),
+        .value_offset = offsetof(Reflection_MapContainer, int_to_point),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_MapContainer_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3637,9 +3733,10 @@ const BebopReflection_DefinitionDescriptor Reflection_MapContainer_refl_descript
     .name = "MapContainer",
     .fqn = "reflection.MapContainer",
     .package = "reflection",
+    .metadata = {.documentation = "Test for maps", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_MapContainer_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_MapContainer),
         .fixed_size = 0,
         .is_mutable = false,
@@ -3647,8 +3744,14 @@ const BebopReflection_DefinitionDescriptor Reflection_MapContainer_refl_descript
 };
 
 static const BebopReflection_FieldDescriptor Reflection_Outer_Inner_refl_fields[2] = {
-    {"value", &BebopReflection_Type_String, 0, offsetof(Reflection_Outer_Inner, value)},
-    {"count", &BebopReflection_Type_Int32, 0, offsetof(Reflection_Outer_Inner, count)},
+    {.name = "value", .type = &BebopReflection_Type_String, .index = 0, .offset = offsetof(Reflection_Outer_Inner, value),
+        .value_offset = offsetof(Reflection_Outer_Inner, value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "count", .type = &BebopReflection_Type_Int32, .index = 0, .offset = offsetof(Reflection_Outer_Inner, count),
+        .value_offset = offsetof(Reflection_Outer_Inner, count),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Outer_Inner_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3656,9 +3759,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Outer_Inner_refl_descripto
     .name = "Inner",
     .fqn = "reflection.Outer.Inner",
     .package = "reflection",
+    .metadata = {.documentation = NULL, .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_Outer_Inner_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_Outer_Inner),
         .fixed_size = 0,
         .is_mutable = false,
@@ -3667,8 +3771,14 @@ const BebopReflection_DefinitionDescriptor Reflection_Outer_Inner_refl_descripto
 
 static const BebopReflection_TypeDescriptor Reflection_Outer_type_reflection_Outer_Inner = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "reflection.Outer.Inner"};
 static const BebopReflection_FieldDescriptor Reflection_Outer_refl_fields[2] = {
-    {"id", &BebopReflection_Type_Int32, 0, offsetof(Reflection_Outer, id)},
-    {"inner", &Reflection_Outer_type_reflection_Outer_Inner, 0, offsetof(Reflection_Outer, inner)},
+    {.name = "id", .type = &BebopReflection_Type_Int32, .index = 0, .offset = offsetof(Reflection_Outer, id),
+        .value_offset = offsetof(Reflection_Outer, id),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "inner", .type = &Reflection_Outer_type_reflection_Outer_Inner, .index = 0, .offset = offsetof(Reflection_Outer, inner),
+        .value_offset = offsetof(Reflection_Outer, inner),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Outer_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3676,9 +3786,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Outer_refl_descriptor = {
     .name = "Outer",
     .fqn = "reflection.Outer",
     .package = "reflection",
+    .metadata = {.documentation = "Nested struct", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_Outer_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_Outer),
         .fixed_size = 0,
         .is_mutable = false,
@@ -3686,10 +3797,18 @@ const BebopReflection_DefinitionDescriptor Reflection_Outer_refl_descriptor = {
 };
 
 static const BebopReflection_EnumMemberDescriptor Reflection_Status_refl_members[4] = {
-    {"Unknown", INT64_C(0)},
-    {"Active", INT64_C(1)},
-    {"Inactive", INT64_C(2)},
-    {"Pending", INT64_C(3)},
+    {.name = "Unknown", .value_bits = UINT64_C(0),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "Active", .value_bits = UINT64_C(1),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "Inactive", .value_bits = UINT64_C(2),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "Pending", .value_bits = UINT64_C(3),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Status_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3697,18 +3816,25 @@ const BebopReflection_DefinitionDescriptor Reflection_Status_refl_descriptor = {
     .name = "Status",
     .fqn = "reflection.Status",
     .package = "reflection",
+    .metadata = {.documentation = NULL, .n_decorators = 0},
     .enum_def = {
         .base_type = BEBOP_REFLECTION_TYPE_BYTE,
-        .n_members = 4,
         .members = Reflection_Status_refl_members,
+        .n_members = 4,
         .is_flags = false,
     },
 };
 
 static const BebopReflection_TypeDescriptor Reflection_WithEnum_type_reflection_Status = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "reflection.Status"};
 static const BebopReflection_FieldDescriptor Reflection_WithEnum_refl_fields[2] = {
-    {"status", &Reflection_WithEnum_type_reflection_Status, 0, offsetof(Reflection_WithEnum, status)},
-    {"name", &BebopReflection_Type_String, 0, offsetof(Reflection_WithEnum, name)},
+    {.name = "status", .type = &Reflection_WithEnum_type_reflection_Status, .index = 0, .offset = offsetof(Reflection_WithEnum, status),
+        .value_offset = offsetof(Reflection_WithEnum, status),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "name", .type = &BebopReflection_Type_String, .index = 0, .offset = offsetof(Reflection_WithEnum, name),
+        .value_offset = offsetof(Reflection_WithEnum, name),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_WithEnum_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3716,9 +3842,10 @@ const BebopReflection_DefinitionDescriptor Reflection_WithEnum_refl_descriptor =
     .name = "WithEnum",
     .fqn = "reflection.WithEnum",
     .package = "reflection",
+    .metadata = {.documentation = NULL, .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_WithEnum_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_WithEnum),
         .fixed_size = 0,
         .is_mutable = false,
@@ -3727,8 +3854,14 @@ const BebopReflection_DefinitionDescriptor Reflection_WithEnum_refl_descriptor =
 
 static const BebopReflection_TypeDescriptor Reflection_Shape_Circle_type_reflection_Point = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "reflection.Point"};
 static const BebopReflection_FieldDescriptor Reflection_Shape_Circle_refl_fields[2] = {
-    {"radius", &BebopReflection_Type_Float32, 0, offsetof(Reflection_Shape_Circle, radius)},
-    {"center", &Reflection_Shape_Circle_type_reflection_Point, 0, offsetof(Reflection_Shape_Circle, center)},
+    {.name = "radius", .type = &BebopReflection_Type_Float32, .index = 0, .offset = offsetof(Reflection_Shape_Circle, radius),
+        .value_offset = offsetof(Reflection_Shape_Circle, radius),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "center", .type = &Reflection_Shape_Circle_type_reflection_Point, .index = 0, .offset = offsetof(Reflection_Shape_Circle, center),
+        .value_offset = offsetof(Reflection_Shape_Circle, center),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Shape_Circle_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3736,9 +3869,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Shape_Circle_refl_descript
     .name = "Circle",
     .fqn = "reflection.Shape.Circle",
     .package = "reflection",
+    .metadata = {.documentation = NULL, .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_Shape_Circle_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_Shape_Circle),
         .fixed_size = 12,
         .is_mutable = false,
@@ -3747,9 +3881,18 @@ const BebopReflection_DefinitionDescriptor Reflection_Shape_Circle_refl_descript
 
 static const BebopReflection_TypeDescriptor Reflection_Shape_Rectangle_type_reflection_Point = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "reflection.Point"};
 static const BebopReflection_FieldDescriptor Reflection_Shape_Rectangle_refl_fields[3] = {
-    {"width", &BebopReflection_Type_Float32, 0, offsetof(Reflection_Shape_Rectangle, width)},
-    {"height", &BebopReflection_Type_Float32, 0, offsetof(Reflection_Shape_Rectangle, height)},
-    {"origin", &Reflection_Shape_Rectangle_type_reflection_Point, 0, offsetof(Reflection_Shape_Rectangle, origin)},
+    {.name = "width", .type = &BebopReflection_Type_Float32, .index = 0, .offset = offsetof(Reflection_Shape_Rectangle, width),
+        .value_offset = offsetof(Reflection_Shape_Rectangle, width),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "height", .type = &BebopReflection_Type_Float32, .index = 0, .offset = offsetof(Reflection_Shape_Rectangle, height),
+        .value_offset = offsetof(Reflection_Shape_Rectangle, height),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "origin", .type = &Reflection_Shape_Rectangle_type_reflection_Point, .index = 0, .offset = offsetof(Reflection_Shape_Rectangle, origin),
+        .value_offset = offsetof(Reflection_Shape_Rectangle, origin),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Shape_Rectangle_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3757,9 +3900,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Shape_Rectangle_refl_descr
     .name = "Rectangle",
     .fqn = "reflection.Shape.Rectangle",
     .package = "reflection",
+    .metadata = {.documentation = NULL, .n_decorators = 0},
     .struct_def = {
-        .n_fields = 3,
         .fields = Reflection_Shape_Rectangle_refl_fields,
+        .n_fields = 3,
         .sizeof_type = sizeof(Reflection_Shape_Rectangle),
         .fixed_size = 16,
         .is_mutable = false,
@@ -3768,9 +3912,18 @@ const BebopReflection_DefinitionDescriptor Reflection_Shape_Rectangle_refl_descr
 
 static const BebopReflection_TypeDescriptor Reflection_Shape_Triangle_type_reflection_Point = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "reflection.Point"};
 static const BebopReflection_FieldDescriptor Reflection_Shape_Triangle_refl_fields[3] = {
-    {"a", &Reflection_Shape_Triangle_type_reflection_Point, 0, offsetof(Reflection_Shape_Triangle, a)},
-    {"b", &Reflection_Shape_Triangle_type_reflection_Point, 0, offsetof(Reflection_Shape_Triangle, b)},
-    {"c", &Reflection_Shape_Triangle_type_reflection_Point, 0, offsetof(Reflection_Shape_Triangle, c)},
+    {.name = "a", .type = &Reflection_Shape_Triangle_type_reflection_Point, .index = 0, .offset = offsetof(Reflection_Shape_Triangle, a),
+        .value_offset = offsetof(Reflection_Shape_Triangle, a),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "b", .type = &Reflection_Shape_Triangle_type_reflection_Point, .index = 0, .offset = offsetof(Reflection_Shape_Triangle, b),
+        .value_offset = offsetof(Reflection_Shape_Triangle, b),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "c", .type = &Reflection_Shape_Triangle_type_reflection_Point, .index = 0, .offset = offsetof(Reflection_Shape_Triangle, c),
+        .value_offset = offsetof(Reflection_Shape_Triangle, c),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Shape_Triangle_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3778,9 +3931,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Shape_Triangle_refl_descri
     .name = "Triangle",
     .fqn = "reflection.Shape.Triangle",
     .package = "reflection",
+    .metadata = {.documentation = NULL, .n_decorators = 0},
     .struct_def = {
-        .n_fields = 3,
         .fields = Reflection_Shape_Triangle_refl_fields,
+        .n_fields = 3,
         .sizeof_type = sizeof(Reflection_Shape_Triangle),
         .fixed_size = 24,
         .is_mutable = false,
@@ -3788,9 +3942,15 @@ const BebopReflection_DefinitionDescriptor Reflection_Shape_Triangle_refl_descri
 };
 
 static const BebopReflection_UnionBranchDescriptor Reflection_Shape_refl_branches[3] = {
-    {1, "Circle", "reflection.Shape.Circle", offsetof(Reflection_Shape, circle)},
-    {2, "Rectangle", "reflection.Shape.Rectangle", offsetof(Reflection_Shape, rectangle)},
-    {3, "Triangle", "reflection.Shape.Triangle", offsetof(Reflection_Shape, triangle)},
+    {.discriminator = 1, .name = "Circle", .type_fqn = "reflection.Shape.Circle", .offset = offsetof(Reflection_Shape, circle),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.discriminator = 2, .name = "Rectangle", .type_fqn = "reflection.Shape.Rectangle", .offset = offsetof(Reflection_Shape, rectangle),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.discriminator = 3, .name = "Triangle", .type_fqn = "reflection.Shape.Triangle", .offset = offsetof(Reflection_Shape, triangle),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Shape_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3798,18 +3958,28 @@ const BebopReflection_DefinitionDescriptor Reflection_Shape_refl_descriptor = {
     .name = "Shape",
     .fqn = "reflection.Shape",
     .package = "reflection",
+    .metadata = {.documentation = "Union for polymorphic data", .n_decorators = 0},
     .union_def = {
-        .n_branches = 3,
         .branches = Reflection_Shape_refl_branches,
+        .n_branches = 3,
         .sizeof_type = sizeof(Reflection_Shape),
     },
 };
 
 static const BebopReflection_TypeDescriptor Reflection_Event_type_bebop_Any = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.Any"};
 static const BebopReflection_FieldDescriptor Reflection_Event_refl_fields[3] = {
-    {"id", &BebopReflection_Type_UUID, 0, offsetof(Reflection_Event, id)},
-    {"timestamp", &BebopReflection_Type_UInt64, 0, offsetof(Reflection_Event, timestamp)},
-    {"payload", &Reflection_Event_type_bebop_Any, 0, offsetof(Reflection_Event, payload)},
+    {.name = "id", .type = &BebopReflection_Type_UUID, .index = 0, .offset = offsetof(Reflection_Event, id),
+        .value_offset = offsetof(Reflection_Event, id),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "timestamp", .type = &BebopReflection_Type_UInt64, .index = 0, .offset = offsetof(Reflection_Event, timestamp),
+        .value_offset = offsetof(Reflection_Event, timestamp),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "payload", .type = &Reflection_Event_type_bebop_Any, .index = 0, .offset = offsetof(Reflection_Event, payload),
+        .value_offset = offsetof(Reflection_Event, payload),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_Event_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3817,9 +3987,10 @@ const BebopReflection_DefinitionDescriptor Reflection_Event_refl_descriptor = {
     .name = "Event",
     .fqn = "reflection.Event",
     .package = "reflection",
+    .metadata = {.documentation = "Event envelope using Any for polymorphic payload", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 3,
         .fields = Reflection_Event_refl_fields,
+        .n_fields = 3,
         .sizeof_type = sizeof(Reflection_Event),
         .fixed_size = 0,
         .is_mutable = false,
@@ -3830,8 +4001,14 @@ static const BebopReflection_TypeDescriptor Reflection_AnyContainer_type_bebop_A
 static const BebopReflection_TypeDescriptor Reflection_AnyContainer_type_arr_bebop_Any = {BEBOP_REFLECTION_TYPE_ARRAY, &Reflection_AnyContainer_type_bebop_Any, NULL, NULL, 0, NULL};
 static const BebopReflection_TypeDescriptor Reflection_AnyContainer_type_map_Bebop_String_bebop_Any = {BEBOP_REFLECTION_TYPE_MAP, NULL, &BebopReflection_Type_String, &Reflection_AnyContainer_type_bebop_Any, 0, NULL};
 static const BebopReflection_FieldDescriptor Reflection_AnyContainer_refl_fields[2] = {
-    {"items", &Reflection_AnyContainer_type_arr_bebop_Any, 0, offsetof(Reflection_AnyContainer, items)},
-    {"named", &Reflection_AnyContainer_type_map_Bebop_String_bebop_Any, 0, offsetof(Reflection_AnyContainer, named)},
+    {.name = "items", .type = &Reflection_AnyContainer_type_arr_bebop_Any, .index = 0, .offset = offsetof(Reflection_AnyContainer, items),
+        .value_offset = offsetof(Reflection_AnyContainer, items),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "named", .type = &Reflection_AnyContainer_type_map_Bebop_String_bebop_Any, .index = 0, .offset = offsetof(Reflection_AnyContainer, named),
+        .value_offset = offsetof(Reflection_AnyContainer, named),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Reflection_AnyContainer_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -3839,9 +4016,10 @@ const BebopReflection_DefinitionDescriptor Reflection_AnyContainer_refl_descript
     .name = "AnyContainer",
     .fqn = "reflection.AnyContainer",
     .package = "reflection",
+    .metadata = {.documentation = "Container with multiple Any values", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Reflection_AnyContainer_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Reflection_AnyContainer),
         .fixed_size = 0,
         .is_mutable = false,

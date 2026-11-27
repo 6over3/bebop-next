@@ -2418,10 +2418,22 @@ const Bebop_TypeInfo Bebop_CodeGeneratorResponse_type_info = {
 
 
 static const BebopReflection_FieldDescriptor Bebop_Version_refl_fields[4] = {
-    {"major", &BebopReflection_Type_Int32, 0, offsetof(Bebop_Version, major)},
-    {"minor", &BebopReflection_Type_Int32, 0, offsetof(Bebop_Version, minor)},
-    {"patch", &BebopReflection_Type_Int32, 0, offsetof(Bebop_Version, patch)},
-    {"suffix", &BebopReflection_Type_String, 0, offsetof(Bebop_Version, suffix)},
+    {.name = "major", .type = &BebopReflection_Type_Int32, .index = 0, .offset = offsetof(Bebop_Version, major),
+        .value_offset = offsetof(Bebop_Version, major),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "minor", .type = &BebopReflection_Type_Int32, .index = 0, .offset = offsetof(Bebop_Version, minor),
+        .value_offset = offsetof(Bebop_Version, minor),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "patch", .type = &BebopReflection_Type_Int32, .index = 0, .offset = offsetof(Bebop_Version, patch),
+        .value_offset = offsetof(Bebop_Version, patch),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "suffix", .type = &BebopReflection_Type_String, .index = 0, .offset = offsetof(Bebop_Version, suffix),
+        .value_offset = offsetof(Bebop_Version, suffix),
+        .metadata = {.documentation = "Pre-release suffix (`alpha.1`, `rc.2`). Empty for stable releases.", .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Version_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2429,9 +2441,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Version_refl_descriptor = {
     .name = "Version",
     .fqn = "bebop.Version",
     .package = "bebop",
+    .metadata = {.documentation = "Compiler version.\nFollows semantic versioning. The `suffix` field distinguishes pre-release\nversions (`alpha.1`, `beta.2`, `rc.1`). Empty suffix is a stable release.", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 4,
         .fields = Bebop_Version_refl_fields,
+        .n_fields = 4,
         .sizeof_type = sizeof(Bebop_Version),
         .fixed_size = 0,
         .is_mutable = false,
@@ -2444,11 +2457,26 @@ static const BebopReflection_TypeDescriptor Bebop_CodeGeneratorRequest_type_bebo
 static const BebopReflection_TypeDescriptor Bebop_CodeGeneratorRequest_type_arr_bebop_SchemaDescriptor = {BEBOP_REFLECTION_TYPE_ARRAY, &Bebop_CodeGeneratorRequest_type_bebop_SchemaDescriptor, NULL, NULL, 0, NULL};
 static const BebopReflection_TypeDescriptor Bebop_CodeGeneratorRequest_type_map_Bebop_String_Bebop_String = {BEBOP_REFLECTION_TYPE_MAP, NULL, &BebopReflection_Type_String, &BebopReflection_Type_String, 0, NULL};
 static const BebopReflection_FieldDescriptor Bebop_CodeGeneratorRequest_refl_fields[5] = {
-    {"files_to_generate", &Bebop_CodeGeneratorRequest_type_arr_Bebop_String, 1, offsetof(Bebop_CodeGeneratorRequest, files_to_generate)},
-    {"parameter", &BebopReflection_Type_String, 2, offsetof(Bebop_CodeGeneratorRequest, parameter)},
-    {"compiler_version", &Bebop_CodeGeneratorRequest_type_bebop_Version, 3, offsetof(Bebop_CodeGeneratorRequest, compiler_version)},
-    {"schemas", &Bebop_CodeGeneratorRequest_type_arr_bebop_SchemaDescriptor, 4, offsetof(Bebop_CodeGeneratorRequest, schemas)},
-    {"host_options", &Bebop_CodeGeneratorRequest_type_map_Bebop_String_Bebop_String, 5, offsetof(Bebop_CodeGeneratorRequest, host_options)},
+    {.name = "files_to_generate", .type = &Bebop_CodeGeneratorRequest_type_arr_Bebop_String, .index = 1, .offset = offsetof(Bebop_CodeGeneratorRequest, files_to_generate),
+        .value_offset = offsetof(Bebop_CodeGeneratorRequest, files_to_generate.value),
+        .metadata = {.documentation = "The .bop files to generate code for (explicitly listed on command line).\nEach file's descriptor is included in `schemas`.", .n_decorators = 0},
+    },
+    {.name = "parameter", .type = &BebopReflection_Type_String, .index = 2, .offset = offsetof(Bebop_CodeGeneratorRequest, parameter),
+        .value_offset = offsetof(Bebop_CodeGeneratorRequest, parameter.value),
+        .metadata = {.documentation = "Generator-specific parameter from `--${NAME}_opt=PARAM` or embedded\nin the output path. Format is plugin-defined (commonly key=value pairs).", .n_decorators = 0},
+    },
+    {.name = "compiler_version", .type = &Bebop_CodeGeneratorRequest_type_bebop_Version, .index = 3, .offset = offsetof(Bebop_CodeGeneratorRequest, compiler_version),
+        .value_offset = offsetof(Bebop_CodeGeneratorRequest, compiler_version.value),
+        .metadata = {.documentation = "Version of the compiler invoking the plugin. Use to detect\nincompatibilities or enable version-specific behavior.", .n_decorators = 0},
+    },
+    {.name = "schemas", .type = &Bebop_CodeGeneratorRequest_type_arr_bebop_SchemaDescriptor, .index = 4, .offset = offsetof(Bebop_CodeGeneratorRequest, schemas),
+        .value_offset = offsetof(Bebop_CodeGeneratorRequest, schemas.value),
+        .metadata = {.documentation = "SchemaDescriptors for all files in `files_to_generate` plus their\nimports. Schemas appear in topological order: dependencies before\ndependents. Type FQNs are fully resolved.\nIterate schemas, check if `schema.path` is in `files_to_generate`,\nand generate code only for those files. The rest are for type resolution.", .n_decorators = 0},
+    },
+    {.name = "host_options", .type = &Bebop_CodeGeneratorRequest_type_map_Bebop_String_Bebop_String, .index = 5, .offset = offsetof(Bebop_CodeGeneratorRequest, host_options),
+        .value_offset = offsetof(Bebop_CodeGeneratorRequest, host_options.value),
+        .metadata = {.documentation = "Host compiler options passed to bebopc. Use to adjust output based\non global settings.", .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_CodeGeneratorRequest_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2456,18 +2484,27 @@ const BebopReflection_DefinitionDescriptor Bebop_CodeGeneratorRequest_refl_descr
     .name = "CodeGeneratorRequest",
     .fqn = "bebop.CodeGeneratorRequest",
     .package = "bebop",
+    .metadata = {.documentation = "Input to a code generator plugin.\nThe compiler writes an encoded CodeGeneratorRequest to the plugin's stdin.\nGenerate code only for files in `files_to_generate`, using the full\n`schemas` array for type resolution.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 5,
         .fields = Bebop_CodeGeneratorRequest_refl_fields,
+        .n_fields = 5,
         .sizeof_type = sizeof(Bebop_CodeGeneratorRequest),
     },
 };
 
 static const BebopReflection_EnumMemberDescriptor Bebop_DiagnosticSeverity_refl_members[4] = {
-    {"ERROR", INT64_C(0)},
-    {"WARNING", INT64_C(1)},
-    {"INFO", INT64_C(2)},
-    {"HINT", INT64_C(3)},
+    {.name = "ERROR", .value_bits = UINT64_C(0),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "WARNING", .value_bits = UINT64_C(1),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "INFO", .value_bits = UINT64_C(2),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "HINT", .value_bits = UINT64_C(3),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_DiagnosticSeverity_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2475,10 +2512,11 @@ const BebopReflection_DefinitionDescriptor Bebop_DiagnosticSeverity_refl_descrip
     .name = "DiagnosticSeverity",
     .fqn = "bebop.DiagnosticSeverity",
     .package = "bebop",
+    .metadata = {.documentation = "Severity level for plugin diagnostics.", .n_decorators = 0},
     .enum_def = {
         .base_type = BEBOP_REFLECTION_TYPE_BYTE,
-        .n_members = 4,
         .members = Bebop_DiagnosticSeverity_refl_members,
+        .n_members = 4,
         .is_flags = false,
     },
 };
@@ -2486,11 +2524,26 @@ const BebopReflection_DefinitionDescriptor Bebop_DiagnosticSeverity_refl_descrip
 static const BebopReflection_TypeDescriptor Bebop_Diagnostic_type_bebop_DiagnosticSeverity = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.DiagnosticSeverity"};
 static const BebopReflection_TypeDescriptor Bebop_Diagnostic_type_arr_4_int32_t = {BEBOP_REFLECTION_TYPE_FIXED_ARRAY, &BebopReflection_Type_Int32, NULL, NULL, 4, NULL};
 static const BebopReflection_FieldDescriptor Bebop_Diagnostic_refl_fields[5] = {
-    {"severity", &Bebop_Diagnostic_type_bebop_DiagnosticSeverity, 1, offsetof(Bebop_Diagnostic, severity)},
-    {"text", &BebopReflection_Type_String, 2, offsetof(Bebop_Diagnostic, text)},
-    {"hint", &BebopReflection_Type_String, 3, offsetof(Bebop_Diagnostic, hint)},
-    {"file", &BebopReflection_Type_String, 4, offsetof(Bebop_Diagnostic, file)},
-    {"span", &Bebop_Diagnostic_type_arr_4_int32_t, 5, offsetof(Bebop_Diagnostic, span)},
+    {.name = "severity", .type = &Bebop_Diagnostic_type_bebop_DiagnosticSeverity, .index = 1, .offset = offsetof(Bebop_Diagnostic, severity),
+        .value_offset = offsetof(Bebop_Diagnostic, severity.value),
+        .metadata = {.documentation = NULL, .n_decorators = 0},
+    },
+    {.name = "text", .type = &BebopReflection_Type_String, .index = 2, .offset = offsetof(Bebop_Diagnostic, text),
+        .value_offset = offsetof(Bebop_Diagnostic, text.value),
+        .metadata = {.documentation = "Human-readable diagnostic text.", .n_decorators = 0},
+    },
+    {.name = "hint", .type = &BebopReflection_Type_String, .index = 3, .offset = offsetof(Bebop_Diagnostic, hint),
+        .value_offset = offsetof(Bebop_Diagnostic, hint.value),
+        .metadata = {.documentation = "Optional hint for fixing the issue.", .n_decorators = 0},
+    },
+    {.name = "file", .type = &BebopReflection_Type_String, .index = 4, .offset = offsetof(Bebop_Diagnostic, file),
+        .value_offset = offsetof(Bebop_Diagnostic, file.value),
+        .metadata = {.documentation = "Source file path this diagnostic relates to.", .n_decorators = 0},
+    },
+    {.name = "span", .type = &Bebop_Diagnostic_type_arr_4_int32_t, .index = 5, .offset = offsetof(Bebop_Diagnostic, span),
+        .value_offset = offsetof(Bebop_Diagnostic, span.value),
+        .metadata = {.documentation = "Source location as `[start_line, start_col, end_line, end_col]`.\n1-based. Absent if not applicable.", .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Diagnostic_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2498,19 +2551,33 @@ const BebopReflection_DefinitionDescriptor Bebop_Diagnostic_refl_descriptor = {
     .name = "Diagnostic",
     .fqn = "bebop.Diagnostic",
     .package = "bebop",
+    .metadata = {.documentation = "Diagnostic message from a plugin.\nReport errors, warnings, and info about schemas being processed.\nDisplayed to the user alongside the plugin's name.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 5,
         .fields = Bebop_Diagnostic_refl_fields,
+        .n_fields = 5,
         .sizeof_type = sizeof(Bebop_Diagnostic),
     },
 };
 
 static const BebopReflection_TypeDescriptor Bebop_GeneratedFile_type_bebop_SourceCodeInfo = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.SourceCodeInfo"};
 static const BebopReflection_FieldDescriptor Bebop_GeneratedFile_refl_fields[4] = {
-    {"name", &BebopReflection_Type_String, 1, offsetof(Bebop_GeneratedFile, name)},
-    {"insertion_point", &BebopReflection_Type_String, 2, offsetof(Bebop_GeneratedFile, insertion_point)},
-    {"content", &BebopReflection_Type_String, 3, offsetof(Bebop_GeneratedFile, content)},
-    {"generated_code_info", &Bebop_GeneratedFile_type_bebop_SourceCodeInfo, 4, offsetof(Bebop_GeneratedFile, generated_code_info)},
+    {.name = "name", .type = &BebopReflection_Type_String, .index = 1, .offset = offsetof(Bebop_GeneratedFile, name),
+        .value_offset = offsetof(Bebop_GeneratedFile, name.value),
+        .metadata = {.documentation = "Output path relative to output directory. No `..` components or\nleading `/`. Use `/` as separator on all platforms.\nWhen `insertion_point` is set, names the file to insert into (must\nbe generated by a prior plugin in the same invocation).\nWhen omitted, content appends to the previous file. Allows generators\nto stream large files in chunks.", .n_decorators = 0},
+    },
+    {.name = "insertion_point", .type = &BebopReflection_Type_String, .index = 2, .offset = offsetof(Bebop_GeneratedFile, insertion_point),
+        .value_offset = offsetof(Bebop_GeneratedFile, insertion_point.value),
+        .metadata = {.documentation = "Insertion point name for extending another plugin's output.\nTarget file must contain:\n```\n// @@bebopc_insertion_point(NAME)\n```\nContent inserts above this marker. Multiple insertions to the same\npoint appear in plugin execution order.\nWhen set, `name` must also be set to identify the target file.", .n_decorators = 0},
+    },
+    {.name = "content", .type = &BebopReflection_Type_String, .index = 3, .offset = offsetof(Bebop_GeneratedFile, content),
+        .value_offset = offsetof(Bebop_GeneratedFile, content.value),
+        .metadata = {.documentation = "File contents (complete file or insertion fragment).\nFor insertions, typically includes a trailing newline.", .n_decorators = 0},
+    },
+    {.name = "generated_code_info", .type = &Bebop_GeneratedFile_type_bebop_SourceCodeInfo, .index = 4, .offset = offsetof(Bebop_GeneratedFile, generated_code_info),
+        .value_offset = offsetof(Bebop_GeneratedFile, generated_code_info.value),
+        .indirect = true,
+        .metadata = {.documentation = "Source mapping connecting generated code to source schemas.\nOptional; enables IDE features like go-to-definition.", .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_GeneratedFile_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2518,9 +2585,10 @@ const BebopReflection_DefinitionDescriptor Bebop_GeneratedFile_refl_descriptor =
     .name = "GeneratedFile",
     .fqn = "bebop.GeneratedFile",
     .package = "bebop",
+    .metadata = {.documentation = "A generated file.\nEither a complete new file or an insertion into an existing file at a\nmarked insertion point.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 4,
         .fields = Bebop_GeneratedFile_refl_fields,
+        .n_fields = 4,
         .sizeof_type = sizeof(Bebop_GeneratedFile),
     },
 };
@@ -2530,9 +2598,18 @@ static const BebopReflection_TypeDescriptor Bebop_CodeGeneratorResponse_type_arr
 static const BebopReflection_TypeDescriptor Bebop_CodeGeneratorResponse_type_bebop_Diagnostic = {BEBOP_REFLECTION_TYPE_DEFINED, NULL, NULL, NULL, 0, "bebop.Diagnostic"};
 static const BebopReflection_TypeDescriptor Bebop_CodeGeneratorResponse_type_arr_bebop_Diagnostic = {BEBOP_REFLECTION_TYPE_ARRAY, &Bebop_CodeGeneratorResponse_type_bebop_Diagnostic, NULL, NULL, 0, NULL};
 static const BebopReflection_FieldDescriptor Bebop_CodeGeneratorResponse_refl_fields[3] = {
-    {"error", &BebopReflection_Type_String, 1, offsetof(Bebop_CodeGeneratorResponse, error)},
-    {"files", &Bebop_CodeGeneratorResponse_type_arr_bebop_GeneratedFile, 2, offsetof(Bebop_CodeGeneratorResponse, files)},
-    {"diagnostics", &Bebop_CodeGeneratorResponse_type_arr_bebop_Diagnostic, 3, offsetof(Bebop_CodeGeneratorResponse, diagnostics)},
+    {.name = "error", .type = &BebopReflection_Type_String, .index = 1, .offset = offsetof(Bebop_CodeGeneratorResponse, error),
+        .value_offset = offsetof(Bebop_CodeGeneratorResponse, error.value),
+        .metadata = {.documentation = "Error message. If non-empty, code generation failed.\nSet for schema problems that prevent generating correct code. Exit\nwith status zero.\nFor plugin bugs or environment problems (can't read input, out of\nmemory), write to stderr and exit non-zero instead.", .n_decorators = 0},
+    },
+    {.name = "files", .type = &Bebop_CodeGeneratorResponse_type_arr_bebop_GeneratedFile, .index = 2, .offset = offsetof(Bebop_CodeGeneratorResponse, files),
+        .value_offset = offsetof(Bebop_CodeGeneratorResponse, files.value),
+        .metadata = {.documentation = "Generated files to write to the output directory.\nWritten in array order. Later files with `insertion_point` can\nextend earlier files in the same response.", .n_decorators = 0},
+    },
+    {.name = "diagnostics", .type = &Bebop_CodeGeneratorResponse_type_arr_bebop_Diagnostic, .index = 3, .offset = offsetof(Bebop_CodeGeneratorResponse, diagnostics),
+        .value_offset = offsetof(Bebop_CodeGeneratorResponse, diagnostics.value),
+        .metadata = {.documentation = "Diagnostics to report. Displayed even on success (for warnings/info).", .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_CodeGeneratorResponse_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -2540,9 +2617,10 @@ const BebopReflection_DefinitionDescriptor Bebop_CodeGeneratorResponse_refl_desc
     .name = "CodeGeneratorResponse",
     .fqn = "bebop.CodeGeneratorResponse",
     .package = "bebop",
+    .metadata = {.documentation = "Output from a code generator plugin.\nWrite an encoded CodeGeneratorResponse to stdout. The compiler reads it\nand writes generated files to the output directory.\nError handling:\n- Fatal plugin errors: write to stderr, exit non-zero\n- Schema problems: set `error` field, exit zero\n- Success: populate `files`, exit zero\nThe distinction matters: stderr + non-zero indicates a plugin bug or\nenvironment problem. The `error` field indicates problems in .bop files\nthat prevent correct code generation.", .n_decorators = 0},
     .message_def = {
-        .n_fields = 3,
         .fields = Bebop_CodeGeneratorResponse_refl_fields,
+        .n_fields = 3,
         .sizeof_type = sizeof(Bebop_CodeGeneratorResponse),
     },
 };

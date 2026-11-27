@@ -1052,16 +1052,71 @@ struct BebopReflection_TypeDescriptor {
   const char* fqn;
 };
 
+typedef enum {
+  BEBOP_REFLECTION_LITERAL_BOOL,
+  BEBOP_REFLECTION_LITERAL_INTEGER,
+  BEBOP_REFLECTION_LITERAL_FLOAT,
+  BEBOP_REFLECTION_LITERAL_STRING,
+  BEBOP_REFLECTION_LITERAL_UUID,
+  BEBOP_REFLECTION_LITERAL_BYTES,
+  BEBOP_REFLECTION_LITERAL_TIMESTAMP,
+  BEBOP_REFLECTION_LITERAL_DURATION,
+} BebopReflection_LiteralKind;
+
+typedef struct {
+  Bebop_UInt128 magnitude;
+  bool negative;
+} BebopReflection_IntegerValue;
+
+typedef struct {
+  BebopReflection_LiteralKind kind;
+  union {
+    bool boolean;
+    BebopReflection_IntegerValue integer;
+    double floating;
+    Bebop_String string;
+    Bebop_UUID uuid;
+    Bebop_Bytes bytes;
+    Bebop_Timestamp timestamp;
+    Bebop_Duration duration;
+  };
+} BebopReflection_Literal;
+
+typedef struct {
+  const char* name;
+  BebopReflection_Literal value;
+} BebopReflection_NamedLiteral;
+
+typedef struct {
+  const char* fqn;
+  const BebopReflection_NamedLiteral* arguments;
+  uint32_t n_arguments;
+  const BebopReflection_NamedLiteral* exports;
+  uint32_t n_exports;
+} BebopReflection_Decorator;
+
+typedef struct {
+  const char* documentation;
+  const BebopReflection_Decorator* const* decorators;
+  uint32_t n_decorators;
+} BebopReflection_Metadata;
+
 typedef struct {
   const char* name;
   const BebopReflection_TypeDescriptor* type;
   uint32_t index;
   size_t offset;
+  //! Offset of the value within the record, excluding optional presence storage.
+  size_t value_offset;
+  bool indirect;
+  BebopReflection_Metadata metadata;
 } BebopReflection_FieldDescriptor;
 
 typedef struct {
   const char* name;
-  int64_t value;
+  //! Interpret these bits using the enum's base_type.
+  uint64_t value_bits;
+  BebopReflection_Metadata metadata;
 } BebopReflection_EnumMemberDescriptor;
 
 typedef struct {
@@ -1069,6 +1124,7 @@ typedef struct {
   const char* name;
   const char* type_fqn;
   size_t offset;
+  BebopReflection_Metadata metadata;
 } BebopReflection_UnionBranchDescriptor;
 
 typedef struct {
@@ -1081,34 +1137,34 @@ typedef struct {
 
 typedef struct {
   BebopReflection_TypeKind base_type;
-  uint32_t n_members;
   const BebopReflection_EnumMemberDescriptor* members;
+  uint32_t n_members;
   bool is_flags;
 } BebopReflection_EnumDef;
 
 typedef struct {
-  uint32_t n_fields;
   const BebopReflection_FieldDescriptor* fields;
+  uint32_t n_fields;
   size_t sizeof_type;
   uint32_t fixed_size;
   bool is_mutable;
 } BebopReflection_StructDef;
 
 typedef struct {
-  uint32_t n_fields;
   const BebopReflection_FieldDescriptor* fields;
+  uint32_t n_fields;
   size_t sizeof_type;
 } BebopReflection_MessageDef;
 
 typedef struct {
-  uint32_t n_branches;
   const BebopReflection_UnionBranchDescriptor* branches;
+  uint32_t n_branches;
   size_t sizeof_type;
 } BebopReflection_UnionDef;
 
 typedef struct {
-  uint32_t n_methods;
   const BebopReflection_MethodDescriptor* methods;
+  uint32_t n_methods;
 } BebopReflection_ServiceDef;
 
 typedef struct BebopReflection_DefinitionDescriptor BebopReflection_DefinitionDescriptor;
@@ -1127,6 +1183,7 @@ struct BebopReflection_DefinitionDescriptor {
     BebopReflection_UnionDef union_def;
     BebopReflection_ServiceDef service_def;
   };
+  BebopReflection_Metadata metadata;
 };
 
 extern const BebopReflection_TypeDescriptor BebopReflection_Type_Bool;

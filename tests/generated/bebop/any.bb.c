@@ -155,8 +155,14 @@ const Bebop_TypeInfo Bebop_Any_type_info = {
 
 static const BebopReflection_TypeDescriptor Bebop_Any_type_arr_uint8_t = {BEBOP_REFLECTION_TYPE_ARRAY, &BebopReflection_Type_Byte, NULL, NULL, 0, NULL};
 static const BebopReflection_FieldDescriptor Bebop_Any_refl_fields[2] = {
-    {"type_url", &BebopReflection_Type_String, 0, offsetof(Bebop_Any, type_url)},
-    {"value", &Bebop_Any_type_arr_uint8_t, 0, offsetof(Bebop_Any, value)},
+    {.name = "type_url", .type = &BebopReflection_Type_String, .index = 0, .offset = offsetof(Bebop_Any, type_url),
+        .value_offset = offsetof(Bebop_Any, type_url),
+        .metadata = {.documentation = "Format: `{prefix}/{fqn}` (e.g., `type.bebop.sh/myapp.ChatMessage`).\nUnpack matches the part after the last `/` against the target type.", .n_decorators = 0},
+    },
+    {.name = "value", .type = &Bebop_Any_type_arr_uint8_t, .index = 0, .offset = offsetof(Bebop_Any, value),
+        .value_offset = offsetof(Bebop_Any, value),
+        .metadata = {.documentation = "Wire-encoded record. Decode using the type indicated by `type_url`.", .n_decorators = 0},
+    },
 };
 const BebopReflection_DefinitionDescriptor Bebop_Any_refl_descriptor = {
     .magic = BEBOP_REFLECTION_MAGIC,
@@ -164,9 +170,10 @@ const BebopReflection_DefinitionDescriptor Bebop_Any_refl_descriptor = {
     .name = "Any",
     .fqn = "bebop.Any",
     .package = "bebop",
+    .metadata = {.documentation = "Holds any Bebop record (struct, message, or union) with its type URL.\n```bebop\nimport \"bebop/any.bop\"\nmessage Event {\n  payload(1): bebop.Any;\n}\n```\nPack a record into Any, then unpack on the other side using `type_url`\nto select the right decoder.", .n_decorators = 0},
     .struct_def = {
-        .n_fields = 2,
         .fields = Bebop_Any_refl_fields,
+        .n_fields = 2,
         .sizeof_type = sizeof(Bebop_Any),
         .fixed_size = 0,
         .is_mutable = false,

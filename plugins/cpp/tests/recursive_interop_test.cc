@@ -157,6 +157,16 @@ void CheckRecursiveUnionArray() {
     child.leaf.value = 19;
   }
   root.branch.children = {true, &children};
+  const auto& field =
+      Recursive_wire_Tree_Branch_refl_descriptor.message_def.fields[0];
+  Check(field.indirect);
+  Check(field.type->kind == BEBOP_REFLECTION_TYPE_FIXED_ARRAY);
+  Check(field.type->fixed_size == 2);
+  decltype(root.branch.children.value) reflected_children = nullptr;
+  std::memcpy(&reflected_children,
+              reinterpret_cast<const char*>(&root.branch) + field.value_offset,
+              sizeof(reflected_children));
+  Check(reflected_children == &children);
   Bebop_Context* context = bebop_context_new(nullptr);
   Check(context != nullptr);
   Bebop_Writer* writer = bebop_context_writer(context, 0);

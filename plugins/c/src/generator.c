@@ -3077,6 +3077,260 @@ static void gen_refl_field_type_ref(
   }
 }
 
+static void emit_quoted(gen_ctx_t* ctx, const char* text)
+{
+  if (!text) {
+    sb_puts(&ctx->out, "NULL");
+    return;
+  }
+  sb_putc(&ctx->out, '"');
+  sb_escape_string(&ctx->out, text);
+  sb_putc(&ctx->out, '"');
+}
+
+static void emit_signed64(gen_ctx_t* ctx, int64_t value)
+{
+  if (value < 0) {
+    sb_printf(&ctx->out, "(-INT64_C(%llu) - 1)", (unsigned long long)(-(value + 1)));
+  } else {
+    sb_printf(&ctx->out, "INT64_C(%llu)", (unsigned long long)value);
+  }
+}
+
+static void gen_refl_literal(
+    gen_ctx_t* ctx, const bebop_descriptor_literal_t* literal, const char* data_name
+)
+{
+  sb_puts(&ctx->out, "{");
+  switch (bebop_descriptor_literal_kind(literal)) {
+    case BEBOP_LITERAL_BOOL:
+      sb_puts(&ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_BOOL, .boolean = ");
+      if (bebop_descriptor_literal_as_bool(literal)) {
+        sb_puts(&ctx->out, "true");
+      } else {
+        sb_puts(&ctx->out, "false");
+      }
+      break;
+    case BEBOP_LITERAL_INT: {
+      uint64_t low, high;
+      bool negative;
+      if (!bebop_descriptor_literal_as_integer(literal, &low, &high, &negative)) {
+        ctx->error = "invalid reflected integer";
+        return;
+      }
+      sb_puts(&ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_INTEGER, .integer = {\n");
+      emit(ctx, "#if BEBOP_WIRE_HAS_I128");
+      emit(
+          ctx,
+          ".magnitude = ((Bebop_UInt128)UINT64_C(%llu) << 64) | UINT64_C(%llu),",
+          (unsigned long long)high,
+          (unsigned long long)low
+      );
+      emit(ctx, "#else");
+      emit(
+          ctx,
+          ".magnitude = {.low = UINT64_C(%llu), .high = UINT64_C(%llu)},",
+          (unsigned long long)low,
+          (unsigned long long)high
+      );
+      emit(ctx, "#endif");
+      if (negative) {
+        sb_puts(&ctx->out, ".negative = true}");
+      } else {
+        sb_puts(&ctx->out, ".negative = false}");
+      }
+      break;
+    }
+    case BEBOP_LITERAL_FLOAT:
+      sb_puts(&ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_FLOAT, .floating = ");
+      emit_float_literal(ctx, bebop_descriptor_literal_as_float(literal));
+      break;
+    case BEBOP_LITERAL_STRING: {
+      size_t length;
+      const char* text = bebop_descriptor_literal_as_string_n(literal, &length);
+      sb_puts(&ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_STRING, .string = {\"");
+      sb_escape_string_n(&ctx->out, text, length);
+      sb_printf(&ctx->out, "\", %zu}", length);
+      break;
+    }
+    case BEBOP_LITERAL_UUID: {
+      const uint8_t* bytes = bebop_descriptor_literal_as_uuid(literal);
+      sb_puts(&ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_UUID, .uuid = {{");
+      for (size_t i = 0; i < 16; ++i) {
+        if (i != 0) {
+          sb_puts(&ctx->out, ", ");
+        }
+        sb_printf(&ctx->out, "0x%02x", bytes[i]);
+      }
+      sb_puts(&ctx->out, "}}");
+      break;
+    }
+    case BEBOP_LITERAL_BYTES: {
+      size_t length;
+      bebop_descriptor_literal_as_bytes(literal, &length);
+      sb_printf(
+          &ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_BYTES, .bytes = {%s, %zu}", data_name, length
+      );
+      break;
+    }
+    case BEBOP_LITERAL_TIMESTAMP: {
+      int64_t seconds;
+      int32_t nanos, offset_ms;
+      bebop_descriptor_literal_as_timestamp(literal, &seconds, &nanos, &offset_ms);
+      sb_puts(&ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_TIMESTAMP, .timestamp = {.seconds = ");
+      emit_signed64(ctx, seconds);
+      sb_printf(&ctx->out, ", .nanos = %d, .offset_ms = %d}", nanos, offset_ms);
+      break;
+    }
+    case BEBOP_LITERAL_DURATION: {
+      int64_t seconds;
+      int32_t nanos;
+      bebop_descriptor_literal_as_duration(literal, &seconds, &nanos);
+      sb_puts(&ctx->out, ".kind = BEBOP_REFLECTION_LITERAL_DURATION, .duration = {.seconds = ");
+      emit_signed64(ctx, seconds);
+      sb_printf(&ctx->out, ", .nanos = %d}", nanos);
+      break;
+    }
+    default:
+      ctx->error = "unsupported reflected literal";
+      break;
+  }
+  sb_putc(&ctx->out, '}');
+}
+
+static void gen_refl_arguments(
+    gen_ctx_t* ctx, const char* name, const bebop_descriptor_usage_t* usage, bool exports
+)
+{
+  uint32_t count;
+  if (exports) {
+    count = bebop_descriptor_usage_export_count(usage);
+  } else {
+    count = bebop_descriptor_usage_arg_count(usage);
+  }
+  if (count == 0) {
+    return;
+  }
+  for (uint32_t i = 0; i < count; ++i) {
+    const bebop_descriptor_literal_t* literal;
+    if (exports) {
+      literal = bebop_descriptor_usage_export_value_at(usage, i);
+    } else {
+      literal = bebop_descriptor_usage_arg_value(usage, i);
+    }
+    if (bebop_descriptor_literal_kind(literal) == BEBOP_LITERAL_BYTES) {
+      size_t length;
+      const uint8_t* bytes = bebop_descriptor_literal_as_bytes(literal, &length);
+      if (length != 0) {
+        sb_printf(&ctx->out, "static const uint8_t %s_%u_data[] = {", name, i);
+        for (size_t j = 0; j < length; ++j) {
+          if (j != 0) {
+            sb_puts(&ctx->out, ", ");
+          }
+          sb_printf(&ctx->out, "0x%02x", bytes[j]);
+        }
+        sb_puts(&ctx->out, "};\n");
+      }
+    }
+  }
+  emit(ctx, "static const BebopReflection_NamedLiteral %s[] = {", name);
+  ctx->indent++;
+  for (uint32_t i = 0; i < count; ++i) {
+    const bebop_descriptor_literal_t* literal;
+    const char* key;
+    if (exports) {
+      key = bebop_descriptor_usage_export_key_at(usage, i);
+      literal = bebop_descriptor_usage_export_value_at(usage, i);
+    } else {
+      key = bebop_descriptor_usage_arg_name(usage, i);
+      literal = bebop_descriptor_usage_arg_value(usage, i);
+    }
+    char data_name[GEN_PATH_SIZE];
+    snprintf(data_name, sizeof(data_name), "%s_%u_data", name, i);
+    if (bebop_descriptor_literal_kind(literal) == BEBOP_LITERAL_BYTES) {
+      size_t length;
+      bebop_descriptor_literal_as_bytes(literal, &length);
+      if (length == 0) {
+        snprintf(data_name, sizeof(data_name), "NULL");
+      }
+    }
+    sb_indent(&ctx->out, ctx->indent);
+    sb_puts(&ctx->out, "{.name = ");
+    emit_quoted(ctx, key);
+    sb_puts(&ctx->out, ", .value = ");
+    gen_refl_literal(ctx, literal, data_name);
+    sb_puts(&ctx->out, "},\n");
+  }
+  ctx->indent--;
+  emit(ctx, "};");
+}
+
+static void gen_refl_decorator(
+    gen_ctx_t* ctx, const char* owner, uint32_t index, const bebop_descriptor_usage_t* usage
+)
+{
+  char name[GEN_PATH_SIZE];
+  snprintf(name, sizeof(name), "%s_%u_arguments", owner, index);
+  gen_refl_arguments(ctx, name, usage, false);
+  snprintf(name, sizeof(name), "%s_%u_exports", owner, index);
+  gen_refl_arguments(ctx, name, usage, true);
+  emit(ctx, "static const BebopReflection_Decorator %s_%u = {", owner, index);
+  ctx->indent++;
+  sb_indent(&ctx->out, ctx->indent);
+  sb_puts(&ctx->out, ".fqn = ");
+  emit_quoted(ctx, bebop_descriptor_usage_fqn(usage));
+  sb_puts(&ctx->out, ",\n");
+  const uint32_t arguments = bebop_descriptor_usage_arg_count(usage);
+  const uint32_t exports = bebop_descriptor_usage_export_count(usage);
+  if (arguments != 0) {
+    emit(ctx, ".arguments = %s_%u_arguments,", owner, index);
+  }
+  emit(ctx, ".n_arguments = %u,", arguments);
+  if (exports != 0) {
+    emit(ctx, ".exports = %s_%u_exports,", owner, index);
+  }
+  emit(ctx, ".n_exports = %u,", exports);
+  ctx->indent--;
+  emit(ctx, "};");
+}
+
+static void gen_refl_decorators(gen_ctx_t* ctx, const char* owner, uint32_t count)
+{
+  if (count == 0) {
+    return;
+  }
+  emit(ctx, "static const BebopReflection_Decorator* const %s_decorators[] = {", owner);
+  ctx->indent++;
+  for (uint32_t i = 0; i < count; ++i) {
+    emit(ctx, "&%s_%u,", owner, i);
+  }
+  ctx->indent--;
+  emit(ctx, "};");
+}
+
+static void gen_refl_metadata(
+    gen_ctx_t* ctx, const char* owner, const char* documentation, uint32_t count
+)
+{
+  sb_indent(&ctx->out, ctx->indent);
+  sb_puts(&ctx->out, ".metadata = {.documentation = ");
+  emit_quoted(ctx, documentation);
+  if (count != 0) {
+    sb_printf(&ctx->out, ", .decorators = %s_decorators", owner);
+  }
+  sb_printf(&ctx->out, ", .n_decorators = %u},\n", count);
+}
+
+static void gen_refl_definition_metadata(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
+{
+  const char* name = type_name(ctx, bebop_descriptor_def_fqn(def));
+  const uint32_t count = bebop_descriptor_def_decorator_count(def);
+  for (uint32_t i = 0; i < count; ++i) {
+    gen_refl_decorator(ctx, name, i, bebop_descriptor_def_decorator_at(def, i));
+  }
+  gen_refl_decorators(ctx, name, count);
+}
+
 static void gen_refl_enum(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 {
   const char* fqn = bebop_descriptor_def_fqn(def);
@@ -3087,6 +3341,17 @@ static void gen_refl_enum(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   bool is_flags = bebop_descriptor_def_is_flags(def);
   uint32_t member_count = bebop_descriptor_def_member_count(def);
 
+  gen_refl_definition_metadata(ctx, def);
+  for (uint32_t i = 0; i < member_count; ++i) {
+    const bebop_descriptor_member_t* member = bebop_descriptor_def_member_at(def, i);
+    char owner[GEN_PATH_SIZE];
+    snprintf(owner, sizeof(owner), "%s_refl_member_%u", name, i);
+    const uint32_t count = bebop_descriptor_member_decorator_count(member);
+    for (uint32_t j = 0; j < count; ++j) {
+      gen_refl_decorator(ctx, owner, j, bebop_descriptor_member_decorator_at(member, j));
+    }
+    gen_refl_decorators(ctx, owner, count);
+  }
   if (member_count > 0) {
     emit(
         ctx,
@@ -3099,11 +3364,18 @@ static void gen_refl_enum(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
       const bebop_descriptor_member_t* m = bebop_descriptor_def_member_at(def, i);
       const char* mname = bebop_descriptor_member_name(m);
       const uint64_t mval = bebop_descriptor_member_value(m);
-      if (mval > INT64_MAX) {
-        emit(ctx, "{\"%s\", (-INT64_C(%llu) - 1)},", mname, (unsigned long long)~mval);
-      } else {
-        emit(ctx, "{\"%s\", INT64_C(%llu)},", mname, (unsigned long long)mval);
-      }
+      emit(ctx, "{.name = \"%s\", .value_bits = UINT64_C(%llu),", mname, (unsigned long long)mval);
+      ctx->indent++;
+      char owner[GEN_PATH_SIZE];
+      snprintf(owner, sizeof(owner), "%s_refl_member_%u", name, i);
+      gen_refl_metadata(
+          ctx,
+          owner,
+          bebop_descriptor_member_documentation(m),
+          bebop_descriptor_member_decorator_count(m)
+      );
+      ctx->indent--;
+      emit(ctx, "},");
     }
     ctx->indent--;
     emit(ctx, "};");
@@ -3116,15 +3388,18 @@ static void gen_refl_enum(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   emit(ctx, ".name = \"%s\",", short_name);
   emit(ctx, ".fqn = \"%s\",", fqn);
   emit(ctx, ".package = \"%s\",", pkg ? pkg : "");
+  gen_refl_metadata(
+      ctx, name, bebop_descriptor_def_documentation(def), bebop_descriptor_def_decorator_count(def)
+  );
   emit(ctx, ".enum_def = {");
   ctx->indent++;
   emit(ctx, ".base_type = %s,", refl_type_kind(base));
-  emit(ctx, ".n_members = %u,", member_count);
   if (member_count > 0) {
     emit(ctx, ".members = %s_refl_members,", name);
   } else {
     emit(ctx, ".members = NULL,");
   }
+  emit(ctx, ".n_members = %u,", member_count);
   emit(ctx, ".is_flags = %s,", is_flags ? "true" : "false");
   ctx->indent--;
   emit(ctx, "},");
@@ -3145,12 +3420,20 @@ static void gen_refl_struct_or_message(
   bool is_mut = bebop_descriptor_def_is_mutable(def);
   uint32_t fixed_size = is_message ? 0 : bebop_descriptor_def_fixed_size(def);
 
+  gen_refl_definition_metadata(ctx, def);
   gen_type_set_t emitted;
   type_set_init(&emitted);
   for (uint32_t i = 0; i < field_count; i++) {
     const bebop_descriptor_field_t* f = bebop_descriptor_def_field_at(def, i);
     const bebop_descriptor_type_t* ftype = bebop_descriptor_field_type(f);
     gen_refl_type_descriptors_for_type(ctx, ftype, name, &emitted);
+    char owner[GEN_PATH_SIZE];
+    snprintf(owner, sizeof(owner), "%s_refl_field_%u", name, i);
+    const uint32_t count = bebop_descriptor_field_decorator_count(f);
+    for (uint32_t j = 0; j < count; ++j) {
+      gen_refl_decorator(ctx, owner, j, bebop_descriptor_field_decorator_at(f, j));
+    }
+    gen_refl_decorators(ctx, owner, count);
   }
 
   if (field_count > 0) {
@@ -3170,13 +3453,34 @@ static void gen_refl_struct_or_message(
 
       emit(
           ctx,
-          "{\"%s\", %s, %u, offsetof(%s, %s)},",
+          "{.name = \"%s\", .type = %s, .index = %u, .offset = offsetof(%s, %s),",
           fname,
           type_ref.data,
           index,
           name,
           safe_field_name(fname)
       );
+      ctx->indent++;
+      if (is_message) {
+        emit(ctx, ".value_offset = offsetof(%s, %s.value),", name, safe_field_name(fname));
+      } else {
+        emit(ctx, ".value_offset = offsetof(%s, %s),", name, safe_field_name(fname));
+      }
+      if (is_message
+          && (fixed_array_recursive(ctx, def, ftype) || type_is_message_or_union(ctx, ftype)))
+      {
+        emit(ctx, ".indirect = true,");
+      }
+      char owner[GEN_PATH_SIZE];
+      snprintf(owner, sizeof(owner), "%s_refl_field_%u", name, i);
+      gen_refl_metadata(
+          ctx,
+          owner,
+          bebop_descriptor_field_documentation(f),
+          bebop_descriptor_field_decorator_count(f)
+      );
+      ctx->indent--;
+      emit(ctx, "},");
       sb_free(&type_ref);
     }
     ctx->indent--;
@@ -3194,27 +3498,30 @@ static void gen_refl_struct_or_message(
   emit(ctx, ".name = \"%s\",", short_name);
   emit(ctx, ".fqn = \"%s\",", fqn);
   emit(ctx, ".package = \"%s\",", pkg ? pkg : "");
+  gen_refl_metadata(
+      ctx, name, bebop_descriptor_def_documentation(def), bebop_descriptor_def_decorator_count(def)
+  );
   if (is_message) {
     emit(ctx, ".message_def = {");
     ctx->indent++;
-    emit(ctx, ".n_fields = %u,", field_count);
     if (field_count > 0) {
       emit(ctx, ".fields = %s_refl_fields,", name);
     } else {
       emit(ctx, ".fields = NULL,");
     }
+    emit(ctx, ".n_fields = %u,", field_count);
     emit(ctx, ".sizeof_type = sizeof(%s),", name);
     ctx->indent--;
     emit(ctx, "},");
   } else {
     emit(ctx, ".struct_def = {");
     ctx->indent++;
-    emit(ctx, ".n_fields = %u,", field_count);
     if (field_count > 0) {
       emit(ctx, ".fields = %s_refl_fields,", name);
     } else {
       emit(ctx, ".fields = NULL,");
     }
+    emit(ctx, ".n_fields = %u,", field_count);
     emit(ctx, ".sizeof_type = sizeof(%s),", name);
     emit(ctx, ".fixed_size = %u,", fixed_size);
     emit(ctx, ".is_mutable = %s,", is_mut ? "true" : "false");
@@ -3234,6 +3541,17 @@ static void gen_refl_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   const char* pkg = bebop_descriptor_schema_package(ctx->schema);
   uint32_t branch_count = bebop_descriptor_def_branch_count(def);
 
+  gen_refl_definition_metadata(ctx, def);
+  for (uint32_t i = 0; i < branch_count; ++i) {
+    const bebop_descriptor_branch_t* branch = bebop_descriptor_def_branch_at(def, i);
+    char owner[GEN_PATH_SIZE];
+    snprintf(owner, sizeof(owner), "%s_refl_branch_%u", name, i);
+    const uint32_t count = bebop_descriptor_branch_decorator_count(branch);
+    for (uint32_t j = 0; j < count; ++j) {
+      gen_refl_decorator(ctx, owner, j, bebop_descriptor_branch_decorator_at(branch, j));
+    }
+    gen_refl_decorators(ctx, owner, count);
+  }
   if (branch_count > 0) {
     emit(
         ctx,
@@ -3252,13 +3570,24 @@ static void gen_refl_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
 
       emit(
           ctx,
-          "{%u, \"%s\", \"%s\", offsetof(%s, %s)},",
+          "{.discriminator = %u, .name = \"%s\", .type_fqn = \"%s\", .offset = offsetof(%s, %s),",
           disc,
           bname ? bname : "",
           type_fqn ? type_fqn : "",
           name,
           branch_lower(br)
       );
+      ctx->indent++;
+      char owner[GEN_PATH_SIZE];
+      snprintf(owner, sizeof(owner), "%s_refl_branch_%u", name, i);
+      gen_refl_metadata(
+          ctx,
+          owner,
+          bebop_descriptor_branch_documentation(br),
+          bebop_descriptor_branch_decorator_count(br)
+      );
+      ctx->indent--;
+      emit(ctx, "},");
     }
     ctx->indent--;
     emit(ctx, "};");
@@ -3271,14 +3600,17 @@ static void gen_refl_union(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   emit(ctx, ".name = \"%s\",", short_name);
   emit(ctx, ".fqn = \"%s\",", fqn);
   emit(ctx, ".package = \"%s\",", pkg ? pkg : "");
+  gen_refl_metadata(
+      ctx, name, bebop_descriptor_def_documentation(def), bebop_descriptor_def_decorator_count(def)
+  );
   emit(ctx, ".union_def = {");
   ctx->indent++;
-  emit(ctx, ".n_branches = %u,", branch_count);
   if (branch_count > 0) {
     emit(ctx, ".branches = %s_refl_branches,", name);
   } else {
     emit(ctx, ".branches = NULL,");
   }
+  emit(ctx, ".n_branches = %u,", branch_count);
   emit(ctx, ".sizeof_type = sizeof(%s),", name);
   ctx->indent--;
   emit(ctx, "},");
@@ -3372,12 +3704,12 @@ static void gen_refl_service(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   emit(ctx, ".package = \"%s\",", pkg ? pkg : "");
   emit(ctx, ".service_def = {");
   ctx->indent++;
-  emit(ctx, ".n_methods = %u,", method_count);
   if (method_count > 0) {
     emit(ctx, ".methods = %s_refl_methods,", name);
   } else {
     emit(ctx, ".methods = NULL,");
   }
+  emit(ctx, ".n_methods = %u,", method_count);
   ctx->indent--;
   emit(ctx, "},");
   ctx->indent--;
@@ -4956,9 +5288,37 @@ static void gen_decode_message(gen_ctx_t* ctx, const bebop_descriptor_def_t* def
   emit(ctx, "Bebop_Reader *message_reader = rd;");
   emit_nl(ctx);
 
+  bool clears_deprecated = false;
+  for (uint32_t i = 0; i < field_count; ++i) {
+    if (field_is_deprecated(bebop_descriptor_def_field_at(def, i))) {
+      clears_deprecated = true;
+      break;
+    }
+  }
+  if (clears_deprecated) {
+    emit(ctx, "#if defined(__clang__)");
+    emit(ctx, "#pragma clang diagnostic push");
+    emit(ctx, "#pragma clang diagnostic ignored \"-Wdeprecated-declarations\"");
+    emit(ctx, "#elif defined(__GNUC__)");
+    emit(ctx, "#pragma GCC diagnostic push");
+    emit(ctx, "#pragma GCC diagnostic ignored \"-Wdeprecated-declarations\"");
+    emit(ctx, "#elif defined(_MSC_VER)");
+    emit(ctx, "#pragma warning(push)");
+    emit(ctx, "#pragma warning(disable: 4996)");
+    emit(ctx, "#endif");
+  }
   for (uint32_t i = 0; i < field_count; i++) {
     const bebop_descriptor_field_t* f = bebop_descriptor_def_field_at(def, i);
     emit(ctx, "BEBOP_CLEAR(v->%s);", safe_field_name(bebop_descriptor_field_name(f)));
+  }
+  if (clears_deprecated) {
+    emit(ctx, "#if defined(__clang__)");
+    emit(ctx, "#pragma clang diagnostic pop");
+    emit(ctx, "#elif defined(__GNUC__)");
+    emit(ctx, "#pragma GCC diagnostic pop");
+    emit(ctx, "#elif defined(_MSC_VER)");
+    emit(ctx, "#pragma warning(pop)");
+    emit(ctx, "#endif");
   }
   emit(ctx, "if (index.directory_kind == BEBOP_MESSAGE_DIRECTORY_EMPTY) goto decoded;");
   emit_nl(ctx);
