@@ -6671,6 +6671,25 @@ static void emit_view_column(
   );
 }
 
+static bool view_scalar_can_copy(bebop_type_kind_t kind)
+{
+  switch (kind) {
+    case BEBOP_TYPE_BYTE:
+    case BEBOP_TYPE_INT8:
+    case BEBOP_TYPE_INT16:
+    case BEBOP_TYPE_UINT16:
+    case BEBOP_TYPE_INT32:
+    case BEBOP_TYPE_UINT32:
+    case BEBOP_TYPE_INT64:
+    case BEBOP_TYPE_UINT64:
+    case BEBOP_TYPE_FLOAT32:
+    case BEBOP_TYPE_FLOAT64:
+      return true;
+    default:
+      return false;
+  }
+}
+
 static void emit_validate_view_column(
     gen_ctx_t* ctx,
     const bebop_descriptor_type_t* type,
@@ -6682,51 +6701,68 @@ static void emit_validate_view_column(
   if (!comparator && !type_has_boundaries(ctx, type)) {
     return;
   }
+  const uint32_t width = view_fixed_wire_size(ctx, type);
+  const bool packed_key = comparator && view_scalar_can_copy(bebop_descriptor_type_kind(type));
   const int id = (*unique)++;
   emit(ctx, "{");
   ctx->indent++;
-  emit(ctx, "Bebop_Reader *outer%d = rd;", id);
+  if (!packed_key) {
+    emit(ctx, "Bebop_Reader *outer%d = rd;", id);
+  }
+  char key[GEN_PATH_SIZE];
   if (comparator) {
-    char key[GEN_PATH_SIZE];
     view_output_type(ctx, type, key, sizeof(key));
     emit(ctx, "%s previous%d = {0};", key, id);
   }
   emit(ctx, "for (uint32_t i%d = 0; i%d < (%s)->count; ++i%d) {", id, id, column, id);
   ctx->indent++;
-  emit(ctx, "Bebop_View slot%d;", id);
-  emit(
-      ctx,
-      "if ((r = bebop_column_at(%s, i%d, %u, &slot%d)) != BEBOP_RESULT_OK) return r;",
-      column,
-      id,
-      view_fixed_wire_size(ctx, type),
-      id
-  );
-  emit(
-      ctx,
-      "Bebop_Reader item%d = {slot%d.data, slot%d.data, slot%d.data + slot%d.length, NULL};",
-      id,
-      id,
-      id,
-      id,
-      id
-  );
-  emit(ctx, "rd = &item%d;", id);
-  if (comparator) {
-    char key[GEN_PATH_SIZE];
-    view_output_type(ctx, type, key, sizeof(key));
+  if (packed_key) {
     emit(ctx, "%s key%d;", key, id);
-    char out[32];
-    snprintf(out, sizeof(out), "&key%d", id);
-    gen_view_read_value(ctx, type, out, unique, true, true);
-    emit(ctx, "if (i%d != 0 && bebop_wire_compare_map_key(%s, &previous%d, &key%d) >= 0) "
-              "return BEBOP_RESULT_MALFORMED;", id, comparator, id, id);
+    emit(
+        ctx,
+        "r = bebop_packed_column_read(%s, i%d, %u, &key%d);",
+        column,
+        id,
+        width,
+        id
+    );
+    emit(ctx, "if (r != BEBOP_RESULT_OK) return r;");
+    emit(ctx, "if (i%d != 0 && previous%d >= key%d) return BEBOP_RESULT_MALFORMED;", id, id, id);
     emit(ctx, "previous%d = key%d;", id, id);
   } else {
-    gen_view_skip_slot(ctx, type, unique);
+    emit(ctx, "Bebop_View slot%d;", id);
+    emit(
+        ctx,
+        "if ((r = bebop_column_at(%s, i%d, %u, &slot%d)) != BEBOP_RESULT_OK) return r;",
+        column,
+        id,
+        width,
+        id
+    );
+    emit(
+        ctx,
+        "Bebop_Reader item%d = {slot%d.data, slot%d.data, slot%d.data + slot%d.length, NULL};",
+        id,
+        id,
+        id,
+        id,
+        id
+    );
+    emit(ctx, "rd = &item%d;", id);
+    if (comparator) {
+      emit(ctx, "%s key%d;", key, id);
+      char out[32];
+      snprintf(out, sizeof(out), "&key%d", id);
+      gen_view_read_value(ctx, type, out, unique, true, true);
+      emit(ctx, "if (i%d != 0 && bebop_wire_compare_map_key(%s, &previous%d, &key%d) >= 0) "
+                "return BEBOP_RESULT_MALFORMED;", id, comparator, id, id);
+      emit(ctx, "previous%d = key%d;", id, id);
+    } else {
+      gen_view_skip_slot(ctx, type, unique);
+    }
+    emit(ctx, "if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;");
+    emit(ctx, "rd = outer%d;", id);
   }
-  emit(ctx, "if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;");
-  emit(ctx, "rd = outer%d;", id);
   ctx->indent--;
   emit(ctx, "}");
   ctx->indent--;
@@ -6889,25 +6925,6 @@ static void gen_struct_view_getter(
   emit_nl(ctx);
 }
 
-static bool view_scalar_can_copy(bebop_type_kind_t kind)
-{
-  switch (kind) {
-    case BEBOP_TYPE_BYTE:
-    case BEBOP_TYPE_INT8:
-    case BEBOP_TYPE_INT16:
-    case BEBOP_TYPE_UINT16:
-    case BEBOP_TYPE_INT32:
-    case BEBOP_TYPE_UINT32:
-    case BEBOP_TYPE_INT64:
-    case BEBOP_TYPE_UINT64:
-    case BEBOP_TYPE_FLOAT32:
-    case BEBOP_TYPE_FLOAT64:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static void gen_column_accessor(
     gen_ctx_t* ctx, const char* name, const bebop_descriptor_type_t* type, const char* output_type
 )
@@ -6919,43 +6936,20 @@ static void gen_column_accessor(
       output_type
   );
   ctx->indent++;
-  const bool copy_scalar = view_scalar_can_copy(bebop_descriptor_type_kind(type));
-  const char* slice_fn = "bebop_column_at";
-  if (copy_scalar) {
-    slice_fn = "bebop_packed_column_slice";
+  const uint32_t width = view_fixed_wire_size(ctx, type);
+  if (view_scalar_can_copy(bebop_descriptor_type_kind(type))) {
+    emit(ctx, "return bebop_packed_column_read(column, index, %u, out);", width);
+  } else {
+    emit(ctx, "Bebop_View slice;");
+    emit(ctx, "Bebop_Result r = bebop_column_at(column, index, %u, &slice);", width);
+    emit(ctx, "if (r != BEBOP_RESULT_OK) return r;");
+    emit(ctx, "Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};");
+    emit(ctx, "Bebop_Reader *rd = &reader;");
+    int unique = 0;
+    gen_view_read_value(ctx, type, "out", &unique, true, false);
+    emit(ctx, "if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;");
+    emit(ctx, "return BEBOP_RESULT_OK;");
   }
-  emit(ctx, "Bebop_View slice;");
-  emit(
-      ctx,
-      "Bebop_Result r = %s(column, index, %u, &slice);",
-      slice_fn,
-      view_fixed_wire_size(ctx, type)
-  );
-  emit(ctx, "if (r != BEBOP_RESULT_OK) return r;");
-  if (copy_scalar) {
-    emit(ctx, "#if BEBOP_WIRE_ASSUME_LE");
-    emit(ctx, "if (!out) {");
-    ctx->indent++;
-    emit(ctx, "return BEBOP_RESULT_NULL;");
-    ctx->indent--;
-    emit(ctx, "}");
-    emit(ctx, "if (slice.length != sizeof(*out)) {");
-    ctx->indent++;
-    emit(ctx, "return BEBOP_RESULT_MALFORMED;");
-    ctx->indent--;
-    emit(ctx, "}");
-    emit(ctx, "memcpy(out, slice.data, sizeof(*out));");
-    emit(ctx, "#else");
-  }
-  emit(ctx, "Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};");
-  emit(ctx, "Bebop_Reader *rd = &reader;");
-  int unique = 0;
-  gen_view_read_value(ctx, type, "out", &unique, true, false);
-  emit(ctx, "if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;");
-  if (copy_scalar) {
-    emit(ctx, "#endif");
-  }
-  emit(ctx, "return BEBOP_RESULT_OK;");
   ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);

@@ -112,6 +112,47 @@ static inline uint64_t bebop_wire_load_u64(const uint8_t* data)
 #endif
 }
 
+static inline Bebop_Result bebop_packed_column_read(
+    const Bebop_SequenceView* column, uint32_t index, uint32_t width, void* out
+)
+{
+  if (!out) {
+    return BEBOP_RESULT_NULL;
+  }
+  Bebop_View value;
+  const Bebop_Result result = bebop_packed_column_slice(column, index, width, &value);
+  if (result != BEBOP_RESULT_OK) {
+    return result;
+  }
+#if BEBOP_WIRE_ASSUME_LE
+  memcpy(out, value.data, width);
+#else
+  switch (width) {
+    case 1:
+      memcpy(out, value.data, 1);
+      break;
+    case 2: {
+      const uint16_t bits = bebop_wire_load_u16(value.data);
+      memcpy(out, &bits, sizeof(bits));
+      break;
+    }
+    case 4: {
+      const uint32_t bits = bebop_wire_load_u32(value.data);
+      memcpy(out, &bits, sizeof(bits));
+      break;
+    }
+    case 8: {
+      const uint64_t bits = bebop_wire_load_u64(value.data);
+      memcpy(out, &bits, sizeof(bits));
+      break;
+    }
+    default:
+      return BEBOP_RESULT_INVALID;
+  }
+#endif
+  return BEBOP_RESULT_OK;
+}
+
 static inline bool bebop_packed_map_key_index(
     const Bebop_MapView* map, Bebop_MapKeyKind kind, const void* key, uint32_t* index
 )
@@ -133,20 +174,25 @@ static inline bool bebop_packed_map_key_index(
       return false; \
     } \
     const type target = *(const type*)key; \
-    uint32_t rank = 0; \
+    const uint8_t* position = keys; \
     uint32_t length = count; \
-    while (length > 1) { \
-      const uint32_t half = length / 2; \
-      const uint32_t middle = rank + half; \
-      if ((type)load(keys + (size_t)middle * width) <= target) { \
-        rank = middle; \
-      } \
-      length -= half; \
+    while (length >= 3) { \
+      const uint32_t third = length / 3; \
+      const size_t step = (size_t)third * width; \
+      const type first = (type)load(position + step); \
+      const type second = (type)load(position + 2 * step); \
+      const unsigned int skipped = (unsigned int)(first <= target) \
+          + (unsigned int)(second <= target); \
+      position += skipped * step; \
+      length -= 2 * third; \
     } \
-    if ((type)load(keys + (size_t)rank * width) != target) { \
+    if (length == 2 && (type)load(position + width) <= target) { \
+      position += width; \
+    } \
+    if ((type)load(position) != target) { \
       return false; \
     } \
-    *index = rank; \
+    *index = (uint32_t)((size_t)(position - keys) / width); \
     return true; \
   }
 #define BEBOP_LOAD_KEY_BYTE(data) (*(data))

@@ -1793,24 +1793,7 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_integers(Reflection_
 }
 
 static Bebop_Result Reflection_ArrayContainer_view_integers_value_at(const Bebop_SequenceView *column, uint32_t index, int32_t *out) {
-    Bebop_View slice;
-    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
-    if (r != BEBOP_RESULT_OK) return r;
-    #if BEBOP_WIRE_ASSUME_LE
-    if (!out) {
-        return BEBOP_RESULT_NULL;
-    }
-    if (slice.length != sizeof(*out)) {
-        return BEBOP_RESULT_MALFORMED;
-    }
-    memcpy(out, slice.data, sizeof(*out));
-    #else
-    Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
-    Bebop_Reader *rd = &reader;
-    if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
-    if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
-    #endif
-    return BEBOP_RESULT_OK;
+    return bebop_packed_column_read(column, index, 4, out);
 }
 
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_integers_iter(Bebop_SequenceView view) {
@@ -2064,24 +2047,7 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_FixedArrayContainer_coords(Reflecti
 }
 
 static Bebop_Result Reflection_FixedArrayContainer_view_coords_value_at(const Bebop_SequenceView *column, uint32_t index, float *out) {
-    Bebop_View slice;
-    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
-    if (r != BEBOP_RESULT_OK) return r;
-    #if BEBOP_WIRE_ASSUME_LE
-    if (!out) {
-        return BEBOP_RESULT_NULL;
-    }
-    if (slice.length != sizeof(*out)) {
-        return BEBOP_RESULT_MALFORMED;
-    }
-    memcpy(out, slice.data, sizeof(*out));
-    #else
-    Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
-    Bebop_Reader *rd = &reader;
-    if ((r = bebop_reader_read_f32(rd, out)) != BEBOP_RESULT_OK) return r;
-    if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
-    #endif
-    return BEBOP_RESULT_OK;
+    return bebop_packed_column_read(column, index, 4, out);
 }
 
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_FixedArrayContainer_coords_iter(Bebop_SequenceView view) {
@@ -2374,19 +2340,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_view_read(Bebop_Reader *rd, 
         if ((r = bebop_reader_read_column(rd, count4, 8, false, &(&ignored3)->values)) != BEBOP_RESULT_OK) return r;
         (&ignored3)->count = count4;
         {
-            Bebop_Reader *outer5 = rd;
             int32_t previous5 = {0};
             for (uint32_t i5 = 0; i5 < (&(&ignored3)->keys)->count; ++i5) {
-                Bebop_View slot5;
-                if ((r = bebop_column_at(&(&ignored3)->keys, i5, 4, &slot5)) != BEBOP_RESULT_OK) return r;
-                Bebop_Reader item5 = {slot5.data, slot5.data, slot5.data + slot5.length, NULL};
-                rd = &item5;
                 int32_t key5;
-                if ((r = bebop_reader_read_i32(rd, &key5)) != BEBOP_RESULT_OK) return r;
-                if (i5 != 0 && bebop_wire_compare_map_key(BEBOP_MAP_KEY_I32, &previous5, &key5) >= 0) return BEBOP_RESULT_MALFORMED;
+                r = bebop_packed_column_read(&(&ignored3)->keys, i5, 4, &key5);
+                if (r != BEBOP_RESULT_OK) return r;
+                if (i5 != 0 && previous5 >= key5) return BEBOP_RESULT_MALFORMED;
                 previous5 = key5;
-                if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
-                rd = outer5;
             }
         }
         if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
@@ -2444,24 +2404,7 @@ BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_string_to_int(Reflection_Ma
 }
 
 static Bebop_Result Reflection_MapContainer_view_string_to_int_value_at(const Bebop_SequenceView *column, uint32_t index, int32_t *out) {
-    Bebop_View slice;
-    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
-    if (r != BEBOP_RESULT_OK) return r;
-    #if BEBOP_WIRE_ASSUME_LE
-    if (!out) {
-        return BEBOP_RESULT_NULL;
-    }
-    if (slice.length != sizeof(*out)) {
-        return BEBOP_RESULT_MALFORMED;
-    }
-    memcpy(out, slice.data, sizeof(*out));
-    #else
-    Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
-    Bebop_Reader *rd = &reader;
-    if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
-    if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
-    #endif
-    return BEBOP_RESULT_OK;
+    return bebop_packed_column_read(column, index, 4, out);
 }
 
 static Bebop_Result Reflection_MapContainer_view_string_to_int_key_at(const Bebop_SequenceView *column, uint32_t index, Bebop_String *out) {
@@ -2550,24 +2493,7 @@ static Bebop_Result Reflection_MapContainer_view_int_to_point_value_at(const Beb
 }
 
 static Bebop_Result Reflection_MapContainer_view_int_to_point_key_at(const Bebop_SequenceView *column, uint32_t index, int32_t *out) {
-    Bebop_View slice;
-    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
-    if (r != BEBOP_RESULT_OK) return r;
-    #if BEBOP_WIRE_ASSUME_LE
-    if (!out) {
-        return BEBOP_RESULT_NULL;
-    }
-    if (slice.length != sizeof(*out)) {
-        return BEBOP_RESULT_MALFORMED;
-    }
-    memcpy(out, slice.data, sizeof(*out));
-    #else
-    Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
-    Bebop_Reader *rd = &reader;
-    if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
-    if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
-    #endif
-    return BEBOP_RESULT_OK;
+    return bebop_packed_column_read(column, index, 4, out);
 }
 
 BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_int_to_point_iter(Bebop_MapView view) {

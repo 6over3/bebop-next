@@ -1529,24 +1529,7 @@ BEBOP_WIRE_HOT bool Bebop_Diagnostic_has_span(Bebop_Diagnostic_View view) {
 }
 
 static Bebop_Result Bebop_Diagnostic_view_span_value_at(const Bebop_SequenceView *column, uint32_t index, int32_t *out) {
-    Bebop_View slice;
-    Bebop_Result r = bebop_packed_column_slice(column, index, 4, &slice);
-    if (r != BEBOP_RESULT_OK) return r;
-    #if BEBOP_WIRE_ASSUME_LE
-    if (!out) {
-        return BEBOP_RESULT_NULL;
-    }
-    if (slice.length != sizeof(*out)) {
-        return BEBOP_RESULT_MALFORMED;
-    }
-    memcpy(out, slice.data, sizeof(*out));
-    #else
-    Bebop_Reader reader = {slice.data, slice.data, slice.data + slice.length, NULL};
-    Bebop_Reader *rd = &reader;
-    if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
-    if (rd->current != rd->end) return BEBOP_RESULT_MALFORMED;
-    #endif
-    return BEBOP_RESULT_OK;
+    return bebop_packed_column_read(column, index, 4, out);
 }
 
 BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Diagnostic_span_iter(Bebop_SequenceView view) {

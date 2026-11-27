@@ -237,6 +237,17 @@ static void test_sorted_map_views(void)
   TEST_ASSERT_FALSE(MapCollections_fixed_find(truncated, INT32_MAX, &score));
   TEST_ASSERT_EQUAL_UINT64(42, score);
 
+  uint8_t duplicate[256];
+  TEST_ASSERT_LESS_OR_EQUAL(sizeof(duplicate), encoded.length);
+  memcpy(duplicate, encoded.data, encoded.length);
+  uint8_t* first_key = duplicate + (fixed.keys.elements.data - encoded.data);
+  memcpy(first_key + sizeof(int32_t), first_key, sizeof(int32_t));
+  MapCollections_View malformed;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED,
+      MapCollections_view(bebop_view(duplicate, encoded.length), &malformed)
+  );
+
   const Bebop_MapView variable = MapCollections_variable(view);
   for (uint32_t i = 0; i < 3; ++i) {
     const MapCollections_variable_entry value = MapCollections_variable_at(variable, i);
@@ -252,6 +263,39 @@ static void test_sorted_map_views(void)
   TEST_ASSERT_FALSE(MapCollections_variable_find(variable, bebop_string("last!"), &missing));
   TEST_ASSERT_NULL(MapCollections_variable_at(variable, 3).key.data);
   bebop_context_free(context);
+}
+
+static void test_packed_map_lookup_across_column_lengths(void)
+{
+  enum {
+    max_count = 24
+  };
+
+  int32_t keys[max_count];
+  uint64_t values[max_count];
+  for (int32_t i = 0; i < max_count; ++i) {
+    keys[i] = i * 3 - max_count;
+    values[i] = (uint64_t)i + 100;
+  }
+  for (uint32_t count = 0; count <= max_count; ++count) {
+    const Bebop_MapView map = {
+        .count = count,
+        .keys =
+            {.elements = bebop_view((const uint8_t*)keys, count * sizeof(keys[0])), .count = count},
+        .values = {
+            .elements = bebop_view((const uint8_t*)values, count * sizeof(values[0])),
+            .count = count
+        },
+    };
+    uint64_t actual;
+    for (uint32_t i = 0; i < count; ++i) {
+      TEST_ASSERT_TRUE(MapCollections_fixed_find(map, keys[i], &actual));
+      TEST_ASSERT_EQUAL_UINT64(values[i], actual);
+      TEST_ASSERT_FALSE(MapCollections_fixed_find(map, keys[i] + 1, &actual));
+    }
+    TEST_ASSERT_FALSE(MapCollections_fixed_find(map, keys[0] - 1, &actual));
+    TEST_ASSERT_FALSE(MapCollections_fixed_find(map, keys[max_count - 1] + 1, &actual));
+  }
 }
 
 static void test_wide_map_keys(void)
@@ -305,6 +349,7 @@ int main(void)
   RUN_TEST(test_composed_aggregate_views);
   RUN_TEST(test_fixed_collection_views);
   RUN_TEST(test_sorted_map_views);
+  RUN_TEST(test_packed_map_lookup_across_column_lengths);
   RUN_TEST(test_wide_map_keys);
   return UNITY_END();
 }
