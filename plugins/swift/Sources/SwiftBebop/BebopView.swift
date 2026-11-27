@@ -486,7 +486,7 @@ public struct BebopArrayView<Element: Sendable>: Sendable, RandomAccessCollectio
     @inlinable
     public subscript(position: Int) -> Element {
         precondition(position >= 0 && position < column.count)
-        let range = column.slot(position, in: encoded)
+        let range = encoded.withUnsafeBytes { column.slot(position, in: $0) }
         do {
             return try BebopViewReader.decodeSlot(
                 encoded.slice(range), limits: limits, depth: depth, validates: false, decode)

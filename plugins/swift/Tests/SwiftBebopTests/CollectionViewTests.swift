@@ -133,12 +133,11 @@ import Testing
 }
 
 @Test func mapLookupChecksSignedKeysAcrossColumnLengths() throws {
-    for map: [Int32: UInt8] in [
-        [:],
-        [-1: 10],
-        [-2: 10, -1: 20, 0: 30, 1: 40, 2: 50],
-        [Int32.min: 10, -800: 20, 0: 30, 254: 40, Int32.max: 50],
-    ] {
+    for count in 0...24 {
+        var map: [Int32: UInt8] = [:]
+        for index in 0..<count {
+            map[Int32(index) * 3 - 24] = UInt8(index)
+        }
         var writer = BebopWriter()
         writer.writeDynamicMap(map, variableKeys: false, variableValues: false,
             less: BebopMapOrder.less,
@@ -151,9 +150,10 @@ import Testing
         }
         for (key, value) in map {
             #expect(view[key] == value)
+            #expect(view[key + 1] == nil)
         }
-        #expect(view[-3] == nil)
-        #expect(view[3] == nil)
+        #expect(view[-25] == nil)
+        #expect(view[48] == nil)
     }
 }
 

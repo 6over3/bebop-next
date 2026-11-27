@@ -37,7 +37,8 @@ struct BoundaryTable: Sendable {
     @inline(__always)
     func slot(_ index: Int, in bytes: UnsafeRawBufferPointer) -> Range<Int> {
         if let stride {
-            return fixedSlot(index, stride: stride)
+            let start = payload.lowerBound + index * stride
+            return start..<(start + stride)
         }
         var start = payload.lowerBound
         var end = payload.upperBound
@@ -48,19 +49,6 @@ struct BoundaryTable: Sendable {
             end = payload.lowerBound + Int(loadWireOffset(bytes, at: ends + 4 * index))
         }
         return start..<end
-    }
-    @inlinable
-    func slot(_ index: Int, in encoded: BebopView) -> Range<Int> {
-        if let stride {
-            return fixedSlot(index, stride: stride)
-        }
-        return encoded.withUnsafeBytes { slot(index, in: $0) }
-    }
-
-    @inlinable
-    func fixedSlot(_ index: Int, stride: Int) -> Range<Int> {
-        let start = payload.lowerBound + index * stride
-        return start..<(start + stride)
     }
 }
 
@@ -98,23 +86,36 @@ public extension BebopMapKey where Self: FixedWidthInteger {
         compareOrdered(Self(littleEndian: bytes.loadUnaligned(as: Self.self)), key)
     }
 
-    @inlinable
     @inline(__always)
     static func findFixedMapKey(_ key: Self, in bytes: UnsafeRawBufferPointer) -> Int? {
         let width = MemoryLayout<Self>.size
         let count = bytes.count / width
         guard count > 0, let base = bytes.baseAddress else { return nil }
+
+        func loadKey(at index: Int) -> Self {
+            Self(littleEndian: base.loadUnaligned(fromByteOffset: index &* width, as: Self.self))
+        }
+
         var index = 0
         var length = count
-        while length > 1 {
-            let half = length >> 1
-            let middle = index &+ half
-            let candidate = Self(littleEndian: base.loadUnaligned(fromByteOffset: middle &* width, as: Self.self))
-            if candidate <= key { index = middle }
-            length &-= half
+        while length >= 3 {
+            let third = length / 3
+            let first = loadKey(at: index &+ third)
+            let second = loadKey(at: index &+ (2 &* third))
+            var skipped = 0
+            if first <= key {
+                skipped &+= 1
+            }
+            if second <= key {
+                skipped &+= 1
+            }
+            index &+= skipped &* third
+            length &-= 2 &* third
         }
-        let candidate = Self(littleEndian: base.loadUnaligned(fromByteOffset: index &* width, as: Self.self))
-        guard candidate == key else { return nil }
+        if length == 2 && loadKey(at: index &+ 1) <= key {
+            index &+= 1
+        }
+        guard loadKey(at: index) == key else { return nil }
         return index
     }
 }
