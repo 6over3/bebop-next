@@ -357,19 +357,16 @@ function fixedMapKey<Key extends number | bigint | boolean>(
         return searchWide(wire, count);
       }
       return (key) => {
-        let lower = 0;
-        let upper = count;
-        while (lower < upper) {
-          const middle = lower + ((upper - lower) >>> 1);
-          const candidate = load(wire, middle * width);
-          if (candidate === key) {
-            return middle;
-          }
-          if (candidate < key) {
-            lower = middle + 1;
-          } else {
-            upper = middle;
-          }
+        let index = 0;
+        let length = count;
+        while (length > 1) {
+          const half = length >>> 1;
+          const keepUpperHalf = load(wire, (index + half) * width) <= key;
+          index += Number(keepUpperHalf) * half;
+          length -= half;
+        }
+        if (load(wire, index * width) === key) {
+          return index;
         }
         return undefined;
       };
