@@ -1,7 +1,12 @@
+@usableFromInline
 struct BoundaryTable: Sendable {
+    @usableFromInline
     let count: Int
+    @usableFromInline
     let ends: Int
+    @usableFromInline
     let payload: Range<Int>
+    @usableFromInline
     let stride: Int?
 
     static func read(
@@ -28,6 +33,7 @@ struct BoundaryTable: Sendable {
         return Self(count: count, ends: ends, payload: start..<(start + size), stride: nil)
     }
 
+    @inlinable
     func slot(_ index: Int, in bytes: UnsafeRawBufferPointer) -> Range<Int> {
         if let stride {
             let start = payload.lowerBound + index * stride
@@ -194,6 +200,7 @@ func compareMapBytes(_ lhs: UnsafeRawBufferPointer, _ rhs: UnsafeRawBufferPointe
 }
 
 @inline(__always)
+@usableFromInline
 func loadWireOffset(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> UInt32 {
     UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
 }
@@ -336,6 +343,7 @@ extension BebopViewReader {
         return table
     }
 
+    @inlinable
     func readSlot<T>(
         _ range: Range<Int>, _ decode: (inout BebopViewReader) throws -> T
     ) throws -> T {
@@ -346,6 +354,7 @@ extension BebopViewReader {
         return value
     }
 
+    @inlinable
     func readSlot<T>(
         _ table: BoundaryTable, at index: Int, _ decode: (inout BebopViewReader) throws -> T
     ) throws -> T {

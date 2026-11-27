@@ -69,7 +69,7 @@ public struct BebopView: Sendable, RandomAccessCollection {
         }
     }
 
-    @usableFromInline
+    @inlinable
     func slice(_ range: Range<Int>) -> BebopView {
         precondition(range.lowerBound >= 0 && range.upperBound <= count)
         return BebopView(
@@ -174,7 +174,7 @@ public struct BebopViewReader: Sendable {
         self.init(encoded, limits: limits, depth: 0)
     }
 
-    @usableFromInline
+    @inlinable
     init(_ encoded: BebopView, limits: BebopDecodeLimits, depth: UInt16) {
         self.encoded = encoded
         offset = 0
@@ -203,7 +203,7 @@ public struct BebopViewReader: Sendable {
         encoded.slice(start..<offset)
     }
 
-    @usableFromInline
+    @inlinable
     @inline(__always)
     func ensureBytes(_ count: Int) throws {
         guard _fastPath(count >= 0 && offset >= 0 && count <= encoded.count - offset) else {
@@ -211,7 +211,7 @@ public struct BebopViewReader: Sendable {
         }
     }
 
-    @usableFromInline
+    @inlinable
     @inline(__always)
     mutating func readInteger<Value: FixedWidthInteger>(_: Value.Type) throws -> Value {
         let size = MemoryLayout<Value>.size
@@ -465,10 +465,15 @@ private func validateStringUTF8(_ bytes: UnsafeRawBufferPointer) throws {
 
 /// A random-access view over the elements of an encoded array.
 public struct BebopArrayView<Element: Sendable>: Sendable, RandomAccessCollection {
+    @usableFromInline
     let encoded: BebopView
+    @usableFromInline
     let column: BoundaryTable
+    @usableFromInline
     let limits: BebopDecodeLimits
+    @usableFromInline
     let depth: UInt16
+    @usableFromInline
     let decode: @Sendable (inout BebopViewReader) throws -> Element
 
     public var startIndex: Int { 0 }
@@ -478,8 +483,9 @@ public struct BebopArrayView<Element: Sendable>: Sendable, RandomAccessCollectio
     public func index(after index: Int) -> Int { index + 1 }
     public func index(before index: Int) -> Int { index - 1 }
 
+    @inlinable
     public subscript(position: Int) -> Element {
-        precondition(position >= 0 && position < count)
+        precondition(position >= 0 && position < column.count)
         var reader = BebopViewReader(encoded, limits: limits, depth: depth)
         reader.validates = false
         do {
@@ -497,7 +503,9 @@ public extension BebopArrayView where Element == UInt8 {
 /// A zero-copy view over sorted wire keys and their corresponding values.
 public struct BebopMapView<Key: BebopMapKey, Value: Sendable>: Sendable, Sequence {
     public typealias Element = (key: Key, value: Value)
+    @usableFromInline
     let keyColumn: BoundaryTable
+    @usableFromInline
     let values: BebopArrayView<Value>
     let keyPrefix: Int
 
@@ -553,34 +561,36 @@ public struct BebopMapView<Key: BebopMapKey, Value: Sendable>: Sendable, Sequenc
         }
     }
 
-    private func find(_ compare: (UnsafeRawBufferPointer) -> Int) -> Value? {
-        let index = values.encoded.withUnsafeBytes { bytes -> Int? in
+    @usableFromInline
+    func findIndex(_ compare: (UnsafeRawBufferPointer) -> Int) -> Int? {
+        values.encoded.withUnsafeBytes { bytes in
             searchMapKeys(count: count) { middle in
                 let slot = keyColumn.slot(middle, in: bytes)
                 return compare(UnsafeRawBufferPointer(rebasing: bytes[slot]))
             }
         }
+    }
+
+    @inlinable
+    public subscript(key: Key) -> Value? {
+        let index: Int?
+        if keyColumn.stride != nil {
+            index = values.encoded.withUnsafeBytes { bytes in
+                Key.findFixedMapKey(key, in: UnsafeRawBufferPointer(rebasing: bytes[keyColumn.payload]))
+            }
+        } else if let string = key as? BebopStringView {
+            index = string.rawBytes.withUnsafeBytes(findStringIndex)
+        } else {
+            index = findIndex { Key.compareMapKey($0, to: key) }
+        }
         guard let index else { return nil }
         return values[index]
     }
 
-    public subscript(key: Key) -> Value? {
-        if keyColumn.stride != nil {
-            let index = values.encoded.withUnsafeBytes { bytes in
-                Key.findFixedMapKey(key, in: UnsafeRawBufferPointer(rebasing: bytes[keyColumn.payload]))
-            }
-            guard let index else { return nil }
-            return values[index]
-        }
-        if let string = key as? BebopStringView {
-            return string.rawBytes.withUnsafeBytes(findStringKey)
-        }
-        return find { Key.compareMapKey($0, to: key) }
-    }
-
-    private func findStringKey(_ key: UnsafeRawBufferPointer) -> Value? {
+    @usableFromInline
+    func findStringIndex(_ key: UnsafeRawBufferPointer) -> Int? {
         guard key.count >= keyPrefix else { return nil }
-        let index = values.encoded.withUnsafeBytes { bytes -> Int? in
+        return values.encoded.withUnsafeBytes { bytes in
             let start = keyColumn.payload.lowerBound
             if keyPrefix > 0 {
                 let prefix = UnsafeRawBufferPointer(start: bytes.baseAddress! + start, count: keyPrefix)
@@ -598,16 +608,17 @@ public struct BebopMapView<Key: BebopMapKey, Value: Sendable>: Sendable, Sequenc
                 return compareMapBytes(candidate, suffix)
             }
         }
-        guard let index else { return nil }
-        return values[index]
     }
 }
 
 public extension BebopMapView where Key == BebopStringView {
+    @inlinable
     subscript(key: String) -> Value? {
         var key = key
-        return key.withUTF8 { keyBytes in
-            findStringKey(UnsafeRawBufferPointer(keyBytes))
+        let index = key.withUTF8 { keyBytes in
+            findStringIndex(UnsafeRawBufferPointer(keyBytes))
         }
+        guard let index else { return nil }
+        return values[index]
     }
 }
