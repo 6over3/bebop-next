@@ -51,6 +51,18 @@ static_assert(std::to_underlying(numeric::SignedExpressions::kRecoveredMin) ==
 static_assert(std::to_underlying(numeric::WideExpressions::kRecovered) ==
               std::numeric_limits<std::uint64_t>::max());
 static_assert(std::to_underlying(numeric::WideExpressions::kBorrow) == 1);
+static_assert(std::bit_cast<std::uint32_t>(numeric::kF32Value) == 0x3dcccccd);
+static_assert(bebop::Float16Bits(numeric::kF16Value) == 0x3e00);
+static_assert(bebop::Float16Bits(numeric::kF16Nan) == 0x7e00);
+static_assert(bebop::Float16Bits(numeric::kF16Infinity) == 0x7c00);
+static_assert(bebop::Float16Bits(numeric::kF16Tie) == 0x3c00);
+static_assert(bebop::Float16Bits(numeric::kF16AboveTie) == 0x3c01);
+static_assert(bebop::Float16Bits(numeric::kF16Subnormal) == 0x0001);
+static_assert(bebop::BFloat16Bits(numeric::kBf16Value) == 0x3fc0);
+static_assert(bebop::BFloat16Bits(numeric::kBf16Nan) == 0x7fc0);
+static_assert(bebop::BFloat16Bits(numeric::kBf16Infinity) == 0x7f80);
+static_assert(bebop::BFloat16Bits(numeric::kBf16Tie) == 0x3f80);
+static_assert(bebop::BFloat16Bits(numeric::kBf16AboveTie) == 0x3f81);
 
 void CheckEnumExpressions() {
   numeric::ExpressionValues value;

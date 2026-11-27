@@ -48,6 +48,59 @@ std::string Text(std::string_view text) {
   return std::string(text);
 }
 
+std::uint64_t RoundShiftEven(std::uint64_t value, unsigned shift) {
+  if (shift >= 64) {
+    return 0;
+  }
+  const auto half = std::uint64_t{1} << (shift - 1);
+  const auto remainder = value & ((half << 1) - 1);
+  auto result = value >> shift;
+  if (remainder > half || (remainder == half && (result & 1) != 0)) {
+    ++result;
+  }
+  return result;
+}
+
+template <unsigned kExponentBits, unsigned kFractionBits>
+std::uint16_t Binary16Bits(double value) {
+  const auto bits = std::bit_cast<std::uint64_t>(value);
+  const auto sign = static_cast<std::uint16_t>((bits >> 48) & 0x8000U);
+  const auto exponent = static_cast<unsigned>((bits >> 52) & 0x7ffU);
+  const auto fraction = bits & 0xfffffffffffffULL;
+  constexpr unsigned kMaxExponent = (1U << kExponentBits) - 1;
+  if (exponent == 0x7ff) {
+    auto result =
+        static_cast<std::uint16_t>(sign | (kMaxExponent << kFractionBits));
+    if (fraction != 0) {
+      result |= static_cast<std::uint16_t>(1U << (kFractionBits - 1));
+    }
+    return result;
+  }
+  if (exponent == 0) {
+    return sign;
+  }
+  int target_exponent = static_cast<int>(exponent) - 1023 +
+                        static_cast<int>((1U << (kExponentBits - 1)) - 1);
+  const auto significand = fraction | (std::uint64_t{1} << 52);
+  if (target_exponent <= 0) {
+    const auto shift = static_cast<unsigned>(
+        53 - static_cast<int>(kFractionBits) - target_exponent);
+    return static_cast<std::uint16_t>(
+        sign | RoundShiftEven(significand, shift));
+  }
+  auto rounded = RoundShiftEven(significand, 52 - kFractionBits);
+  if (rounded == (std::uint64_t{1} << (kFractionBits + 1))) {
+    rounded >>= 1;
+    ++target_exponent;
+  }
+  if (target_exponent >= static_cast<int>(kMaxExponent)) {
+    return static_cast<std::uint16_t>(sign | (kMaxExponent << kFractionBits));
+  }
+  return static_cast<std::uint16_t>(
+      sign | (static_cast<unsigned>(target_exponent) << kFractionBits) |
+      (rounded & ((std::uint64_t{1} << kFractionBits) - 1)));
+}
+
 std::string Identifier(std::string_view name) {
   static const std::set<std::string_view> keywords{"alignas",
       "alignof",
@@ -1513,13 +1566,21 @@ class Generator {
         break;
       }
       case LiteralKind::kFloat: {
-        const auto bits =
-            std::bit_cast<std::uint64_t>(literal->float_value.value_or(0.0));
-        expression = std::format(
-            "static_cast<{}>(std::bit_cast<double>(std::uint64_t{{0x{:016x}ULL}"
-            "}))",
-            cpp_type,
-            bits);
+        const auto value = literal->float_value.value_or(0.0);
+        if (kind == TypeKind::kFloat16) {
+          expression = std::format("::bebop::Float16FromBits(0x{:04x}U)",
+              Binary16Bits<5, 10>(value));
+        } else if (kind == TypeKind::kBfloat16) {
+          expression = std::format("::bebop::BFloat16FromBits(0x{:04x}U)",
+              Binary16Bits<8, 7>(value));
+        } else {
+          expression = std::format(
+              "static_cast<{}>(std::bit_cast<double>(std::uint64_t{{0x{:016x}"
+              "ULL}"
+              "}))",
+              cpp_type,
+              std::bit_cast<std::uint64_t>(value));
+        }
         break;
       }
       case LiteralKind::kBool:
