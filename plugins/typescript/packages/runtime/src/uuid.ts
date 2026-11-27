@@ -33,48 +33,64 @@ function uuidByte(value: string, offset: number): number {
   return (high << 4) | low;
 }
 
+function validateUuidShape(value: string): void {
+  if (value.length !== 36) {
+    throw new BebopRuntimeError("UUID must use canonical 36-character form");
+  }
+  if (
+    value.charCodeAt(8) !== 45 ||
+    value.charCodeAt(13) !== 45 ||
+    value.charCodeAt(18) !== 45 ||
+    value.charCodeAt(23) !== 45
+  ) {
+    throw new BebopRuntimeError("UUID has invalid delimiter positions");
+  }
+}
+
+export function encodeUuidBytes(value: string): Uint8Array {
+  validateUuidShape(value);
+  const bytes = new Uint8Array(16);
+  for (let index = 0; index < bytes.length; index++) {
+    bytes[index] = uuidByte(value, uuidByteOffsets[index]!);
+  }
+  return bytes;
+}
+
+export function readUuidBytes(buffer: Uint8Array, start: number): BebopUUID {
+  let s = byteToHex[buffer[start]!]!;
+  s += byteToHex[buffer[start + 1]!]!;
+  s += byteToHex[buffer[start + 2]!]!;
+  s += byteToHex[buffer[start + 3]!]!;
+  s += guidDelimiter;
+  s += byteToHex[buffer[start + 4]!]!;
+  s += byteToHex[buffer[start + 5]!]!;
+  s += guidDelimiter;
+  s += byteToHex[buffer[start + 6]!]!;
+  s += byteToHex[buffer[start + 7]!]!;
+  s += guidDelimiter;
+  s += byteToHex[buffer[start + 8]!]!;
+  s += byteToHex[buffer[start + 9]!]!;
+  s += guidDelimiter;
+  s += byteToHex[buffer[start + 10]!]!;
+  s += byteToHex[buffer[start + 11]!]!;
+  s += byteToHex[buffer[start + 12]!]!;
+  s += byteToHex[buffer[start + 13]!]!;
+  s += byteToHex[buffer[start + 14]!]!;
+  s += byteToHex[buffer[start + 15]!]!;
+  return s;
+}
+
 export const BebopUUID = {
   readFrom(reader: BebopReader): BebopUUID {
     const start = reader.index;
     reader.skip(16);
     const buffer = reader.buffer;
 
-    let s = byteToHex[buffer[start]!]!;
-    s += byteToHex[buffer[start + 1]!]!;
-    s += byteToHex[buffer[start + 2]!]!;
-    s += byteToHex[buffer[start + 3]!]!;
-    s += guidDelimiter;
-    s += byteToHex[buffer[start + 4]!]!;
-    s += byteToHex[buffer[start + 5]!]!;
-    s += guidDelimiter;
-    s += byteToHex[buffer[start + 6]!]!;
-    s += byteToHex[buffer[start + 7]!]!;
-    s += guidDelimiter;
-    s += byteToHex[buffer[start + 8]!]!;
-    s += byteToHex[buffer[start + 9]!]!;
-    s += guidDelimiter;
-    s += byteToHex[buffer[start + 10]!]!;
-    s += byteToHex[buffer[start + 11]!]!;
-    s += byteToHex[buffer[start + 12]!]!;
-    s += byteToHex[buffer[start + 13]!]!;
-    s += byteToHex[buffer[start + 14]!]!;
-    s += byteToHex[buffer[start + 15]!]!;
-    return s;
+    return readUuidBytes(buffer, start);
   },
 
   writeInto(writer: BebopWriter, value: BebopUUID): void {
-    if (value.length !== 36) {
-      throw new BebopRuntimeError("UUID must use canonical 36-character form");
-    }
-    if (
-      value.charCodeAt(8) !== 45 ||
-      value.charCodeAt(13) !== 45 ||
-      value.charCodeAt(18) !== 45 ||
-      value.charCodeAt(23) !== 45
-    ) {
-      throw new BebopRuntimeError("UUID has invalid delimiter positions");
-    }
-
+    validateUuidShape(value);
     for (const offset of uuidByteOffsets) {
       writer.writeByte(uuidByte(value, offset));
     }

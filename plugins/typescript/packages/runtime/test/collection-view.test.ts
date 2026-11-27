@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { BebopViewReader, BebopWriter } from "../src/index.js";
+import { BebopUUID, BebopViewReader, BebopWriter } from "../src/index.js";
 
 function strings(values: readonly string[]): Uint8Array {
   const writer = new BebopWriter();
@@ -81,8 +81,7 @@ describe("collection views", () => {
       (cursor, value) => cursor.writeStringBody(value));
     let decodedValues = 0;
     const view = new BebopViewReader(writer.toArray()).readMapView(
-      "string", undefined, undefined,
-      cursor => cursor.readStringBodyView(),
+      "string", undefined,
       cursor => {
         decodedValues++;
         return cursor.readStringBody();
@@ -95,5 +94,75 @@ describe("collection views", () => {
     expect(view.get("\u0000b")).toBe("zero");
     expect(decodedValues).toBe(1);
     expect([...view].map(([key]) => key.string)).toEqual(["\u0000b", "a", "z"]);
+  });
+
+  test("looks up dense signed keys and sparse keys in the same view API", () => {
+    for (const entries of [
+      new Map([[1, 30], [-1, 10], [0, 20]]),
+      new Map([[5, 30], [-9, 10], [0, 20]]),
+      new Map([[-0x8000_0000, 10], [0, 20], [0x7fff_ffff, 30]]),
+    ]) {
+      const writer = new BebopWriter();
+      writer.writeDynamicMap(entries, "scalar", 4, 1,
+        (cursor, key) => cursor.writeInt32(key),
+        (cursor, value) => cursor.writeByte(value));
+      const view = new BebopViewReader(writer.toArray()).readMapView("int32", 1, cursor => cursor.readByte());
+      for (const [key, value] of entries) {
+        expect(view.get(key)).toBe(value);
+      }
+      expect(view.has(9)).toBe(false);
+      expect(view.has(0.5)).toBe(false);
+    }
+  });
+
+  test("compares wide signed keys before their low bits and rejects out-of-range queries", () => {
+    const entries = new Map([
+      [-(1n << 127n), 10],
+      [-2n, 20],
+      [0n, 30],
+      [0x8000_0000n, 40],
+      [1n << 80n, 50],
+      [(1n << 127n) - 1n, 60],
+    ]);
+    const writer = new BebopWriter();
+    writer.writeDynamicMap(entries, "scalar", 16, 1,
+      (cursor, key) => cursor.writeInt128(key),
+      (cursor, value) => cursor.writeByte(value));
+    const view = new BebopViewReader(writer.toArray()).readMapView("int128", 1, cursor => cursor.readByte());
+    for (const [key, value] of entries) {
+      expect(view.get(key)).toBe(value);
+    }
+    expect(view.has(1n << 128n)).toBe(false);
+    expect(view.has(-(1n << 129n))).toBe(false);
+  });
+
+  test("looks up UUIDs directly in their wire byte order", () => {
+    const tail = "-24af-24af-24af-0123456789ab";
+    const a = "a0000000" + tail;
+    const b = "a0000001" + tail;
+    const writer = new BebopWriter();
+    writer.writeDynamicMap(new Map([[b, 2], [a, 1]]), "uuid", 16, 1,
+      (cursor, key) => BebopUUID.writeInto(cursor, key),
+      (cursor, value) => cursor.writeByte(value));
+    const view = new BebopViewReader(writer.toArray()).readMapView("uuid", 1, cursor => cursor.readByte());
+    expect(view.get(a.toUpperCase())).toBe(1);
+    expect(view.get("a0000002" + tail)).toBeUndefined();
+    expect([...view]).toEqual([[a, 1], [b, 2]]);
+  });
+
+  test("checks the full UTF-8 key including long prefixes and embedded NUL bytes", () => {
+    const prefix = "東京".repeat(100) + "\0";
+    const a = prefix + "a";
+    const b = prefix + "a😀";
+    const writer = new BebopWriter();
+    writer.writeDynamicMap(new Map([[a, 10], [b, 20]]), "string", undefined, 1,
+      (cursor, key) => cursor.writeStringBody(key),
+      (cursor, value) => cursor.writeByte(value));
+    const view = new BebopViewReader(writer.toArray()).readMapView("string", 1, cursor => cursor.readByte());
+    expect(view.get(b)).toBe(20);
+    expect(view.has(prefix)).toBe(false);
+    expect(view.has(a + "\0")).toBe(false);
+    const [key] = [...view][0]!;
+    expect(view.get(key)).toBe(10);
   });
 });

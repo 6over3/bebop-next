@@ -381,7 +381,7 @@ export class CallHeaderView {
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
   }
 
   get cursor(): bigint | undefined {
@@ -401,7 +401,7 @@ export class CallHeaderView {
       }
       const _slot2 = message.field(3);
       if (_slot2 !== undefined) {
-        reader.readViewSlot(_slot2, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+        reader.readViewSlot(_slot2, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
       }
       const _slot3 = message.field(4);
       if (_slot3 !== undefined) {
@@ -622,7 +622,7 @@ export class RpcErrorView {
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
   }
 
   static readFrom(reader: BebopViewReader): RpcErrorView {
@@ -638,7 +638,7 @@ export class RpcErrorView {
       }
       const _slot8 = message.field(3);
       if (_slot8 !== undefined) {
-        reader.readViewSlot(_slot8, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+        reader.readViewSlot(_slot8, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
       }
     }
     return new RpcErrorView(message);
@@ -814,7 +814,7 @@ export class TrailingMetadataView {
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 1, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 1, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
   }
 
   static readFrom(reader: BebopViewReader): TrailingMetadataView {
@@ -822,7 +822,7 @@ export class TrailingMetadataView {
     if (reader.validates) {
       const _slot11 = message.field(1);
       if (_slot11 !== undefined) {
-        reader.readViewSlot(_slot11, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+        reader.readViewSlot(_slot11, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
       }
     }
     return new TrailingMetadataView(message);
@@ -1568,7 +1568,7 @@ export class BatchRequestView {
   get metadata(): BebopMapView<BebopStringView, BebopStringView> {
     const slot = this.#boundaries.field(1, 0, undefined, 0);
     const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
+    return reader.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
   }
 
   static readFrom(reader: BebopViewReader): BatchRequestView {
@@ -1585,7 +1585,7 @@ export class BatchRequestView {
     const table = reader.readBoundaries(2);
     if (reader.validates) {
       reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipArray((_r) => _r.skipNestedView(BatchCallView)));
-      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
     }
     return table;
   }
@@ -1718,7 +1718,7 @@ export class BatchSuccessView {
   get metadata(): BebopMapView<BebopStringView, BebopStringView> {
     const slot = this.#boundaries.field(1, 0, undefined, 0);
     const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
+    return reader.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
   }
 
   static readFrom(reader: BebopViewReader): BatchSuccessView {
@@ -1735,7 +1735,7 @@ export class BatchSuccessView {
     const table = reader.readBoundaries(2);
     if (reader.validates) {
       reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipArray((_r) => _r.skip(_r.remaining)));
-      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
     }
     return table;
   }
@@ -2267,7 +2267,7 @@ export class FutureDispatchRequestView {
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 4, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 4, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
   }
 
   get deadline(): BebopTimestamp | undefined {
@@ -2295,7 +2295,7 @@ export class FutureDispatchRequestView {
       }
       const _slot31 = message.field(4);
       if (_slot31 !== undefined) {
-        reader.readViewSlot(_slot31, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+        reader.readViewSlot(_slot31, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
       }
       const _slot32 = message.field(5);
       if (_slot32 !== undefined) {
@@ -2806,7 +2806,7 @@ export class FutureSuccessView {
   get metadata(): BebopMapView<BebopStringView, BebopStringView> {
     const slot = this.#boundaries.field(1, 0, undefined, 0);
     const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
+    return reader.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
   }
 
   static readFrom(reader: BebopViewReader): FutureSuccessView {
@@ -2823,7 +2823,7 @@ export class FutureSuccessView {
     const table = reader.readBoundaries(2);
     if (reader.validates) {
       reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skip(_r.remaining));
-      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
     }
     return table;
   }

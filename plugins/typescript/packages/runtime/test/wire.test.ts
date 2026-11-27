@@ -154,8 +154,8 @@ describe("Bebop wire primitives", () => {
       )).toThrow("map keys must be strictly increasing");
 
       const view = new BebopViewReader(bytes);
-      expect(() => view.readMapView("scalar", 1, 1,
-        (entry) => entry.readByte(), (entry) => entry.readByte(),
+      expect(() => view.readMapView("byte", 1,
+        (entry) => entry.readByte(),
       )).toThrow("map keys must be strictly increasing");
     }
   });

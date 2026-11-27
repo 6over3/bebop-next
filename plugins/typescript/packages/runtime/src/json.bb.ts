@@ -579,7 +579,7 @@ export class Value_MapView {
   }
 
   get fields(): BebopMapView<BebopStringView, ValueView> | undefined {
-    return readMessageField(this.message, 1, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
+    return readMessageField(this.message, 1, (_r) => _r.readMapView("string", undefined, (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
   }
 
   static readFrom(reader: BebopViewReader): Value_MapView {
@@ -587,7 +587,7 @@ export class Value_MapView {
     if (reader.validates) {
       const _slot6 = message.field(1);
       if (_slot6 !== undefined) {
-        reader.readViewSlot(_slot6, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
+        reader.readViewSlot(_slot6, (_r) => _r.readMapView("string", undefined, (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
       }
     }
     return new Value_MapView(message);
@@ -1005,7 +1005,7 @@ export class ObjectView {
   }
 
   get fields(): BebopMapView<BebopStringView, ValueView> | undefined {
-    return readMessageField(this.message, 1, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
+    return readMessageField(this.message, 1, (_r) => _r.readMapView("string", undefined, (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
   }
 
   static readFrom(reader: BebopViewReader): ObjectView {
@@ -1013,7 +1013,7 @@ export class ObjectView {
     if (reader.validates) {
       const _slot9 = message.field(1);
       if (_slot9 !== undefined) {
-        reader.readViewSlot(_slot9, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
+        reader.readViewSlot(_slot9, (_r) => _r.readMapView("string", undefined, (_r) => _r.readNestedView(ValueView), (_r) => _r.skipNestedView(ValueView)));
       }
     }
     return new ObjectView(message);

@@ -242,7 +242,7 @@ export class CodeGeneratorRequestView {
   }
 
   get hostOptions(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 5, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 5, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
   }
 
   static readFrom(reader: BebopViewReader): CodeGeneratorRequestView {
@@ -266,7 +266,7 @@ export class CodeGeneratorRequestView {
       }
       const _slot4 = message.field(5);
       if (_slot4 !== undefined) {
-        reader.readViewSlot(_slot4, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+        reader.readViewSlot(_slot4, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
       }
     }
     return new CodeGeneratorRequestView(message);

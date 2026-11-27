@@ -1716,7 +1716,7 @@ export class DecoratorUsageView {
   }
 
   get exportData(): BebopMapView<BebopStringView, LiteralValueView> | undefined {
-    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readNestedView(LiteralValueView), (_r) => _r.skipNestedView(LiteralValueView)));
+    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, (_r) => _r.readNestedView(LiteralValueView), (_r) => _r.skipNestedView(LiteralValueView)));
   }
 
   static readFrom(reader: BebopViewReader): DecoratorUsageView {
@@ -1732,7 +1732,7 @@ export class DecoratorUsageView {
       }
       const _slot20 = message.field(3);
       if (_slot20 !== undefined) {
-        reader.readViewSlot(_slot20, (_r) => _r.readMapView("string", undefined, undefined, (_r) => _r.readStringBodyView(), (_r) => _r.readNestedView(LiteralValueView), (_r) => _r.skipNestedView(LiteralValueView)));
+        reader.readViewSlot(_slot20, (_r) => _r.readMapView("string", undefined, (_r) => _r.readNestedView(LiteralValueView), (_r) => _r.skipNestedView(LiteralValueView)));
       }
     }
     return new DecoratorUsageView(message);

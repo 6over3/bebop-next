@@ -1,4 +1,4 @@
-import { compareKeyBytes, compareKeys, orderKey, type BebopColumn, type BebopKeyOrder, type BebopWireKey } from "./boundary.js";
+import { compareKeyBytes, type BebopColumn, type BebopWireKey } from "./boundary.js";
 import { BebopRuntimeError } from "./error.js";
 import { BebopMessageView } from "./message.js";
 import {
@@ -9,7 +9,7 @@ import {
   type BebopReaderOptions,
   type ResolvedBebopReaderOptions,
 } from "./wire.js";
-import { BebopUUID, type BebopUUID as BebopUUIDValue } from "./uuid.js";
+import { BebopUUID, encodeUuidBytes, readUuidBytes, type BebopUUID as BebopUUIDValue } from "./uuid.js";
 
 /** A validated UTF-8 value that remains backed by the encoded input. */
 export class BebopStringView {
@@ -166,33 +166,24 @@ export class BebopViewReader extends BebopReader {
     return new ArrayView(this.encodedFrom(start), column, decode, this.context);
   }
 
-  readMapView<Key extends BebopWireKey | BebopStringView, Value>(
-    kind: BebopKeyOrder,
-    keySize: number | undefined,
+  readMapView<Kind extends keyof MapKeys, Value>(
+    kind: Kind,
     valueSize: number | undefined,
-    decodeKey: ViewDecoder<Key>,
     decodeValue: ViewDecoder<Value>,
     skipValue: ViewDecoder<void> = (reader) => { decodeValue(reader); },
-  ): BebopMapView<Key, Value> {
+  ): BebopMapView<MapKeys[Kind], Value> {
     const start = this.position;
     const count = this.readCollectionCount();
-    const keys = this.readColumn(count, keySize);
+    const key = mapKeys[kind];
+    const keys = this.readColumn(count, key.width);
     const values = this.readColumn(count, valueSize);
     if (this.validates) {
-      const keyReader = new ColumnReader(keys, this.options, this.nestingDepth);
-      let previous: ReturnType<typeof viewKey> | undefined;
-      for (let i = 0; i < count; i++) {
-        const key = viewKey(keyReader.readSlotAt(i, decodeKey), kind);
-        if (previous !== undefined && compareKeys(previous, key) >= 0) {
-          throw new BebopRuntimeError("map keys must be strictly increasing");
-        }
-        previous = key;
-      }
+      key.validate(keys);
       if (valueSize === undefined) {
         this.validateColumn(values, skipValue);
       }
     }
-    return new MapView(this.encodedFrom(start), keys, values, decodeKey, decodeValue, kind, this.context);
+    return new MapView(this.encodedFrom(start), keys, values, key, decodeValue, this.context);
   }
 
   skipArray(skip: ViewDecoder<void>, elementSize?: number): void {
@@ -281,61 +272,26 @@ export interface BebopMapView<Key, Value> extends Iterable<readonly [Key, Value]
 }
 
 class MapView<Key extends BebopWireKey | BebopStringView, Value> implements BebopMapView<Key, Value> {
+  private search?: (key: SearchKey<Key>) => number | undefined;
+
   constructor(
     readonly encoded: Uint8Array,
     private readonly keys: BebopColumn,
     private readonly values: BebopColumn,
-    private readonly decodeKey: ViewDecoder<Key>,
+    private readonly key: MapKeyCodec<Key>,
     private readonly decodeValue: ViewDecoder<Value>,
-    private readonly kind: BebopKeyOrder,
     private readonly context: BebopViewContext,
   ) {}
 
   get size(): number { return this.keys.count; }
-
-  private keyAt(index: number): Key {
-    return readColumnSlot(this.keys, index, this.decodeKey, this.context);
-  }
 
   private valueAt(index: number): Value {
     return readColumnSlot(this.values, index, this.decodeValue, this.context);
   }
 
   private find(key: SearchKey<Key>): number | undefined {
-    if (this.size === 0) {
-      return undefined;
-    }
-    const target = viewKey(key, this.kind);
-    if (this.kind === "string" && target instanceof Uint8Array) {
-      return this.search(index => {
-        const start = this.keys.startAt(index);
-        const end = this.keys.endAt(index, start);
-        return compareKeyBytes(this.keys.payload, start, end - 1, target);
-      });
-    }
-    const reader = new ColumnReader(this.keys, this.context.options, this.context.depth, false);
-    return this.search(index => {
-      const candidate = reader.readSlotAt(index, this.decodeKey);
-      return compareKeys(viewKey(candidate, this.kind), target);
-    });
-  }
-
-  private search(compare: (index: number) => number): number | undefined {
-    let first = 0;
-    let last = this.size;
-    while (first < last) {
-      const middle = first + Math.floor((last - first) / 2);
-      const order = compare(middle);
-      if (order === 0) {
-        return middle;
-      }
-      if (order < 0) {
-        first = middle + 1;
-      } else {
-        last = middle;
-      }
-    }
-    return undefined;
+    const search = this.search ??= this.key.search(this.keys);
+    return search(key);
   }
 
   get(key: SearchKey<Key>): Value | undefined {
@@ -352,7 +308,7 @@ class MapView<Key extends BebopWireKey | BebopStringView, Value> implements Bebo
 
   *[Symbol.iterator](): Iterator<readonly [Key, Value]> {
     for (let index = 0; index < this.size; index++) {
-      yield [this.keyAt(index), this.valueAt(index)] as const;
+      yield [this.key.read(this.keys, index), this.valueAt(index)] as const;
     }
   }
 
@@ -361,11 +317,285 @@ class MapView<Key extends BebopWireKey | BebopStringView, Value> implements Bebo
   }
 }
 
-function viewKey(key: BebopWireKey | BebopStringView, kind: BebopKeyOrder): ReturnType<typeof orderKey> {
-  if (key instanceof BebopStringView) {
-    return key.bytes;
+type MapKeyCodec<Key> = {
+  readonly width: number | undefined;
+  read(keys: BebopColumn, index: number): Key;
+  validate(keys: BebopColumn): void;
+  search(keys: BebopColumn): (key: SearchKey<Key>) => number | undefined;
+};
+
+function fixedMapKey<Key extends number | bigint | boolean>(
+  width: number, load: (wire: DataView, offset: number) => Key,
+  searchSparse?: (wire: DataView, count: number) => (key: SearchKey<Key>) => number | undefined,
+): MapKeyCodec<Key> {
+  return {
+    width,
+    read(keys, index) {
+      return load(keys.view, index * width);
+    },
+    validate(keys) {
+      if (keys.count < 2) {
+        return;
+      }
+      const wire = keys.view;
+      let previous = load(wire, 0);
+      for (let index = 1; index < keys.count; index++) {
+        const key = load(wire, index * width);
+        if (previous >= key) {
+          throw new BebopRuntimeError("map keys must be strictly increasing");
+        }
+        previous = key;
+      }
+    },
+    search(keys) {
+      const count = keys.count;
+      if (count === 0) {
+        return () => undefined;
+      }
+      const wire = keys.view;
+      const first = load(wire, 0);
+      const last = load(wire, (count - 1) * width);
+      if (typeof first === "number" && typeof last === "number" && last - first === count - 1) {
+        return (key) => {
+          if (typeof key !== "number") {
+            return undefined;
+          }
+          const position = key - first;
+          if (Number.isInteger(position) && position >= 0 && position < count) {
+            return position;
+          }
+          return undefined;
+        };
+      }
+      if (typeof first === "bigint" && typeof last === "bigint" && last - first === BigInt(count - 1)) {
+        return (key) => {
+          if (typeof key === "bigint" && key >= first && key <= last) {
+            return Number(key - first);
+          }
+          return undefined;
+        };
+      }
+      if (searchSparse !== undefined) {
+        return searchSparse(wire, count);
+      }
+      return (key) => {
+        let lower = 0;
+        let upper = count;
+        while (lower < upper) {
+          const middle = lower + ((upper - lower) >>> 1);
+          const candidate = load(wire, middle * width);
+          if (candidate === key) {
+            return middle;
+          }
+          if (candidate < key) {
+            lower = middle + 1;
+          } else {
+            upper = middle;
+          }
+        }
+        return undefined;
+      };
+    },
+  };
+}
+
+function wideMapKey(width: 8 | 16, signed: boolean): MapKeyCodec<bigint> {
+  function load(wire: DataView, offset: number): bigint {
+    if (width === 8) {
+      if (signed) return wire.getBigInt64(offset, true);
+      return wire.getBigUint64(offset, true);
+    }
+    const high = signed ? wire.getBigInt64(offset + 8, true) : wire.getBigUint64(offset + 8, true);
+    return (high << 64n) | wire.getBigUint64(offset, true);
   }
-  return orderKey(key, kind);
+
+  return fixedMapKey(width, load, (wire, count) => {
+    const highOffset = width - 4;
+    return (key) => {
+      const high = key >> BigInt(highOffset * 8);
+      const limit = signed ? 0x8000_0000n : 0x1_0000_0000n;
+      if (high >= limit || high < (signed ? -limit : 0n)) {
+        return undefined;
+      }
+      const mostSignificant = Number(high);
+      const low = Number(BigInt.asUintN(32, key));
+      let middleLow = 0;
+      let middleHigh = 0;
+      if (width === 16) {
+        middleLow = Number(BigInt.asUintN(32, key >> 32n));
+        middleHigh = Number(BigInt.asUintN(32, key >> 64n));
+      }
+      return searchKeyColumn(count, (index) => {
+        const offset = index * width;
+        const at = offset + highOffset;
+        let difference = (signed ? wire.getInt32(at, true) : wire.getUint32(at, true)) - mostSignificant;
+        if (difference === 0 && width === 16) {
+          difference = wire.getUint32(offset + 8, true) - middleHigh;
+          if (difference === 0) {
+            difference = wire.getUint32(offset + 4, true) - middleLow;
+          }
+        }
+        if (difference !== 0) {
+          return difference;
+        }
+        return wire.getUint32(offset, true) - low;
+      });
+    };
+  });
+}
+
+const stringMapKey: MapKeyCodec<BebopStringView> = {
+  width: undefined,
+  read(keys, index) {
+    const start = keys.startAt(index);
+    return new BebopStringView(keys.payload.subarray(start, keys.endAt(index, start) - 1), false);
+  },
+  validate(keys) {
+    let previousStart = 0;
+    let previousEnd = 0;
+    for (let index = 0; index < keys.count; index++) {
+      const start = keys.startAt(index);
+      const end = keys.endAt(index, start) - 1;
+      if (end < start || keys.payload[end] !== 0) {
+        throw new BebopRuntimeError("string missing NUL terminator");
+      }
+      validateUtf8(keys.payload, start, end);
+      if (index > 0 && compareKeyBytes(keys.payload, start, end, keys.payload, previousStart, previousEnd) <= 0) {
+        throw new BebopRuntimeError("map keys must be strictly increasing");
+      }
+      previousStart = start;
+      previousEnd = end;
+    }
+  },
+  search(keys) {
+    const find = byteMapSearch(keys, 1);
+    return (key) => {
+      if (typeof key !== "string") {
+        return find(key.bytes, key.bytes.length);
+      }
+      const encoded = mapKeyEncoder.encodeInto(key, mapKeyScratch);
+      if (encoded.read === key.length) {
+        return find(mapKeyScratch, encoded.written);
+      }
+      const bytes = mapKeyEncoder.encode(key);
+      return find(bytes, bytes.length);
+    };
+  },
+};
+
+const uuidMapKey: MapKeyCodec<BebopUUIDValue> = {
+  width: 16,
+  read(keys, index) {
+    return readUuidBytes(keys.payload, index * 16);
+  },
+  validate(keys) {
+    const data = keys.payload;
+    for (let index = 1; index < keys.count; index++) {
+      const start = index * 16;
+      if (compareKeyBytes(data, start, start + 16, data, start - 16, start) <= 0) {
+        throw new BebopRuntimeError("map keys must be strictly increasing");
+      }
+    }
+  },
+  search(keys) {
+    if (keys.count === 0) {
+      return () => undefined;
+    }
+    const find = byteMapSearch(keys, 0);
+    return (key) => find(encodeUuidBytes(key), 16);
+  },
+};
+
+const mapKeyEncoder = new TextEncoder();
+const mapKeyScratch = new Uint8Array(256);
+
+function byteMapSearch(
+  keys: BebopColumn, suffixBytes: number,
+): (target: Uint8Array, length: number) => number | undefined {
+  const count = keys.count;
+  if (count === 0) {
+    return () => undefined;
+  }
+  const data = keys.payload;
+  const wire = keys.view;
+  const last = keys.boundaryAt(count - 1);
+  const limit = Math.min(keys.boundaryAt(1), data.length - last) - suffixBytes;
+  let prefix = 0;
+  while (prefix < limit && data[prefix] === data[last + prefix]) {
+    prefix++;
+  }
+  return (target, length) => {
+    if (length < prefix || compareKeyBytes(data, 0, prefix, target, 0, prefix) !== 0) {
+      return undefined;
+    }
+    let firstWord: number | undefined;
+    if (length >= prefix + 4) {
+      firstWord = ((target[prefix]! << 24) | (target[prefix + 1]! << 16)
+        | (target[prefix + 2]! << 8) | target[prefix + 3]!) >>> 0;
+    }
+    return searchKeyColumn(count, (index) => {
+      const start = keys.boundaryAt(index) + prefix;
+      const end = keys.boundaryAt(index + 1) - suffixBytes;
+      if (firstWord !== undefined && end >= start + 4) {
+        const order = wire.getUint32(start) - firstWord;
+        if (order !== 0) {
+          return order;
+        }
+        return compareKeyBytes(data, start + 4, end, target, prefix + 4, length);
+      }
+      return compareKeyBytes(data, start, end, target, prefix, length);
+    });
+  };
+}
+
+type MapKeys = {
+  bool: boolean;
+  byte: number;
+  int8: number;
+  int16: number;
+  uint16: number;
+  int32: number;
+  uint32: number;
+  int64: bigint;
+  uint64: bigint;
+  int128: bigint;
+  uint128: bigint;
+  string: BebopStringView;
+  uuid: BebopUUIDValue;
+};
+
+const mapKeys: { [Kind in keyof MapKeys]: MapKeyCodec<MapKeys[Kind]> } = {
+  bool: fixedMapKey(1, (wire, offset) => wire.getUint8(offset) !== 0),
+  byte: fixedMapKey(1, (wire, offset) => wire.getUint8(offset)),
+  int8: fixedMapKey(1, (wire, offset) => wire.getInt8(offset)),
+  int16: fixedMapKey(2, (wire, offset) => wire.getInt16(offset, true)),
+  uint16: fixedMapKey(2, (wire, offset) => wire.getUint16(offset, true)),
+  int32: fixedMapKey(4, (wire, offset) => wire.getInt32(offset, true)),
+  uint32: fixedMapKey(4, (wire, offset) => wire.getUint32(offset, true)),
+  int64: wideMapKey(8, true),
+  uint64: wideMapKey(8, false),
+  int128: wideMapKey(16, true),
+  uint128: wideMapKey(16, false),
+  string: stringMapKey,
+  uuid: uuidMapKey,
+};
+
+function searchKeyColumn(count: number, compare: (index: number) => number): number | undefined {
+  let lower = 0;
+  let upper = count;
+  while (lower < upper) {
+    const middle = lower + ((upper - lower) >>> 1);
+    const order = compare(middle);
+    if (order === 0) {
+      return middle;
+    }
+    if (order < 0) {
+      lower = middle + 1;
+    } else {
+      upper = middle;
+    }
+  }
+  return undefined;
 }
 
 function readSlot<Value>(

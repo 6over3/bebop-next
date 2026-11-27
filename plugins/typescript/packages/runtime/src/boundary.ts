@@ -29,23 +29,25 @@ export class BebopColumn {
     if (!Number.isInteger(index) || index < 0 || index >= this.count) {
       throw new BebopRuntimeError("slot index is out of bounds");
     }
+    return this.boundaryAt(index);
+  }
+
+  /** Returns a boundary in a validated column. The index may equal the count. */
+  boundaryAt(index: number): number {
     if (this.stride !== undefined) {
       return index * this.stride;
     }
     if (index === 0) {
       return 0;
     }
+    if (index === this.count) {
+      return this.payload.length;
+    }
     return this.offsets!.getUint32((index - 1) * 4, true);
   }
 
   endAt(index: number, start: number): number {
-    if (this.stride !== undefined) {
-      return start + this.stride;
-    }
-    let end = this.payload.length;
-    if (index + 1 < this.count) {
-      end = this.offsets!.getUint32(index * 4, true);
-    }
+    const end = this.boundaryAt(index + 1);
     if (start > end || end > this.payload.length) {
       throw new BebopRuntimeError("invalid slot boundary");
     }
@@ -116,13 +118,15 @@ export function compareKeys(left: OrderedKey, right: OrderedKey): number {
 
 export function compareKeyBytes(
   left: Uint8Array, start: number, end: number, right: Uint8Array,
+  rightStart = 0, rightEnd = right.length,
 ): number {
-  const length = Math.min(end - start, right.length);
+  const rightLength = rightEnd - rightStart;
+  const length = Math.min(end - start, rightLength);
   for (let i = 0; i < length; i++) {
-    const difference = left[start + i]! - right[i]!;
+    const difference = left[start + i]! - right[rightStart + i]!;
     if (difference !== 0) {
       return difference;
     }
   }
-  return end - start - right.length;
+  return end - start - rightLength;
 }

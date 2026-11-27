@@ -1642,11 +1642,13 @@ function viewReadExpression(type: TypeDescriptor, reader: string, imports: Impor
     case TypeKind.MAP: {
       const key = required(type.mapKey, "map missing key");
       const value = required(type.mapValue, "map missing value");
+      const keyKind = Object.entries(TypeKind).find(([, kind]) => kind === key.kind)?.[0];
+      if (keyKind === undefined) {
+        throw new CodegenError("map missing key kind");
+      }
       const argumentsList = [
-        wireKeyOrder(key),
-        String(viewElementSize(key, imports)),
+        JSON.stringify(keyKind.toLowerCase()),
         String(viewElementSize(value, imports)),
-        `(_r) => ${viewReadExpression(key, "_r", imports, true)}`,
         `(_r) => ${viewReadExpression(value, "_r", imports, true)}`,
         `(_r) => ${viewSkipExpression(value, "_r", imports, true)}`,
       ];
