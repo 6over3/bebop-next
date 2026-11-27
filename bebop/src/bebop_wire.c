@@ -3731,11 +3731,10 @@ static inline size_t bebop__map_match_first(uint64_t match)
 #endif
 }
 
-// Triangular probing sequence: 0, 1, 3, 6, 10, 15, ...
-// probe(i) = i * (i + 1) / 2
+// Triangular offsets in groups of control bytes.
 static inline size_t bebop__map_probe_offset(size_t i)
 {
-  return (i * (i + 1)) / 2;
+  return ((i * (i + 1)) / 2) * BEBOP_MAP_GROUP_SIZE;
 }
 
 static bool bebop__map_grow(Bebop_Map* m);
@@ -3756,14 +3755,12 @@ void* bebop_map_get(const Bebop_Map* m, const void* key)
 
   const uint64_t h = m->hash(key);
   const int8_t h2 = H2(h);
-  const size_t mask = m->capacity - 1;
-  const size_t start = H1(h) & mask;
-  const size_t max_probes = m->capacity / BEBOP_MAP_GROUP_SIZE + 2;
+  const size_t mask = (m->capacity - 1) & ~(size_t)(BEBOP_MAP_GROUP_SIZE - 1);
+  const size_t start = (size_t)H1(h);
+  const size_t max_probes = m->capacity / BEBOP_MAP_GROUP_SIZE;
 
   for (size_t probe = 0; probe < max_probes; probe++) {
-    size_t group_start = (start + bebop__map_probe_offset(probe)) & mask;
-    // Align to group boundary
-    group_start &= ~(size_t)(BEBOP_MAP_GROUP_SIZE - 1);
+    const size_t group_start = (start + bebop__map_probe_offset(probe)) & mask;
 
     uint64_t ctrl_word;
     memcpy(&ctrl_word, m->ctrl + group_start, sizeof(ctrl_word));
@@ -3802,15 +3799,14 @@ bool bebop_map_set(Bebop_Map* m, void* key, void* value)
 
   const uint64_t h = m->hash(key);
   const int8_t h2 = H2(h);
-  const size_t mask = m->capacity - 1;
-  const size_t start = H1(h) & mask;
-  const size_t max_probes = m->capacity / BEBOP_MAP_GROUP_SIZE + 2;
+  const size_t mask = (m->capacity - 1) & ~(size_t)(BEBOP_MAP_GROUP_SIZE - 1);
+  const size_t start = (size_t)H1(h);
+  const size_t max_probes = m->capacity / BEBOP_MAP_GROUP_SIZE;
 
   size_t insert_idx = SIZE_MAX;
 
   for (size_t probe = 0; probe < max_probes; probe++) {
-    size_t group_start = (start + bebop__map_probe_offset(probe)) & mask;
-    group_start &= ~(size_t)(BEBOP_MAP_GROUP_SIZE - 1);
+    const size_t group_start = (start + bebop__map_probe_offset(probe)) & mask;
 
     uint64_t ctrl_word;
     memcpy(&ctrl_word, m->ctrl + group_start, sizeof(ctrl_word));
@@ -3865,13 +3861,12 @@ bool bebop_map_remove(Bebop_Map* m, const void* key)
 
   const uint64_t h = m->hash(key);
   const int8_t h2 = H2(h);
-  const size_t mask = m->capacity - 1;
-  const size_t start = H1(h) & mask;
-  const size_t max_probes = m->capacity / BEBOP_MAP_GROUP_SIZE + 2;
+  const size_t mask = (m->capacity - 1) & ~(size_t)(BEBOP_MAP_GROUP_SIZE - 1);
+  const size_t start = (size_t)H1(h);
+  const size_t max_probes = m->capacity / BEBOP_MAP_GROUP_SIZE;
 
   for (size_t probe = 0; probe < max_probes; probe++) {
-    size_t group_start = (start + bebop__map_probe_offset(probe)) & mask;
-    group_start &= ~(size_t)(BEBOP_MAP_GROUP_SIZE - 1);
+    const size_t group_start = (start + bebop__map_probe_offset(probe)) & mask;
 
     uint64_t ctrl_word;
     memcpy(&ctrl_word, m->ctrl + group_start, sizeof(ctrl_word));
