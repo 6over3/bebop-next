@@ -7,12 +7,29 @@ export const maxWireSize = 0xffff_ffff;
 export class BebopColumn {
   private dataView: DataView | undefined;
 
+  /** Returns a boundary in a validated column. The index may equal the count. */
+  readonly boundaryAt: (index: number) => number;
+
   constructor(
     readonly count: number,
     readonly payload: Uint8Array,
-    private readonly stride: number | undefined,
+    stride: number | undefined,
     private readonly offsets?: DataView,
-  ) {}
+  ) {
+    if (stride !== undefined) {
+      this.boundaryAt = (index) => index * stride;
+    } else {
+      this.boundaryAt = (index) => {
+        if (index === 0) {
+          return 0;
+        }
+        if (index === count) {
+          return payload.length;
+        }
+        return offsets!.getUint32((index - 1) * 4, true);
+      };
+    }
+  }
 
   get view(): DataView {
     return (this.dataView ??= new DataView(
@@ -30,20 +47,6 @@ export class BebopColumn {
       throw new BebopRuntimeError("slot index is out of bounds");
     }
     return this.boundaryAt(index);
-  }
-
-  /** Returns a boundary in a validated column. The index may equal the count. */
-  boundaryAt(index: number): number {
-    if (this.stride !== undefined) {
-      return index * this.stride;
-    }
-    if (index === 0) {
-      return 0;
-    }
-    if (index === this.count) {
-      return this.payload.length;
-    }
-    return this.offsets!.getUint32((index - 1) * 4, true);
   }
 
   endAt(index: number, start: number): number {
