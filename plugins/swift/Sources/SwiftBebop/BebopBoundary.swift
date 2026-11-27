@@ -84,13 +84,6 @@ public extension BebopMapKey where Self: FixedWidthInteger {
         let width = MemoryLayout<Self>.size
         let count = bytes.count / width
         guard count > 0, let base = bytes.baseAddress else { return nil }
-        let first = Self(littleEndian: base.loadUnaligned(as: Self.self))
-        let last = Self(littleEndian: base.loadUnaligned(fromByteOffset: bytes.count - width, as: Self.self))
-        guard key >= first, key <= last else { return nil }
-        let (span, overflow) = last.subtractingReportingOverflow(first)
-        if !overflow, Int(exactly: span) == count - 1 {
-            return Int(truncatingIfNeeded: key &- first)
-        }
         var index = 0
         var length = count
         while length > 1 {

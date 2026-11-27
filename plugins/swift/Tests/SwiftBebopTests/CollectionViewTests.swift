@@ -132,8 +132,10 @@ import Testing
     #expect(view[1] == nil)
 }
 
-@Test func mapLookupSupportsDenseAndSparseSignedKeys() throws {
+@Test func mapLookupChecksSignedKeysAcrossColumnLengths() throws {
     for map: [Int32: UInt8] in [
+        [:],
+        [-1: 10],
         [-2: 10, -1: 20, 0: 30, 1: 40, 2: 50],
         [Int32.min: 10, -800: 20, 0: 30, 254: 40, Int32.max: 50],
     ] {
@@ -150,6 +152,7 @@ import Testing
         for (key, value) in map {
             #expect(view[key] == value)
         }
+        #expect(view[-3] == nil)
         #expect(view[3] == nil)
     }
 }
