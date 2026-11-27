@@ -988,6 +988,19 @@ static const char* bulk_get_fixed(bebop_type_kind_t kind)
   }
 }
 
+typedef enum {
+  GEN_VIEW_UNVISITED,
+  GEN_VIEW_VISITING,
+  GEN_VIEW_ACYCLIC,
+  GEN_VIEW_GUARDED,
+} gen_view_guard_state_t;
+
+typedef struct {
+  const bebop_descriptor_def_t* definition;
+  gen_view_guard_state_t state;
+  unsigned max_depth;
+} gen_view_guard_t;
+
 typedef struct {
   gen_sb_t out;
   gen_opts_t opts;
@@ -997,12 +1010,16 @@ typedef struct {
   const bebop_descriptor_type_t** fixed_arrays;
   size_t fixed_array_count;
   size_t fixed_array_capacity;
+  gen_view_guard_t* view_guards;
+  size_t view_guard_count;
+  size_t view_guard_capacity;
   const bebop_plugin_request_t* req;
   const bebop_descriptor_schema_t* schema;
   int indent;
   int loop_depth;
   bool is_mutable;
   bool in_step_fn;
+  bool in_view_depth;
   gen_emit_mode_t emit_mode;
   const char* error;
 } gen_ctx_t;
@@ -1018,12 +1035,16 @@ static void ctx_init(gen_ctx_t* ctx, const bebop_plugin_request_t* req)
   ctx->fixed_arrays = NULL;
   ctx->fixed_array_count = 0;
   ctx->fixed_array_capacity = 0;
+  ctx->view_guards = NULL;
+  ctx->view_guard_count = 0;
+  ctx->view_guard_capacity = 0;
   ctx->req = req;
   ctx->schema = NULL;
   ctx->indent = 0;
   ctx->loop_depth = 0;
   ctx->is_mutable = false;
   ctx->in_step_fn = false;
+  ctx->in_view_depth = false;
   ctx->emit_mode = GEN_EMIT_IMPL;
 }
 
@@ -1031,6 +1052,7 @@ static void ctx_free(gen_ctx_t* ctx)
 {
   sb_free(&ctx->out);
   free(ctx->fixed_arrays);
+  free(ctx->view_guards);
 }
 
 GEN_PRINTF(2, 3)
@@ -1832,6 +1854,112 @@ static const char* deprecated_msg(const bebop_descriptor_field_t* f)
     }
   }
   return NULL;
+}
+
+static unsigned definition_view_depth(
+    gen_ctx_t* ctx, const bebop_descriptor_def_t* definition, unsigned depth
+);
+
+static unsigned type_view_depth(gen_ctx_t* ctx, const bebop_descriptor_type_t* type, unsigned depth)
+{
+  if (view_fixed_wire_size(ctx, type) != 0 || type_has_zero_wire_size(ctx, type)) {
+    return 0;
+  }
+  switch (bebop_descriptor_type_kind(type)) {
+    case BEBOP_TYPE_DEFINED:
+      return definition_view_depth(ctx, find_def(ctx, bebop_descriptor_type_fqn(type)), depth);
+    case BEBOP_TYPE_ARRAY:
+    case BEBOP_TYPE_FIXED_ARRAY:
+      return type_view_depth(ctx, bebop_descriptor_type_element(type), depth);
+    case BEBOP_TYPE_MAP:
+      return type_view_depth(ctx, bebop_descriptor_type_value(type), depth);
+    default:
+      return 0;
+  }
+}
+
+static unsigned definition_view_depth(
+    gen_ctx_t* ctx, const bebop_descriptor_def_t* definition, unsigned depth
+)
+{
+  if (!definition) {
+    return 0;
+  }
+  const bebop_def_kind_t kind = bebop_descriptor_def_kind(definition);
+  if (kind != BEBOP_DEF_STRUCT && kind != BEBOP_DEF_MESSAGE && kind != BEBOP_DEF_UNION) {
+    return 0;
+  }
+  size_t index = 0;
+  while (index < ctx->view_guard_count && ctx->view_guards[index].definition != definition) {
+    ++index;
+  }
+  if (index == ctx->view_guard_count) {
+    if (ctx->view_guard_count == ctx->view_guard_capacity) {
+      size_t capacity = ctx->view_guard_capacity * 2;
+      if (capacity == 0) {
+        capacity = 32;
+      }
+      if (capacity > SIZE_MAX / sizeof(gen_view_guard_t)) {
+        gen_oom(SIZE_MAX);
+      }
+      gen_view_guard_t* guards = realloc(ctx->view_guards, capacity * sizeof(*guards));
+      if (!guards) {
+        gen_oom(capacity * sizeof(*guards));
+      }
+      ctx->view_guards = guards;
+      ctx->view_guard_capacity = capacity;
+    }
+    ctx->view_guards[index] =
+        (gen_view_guard_t) {.definition = definition, .state = GEN_VIEW_UNVISITED};
+    ++ctx->view_guard_count;
+  }
+  const gen_view_guard_state_t state = ctx->view_guards[index].state;
+  if (state == GEN_VIEW_VISITING) {
+    return GEN_STACK_DEPTH;
+  }
+  if (state == GEN_VIEW_ACYCLIC || state == GEN_VIEW_GUARDED) {
+    return ctx->view_guards[index].max_depth;
+  }
+  ctx->view_guards[index].state = GEN_VIEW_VISITING;
+  unsigned max_depth = 1;
+  if (depth >= GEN_STACK_DEPTH) {
+    max_depth = GEN_STACK_DEPTH;
+  }
+  if (kind == BEBOP_DEF_UNION) {
+    const uint32_t count = bebop_descriptor_def_branch_count(definition);
+    for (uint32_t i = 0; max_depth < GEN_STACK_DEPTH && i < count; ++i) {
+      const bebop_descriptor_branch_t* branch = bebop_descriptor_def_branch_at(definition, i);
+      const char* fqn = bebop_descriptor_branch_type_ref_fqn(branch);
+      if (!fqn) {
+        fqn = bebop_descriptor_branch_inline_fqn(branch);
+      }
+      const unsigned child_depth = definition_view_depth(ctx, find_def(ctx, fqn), depth + 1);
+      if (child_depth >= max_depth) {
+        max_depth = child_depth + 1;
+      }
+    }
+  } else {
+    const uint32_t count = bebop_descriptor_def_field_count(definition);
+    for (uint32_t i = 0; max_depth < GEN_STACK_DEPTH && i < count; ++i) {
+      const bebop_descriptor_field_t* field = bebop_descriptor_def_field_at(definition, i);
+      if (kind == BEBOP_DEF_MESSAGE && field_is_deprecated(field)) {
+        continue;
+      }
+      const unsigned child_depth =
+          type_view_depth(ctx, bebop_descriptor_field_type(field), depth + 1);
+      if (child_depth >= max_depth) {
+        max_depth = child_depth + 1;
+      }
+    }
+  }
+  if (max_depth >= GEN_STACK_DEPTH) {
+    max_depth = GEN_STACK_DEPTH;
+    ctx->view_guards[index].state = GEN_VIEW_GUARDED;
+  } else {
+    ctx->view_guards[index].state = GEN_VIEW_ACYCLIC;
+  }
+  ctx->view_guards[index].max_depth = max_depth;
+  return max_depth;
 }
 
 static const char* branch_name(const bebop_descriptor_branch_t* b)
@@ -5628,6 +5756,24 @@ static bool is_byte_sequence(const bebop_descriptor_type_t* type)
       && bebop_descriptor_type_kind(bebop_descriptor_type_element(type)) == BEBOP_TYPE_BYTE;
 }
 
+static void emit_nested_view_read(
+    gen_ctx_t* ctx, const char* fqn, const char* output, bool unlikely
+)
+{
+  const char* name = type_name(ctx, fqn);
+  char call[GEN_PATH_SIZE * 2];
+  if (ctx->in_view_depth && definition_view_depth(ctx, find_def(ctx, fqn), 0) >= GEN_STACK_DEPTH) {
+    snprintf(call, sizeof(call), "%s_view_read_depth(rd, %s, view_depth + 1)", name, output);
+  } else {
+    snprintf(call, sizeof(call), "%s_view_read(rd, %s)", name, output);
+  }
+  if (unlikely) {
+    emit(ctx, "if (BEBOP_WIRE_UNLIKELY((r = %s) != BEBOP_RESULT_OK)) return r;", call);
+  } else {
+    emit(ctx, "if ((r = %s) != BEBOP_RESULT_OK) return r;", call);
+  }
+}
+
 static void gen_view_skip_type(gen_ctx_t* ctx, const bebop_descriptor_type_t* type, int* unique)
 {
   if (type_has_zero_wire_size(ctx, type)) {
@@ -5663,13 +5809,9 @@ static void gen_view_skip_type(gen_ctx_t* ctx, const bebop_descriptor_type_t* ty
     } else {
       const int id = (*unique)++;
       emit(ctx, "%s_View ignored%d;", type_name(ctx, bebop_descriptor_type_fqn(type)), id);
-      emit(
-          ctx,
-          "if (BEBOP_WIRE_UNLIKELY((r = %s_view_read(rd, &ignored%d)) != BEBOP_RESULT_OK)) return "
-          "r;",
-          type_name(ctx, bebop_descriptor_type_fqn(type)),
-          id
-      );
+      char output[GEN_PATH_SIZE];
+      snprintf(output, sizeof(output), "&ignored%d", id);
+      emit_nested_view_read(ctx, bebop_descriptor_type_fqn(type), output, true);
     }
     return;
   }
@@ -5735,17 +5877,33 @@ static void gen_view_read(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   char fn_name[GEN_PATH_SIZE], sig[GEN_PATH_SIZE];
   snprintf(fn_name, sizeof(fn_name), "%s_view_read", name);
   snprintf(sig, sizeof(sig), "Bebop_Reader *rd, %s_View *out", name);
+  const bool needs_guard = definition_view_depth(ctx, def, 0) >= GEN_STACK_DEPTH;
   if (ctx->emit_mode == GEN_EMIT_DECL) {
     emit(ctx, "#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION");
     emit(ctx, "BEBOP_WIRE_HOT Bebop_Result %s(%s);", fn_name, sig);
+    if (needs_guard) {
+      emit(ctx, "BEBOP_WIRE_HOT Bebop_Result %s_depth(%s, uint32_t view_depth);", fn_name, sig);
+    }
     emit(ctx, "#endif");
     return;
   }
-  if (!emit_fn_start_ex(ctx, "BEBOP_WIRE_HOT", "Bebop_Result", fn_name, sig)) {
-    return;
+  if (needs_guard) {
+    emit(ctx, "BEBOP_WIRE_HOT Bebop_Result %s_depth(%s, uint32_t view_depth) {", fn_name, sig);
+  } else {
+    if (!emit_fn_start_ex(ctx, "BEBOP_WIRE_HOT", "Bebop_Result", fn_name, sig)) {
+      return;
+    }
   }
   ctx->indent++;
   emit(ctx, "if (!rd || !out) return BEBOP_RESULT_NULL;");
+  if (needs_guard) {
+    emit(ctx, "if (view_depth >= BEBOP_WIRE_DEFAULT_MAX_DECODE_DEPTH) {");
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_MALFORMED;");
+    ctx->indent--;
+    emit(ctx, "}");
+  }
+  ctx->in_view_depth = needs_guard;
   if (kind == BEBOP_DEF_MESSAGE) {
     emit(ctx, "const uint8_t *start = bebop_reader_data(rd);");
     emit(ctx, "Bebop_MessageIndex index;");
@@ -5812,11 +5970,7 @@ static void gen_view_read(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
       emit(ctx, "case %u: {", bebop_descriptor_branch_discriminator(branch));
       ctx->indent++;
       emit(ctx, "%s_View branch;", type_name(ctx, type_fqn));
-      emit(
-          ctx,
-          "if ((r = %s_view_read(rd, &branch)) != BEBOP_RESULT_OK) return r;",
-          type_name(ctx, type_fqn)
-      );
+      emit_nested_view_read(ctx, type_fqn, "&branch", false);
       emit(ctx, "if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;");
       emit(ctx, "break;");
       ctx->indent--;
@@ -5851,6 +6005,15 @@ static void gen_view_read(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);
+  ctx->in_view_depth = false;
+  if (needs_guard) {
+    emit(ctx, "BEBOP_WIRE_HOT Bebop_Result %s(%s) {", fn_name, sig);
+    ctx->indent++;
+    emit(ctx, "return %s_depth(rd, out, 0);", fn_name);
+    ctx->indent--;
+    emit(ctx, "}");
+    emit_nl(ctx);
+  }
 }
 
 static void gen_view_init(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
@@ -6063,12 +6226,7 @@ static void gen_view_read_value(
 {
   const bebop_type_kind_t kind = bebop_descriptor_type_kind(type);
   if (kind == BEBOP_TYPE_DEFINED && !type_is_enum(ctx, type)) {
-    emit(
-        ctx,
-        "if ((r = %s_view_read(rd, %s)) != BEBOP_RESULT_OK) return r;",
-        type_name(ctx, bebop_descriptor_type_fqn(type)),
-        out
-    );
+    emit_nested_view_read(ctx, bebop_descriptor_type_fqn(type), out, false);
     return;
   }
   if (kind == BEBOP_TYPE_ARRAY || kind == BEBOP_TYPE_FIXED_ARRAY) {

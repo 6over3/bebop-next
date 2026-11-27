@@ -1,0 +1,15 @@
+package view_depth;
+
+message Node {
+    next(1): Node;
+    children(2): Node[];
+}
+
+union Tree {
+    Branch(1): message { child(1): Tree; };
+    Leaf(2): {};
+}
+
+mut struct Flat {
+    value: uint32;
+}

@@ -445,6 +445,20 @@ target_include_directories(test_c_empty_collections PRIVATE "${BEBOP_C_EMPTY_DIR
 target_link_libraries(test_c_empty_collections PRIVATE bebop::bebop unity)
 add_test(NAME c_empty_collections COMMAND test_c_empty_collections)
 
+set(BEBOP_C_DEPTH_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/c_view_depth")
+add_custom_command(
+    OUTPUT "${BEBOP_C_DEPTH_DIR}/view_depth.bb.c" "${BEBOP_C_DEPTH_DIR}/view_depth.bb.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_C_DEPTH_DIR}"
+    COMMAND $<TARGET_FILE:bebopc> build "${CMAKE_CURRENT_SOURCE_DIR}/schemas/view_depth.bop"
+            --plugin=c=$<TARGET_FILE:bebopc-gen-c> --c_out=${BEBOP_C_DEPTH_DIR} --quiet
+    DEPENDS bebopc bebopc-gen-c "${CMAKE_CURRENT_SOURCE_DIR}/schemas/view_depth.bop"
+    VERBATIM
+)
+add_executable(test_c_view_depth test_c_view_depth.c "${BEBOP_C_DEPTH_DIR}/view_depth.bb.c")
+target_include_directories(test_c_view_depth PRIVATE "${BEBOP_C_DEPTH_DIR}")
+target_link_libraries(test_c_view_depth PRIVATE bebop::bebop unity)
+add_test(NAME c_view_depth COMMAND test_c_view_depth)
+
 set(BEBOP_NUMERIC_SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/schemas/numeric.bop")
 set(BEBOP_C_NUMERIC_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/c_numeric")
 set(BEBOP_C_NUMERIC_SOURCE "${BEBOP_C_NUMERIC_DIR}/numeric.bb.c")

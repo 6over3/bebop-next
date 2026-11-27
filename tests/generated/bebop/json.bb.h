@@ -250,6 +250,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_decode_reader(Bebop_Context *ctx, B
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_decode(Bebop_Context *ctx, Bebop_View encoded, Bebop_Value_List *out);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read(Bebop_Reader *rd, Bebop_Value_List_View *out);
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read_depth(Bebop_Reader *rd, Bebop_Value_List_View *out, uint32_t view_depth);
 #endif
 Bebop_Result Bebop_Value_List_verify(Bebop_View encoded);
 Bebop_Value_List_View Bebop_Value_List_view(Bebop_View encoded);
@@ -272,6 +273,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_decode_reader(Bebop_Context *ctx, Be
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_decode(Bebop_Context *ctx, Bebop_View encoded, Bebop_Value_Map *out);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read(Bebop_Reader *rd, Bebop_Value_Map_View *out);
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read_depth(Bebop_Reader *rd, Bebop_Value_Map_View *out, uint32_t view_depth);
 #endif
 Bebop_Result Bebop_Value_Map_verify(Bebop_View encoded);
 Bebop_Value_Map_View Bebop_Value_Map_view(Bebop_View encoded);
@@ -298,6 +300,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_decode_reader(Bebop_Context *ctx, Bebop_
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_decode(Bebop_Context *ctx, Bebop_View encoded, Bebop_Value *out);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read(Bebop_Reader *rd, Bebop_Value_View *out);
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read_depth(Bebop_Reader *rd, Bebop_Value_View *out, uint32_t view_depth);
 #endif
 Bebop_Result Bebop_Value_verify(Bebop_View encoded);
 Bebop_Value_View Bebop_Value_view(Bebop_View encoded);
@@ -325,6 +328,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Object_decode_reader(Bebop_Context *ctx, Bebop
 BEBOP_WIRE_HOT Bebop_Result Bebop_Object_decode(Bebop_Context *ctx, Bebop_View encoded, Bebop_Object *out);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read(Bebop_Reader *rd, Bebop_Object_View *out);
+BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read_depth(Bebop_Reader *rd, Bebop_Object_View *out, uint32_t view_depth);
 #endif
 Bebop_Result Bebop_Object_verify(Bebop_View encoded);
 Bebop_Object_View Bebop_Object_view(Bebop_View encoded);
@@ -351,6 +355,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_List_decode_reader(Bebop_Context *ctx, Bebop_R
 BEBOP_WIRE_HOT Bebop_Result Bebop_List_decode(Bebop_Context *ctx, Bebop_View encoded, Bebop_List *out);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read(Bebop_Reader *rd, Bebop_List_View *out);
+BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read_depth(Bebop_Reader *rd, Bebop_List_View *out, uint32_t view_depth);
 #endif
 Bebop_Result Bebop_List_verify(Bebop_View encoded);
 Bebop_List_View Bebop_List_view(Bebop_View encoded);

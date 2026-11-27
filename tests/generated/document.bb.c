@@ -248,8 +248,11 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_decode(Bebop_Context *ctx, Bebop_View 
     return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
 }
 
-BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Document_View *out) {
+BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read_depth(Bebop_Reader *rd, Test_Document_View *out, uint32_t view_depth) {
     if (!rd || !out) return BEBOP_RESULT_NULL;
+    if (view_depth >= BEBOP_WIRE_DEFAULT_MAX_DECODE_DEPTH) {
+        return BEBOP_RESULT_MALFORMED;
+    }
     const uint8_t *start = bebop_reader_data(rd);
     Bebop_MessageIndex index;
     Bebop_Result r = bebop_reader_read_message_index(rd, &index);
@@ -275,7 +278,7 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Docum
         if ((r = bebop_reader_init(&field_reader1, NULL, field1)) != BEBOP_RESULT_OK) return r;
         rd = &field_reader1;
         Bebop_Object_View ignored1;
-        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Object_view_read(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
+        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Object_view_read_depth(rd, &ignored1, view_depth + 1)) != BEBOP_RESULT_OK)) return r;
         if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
         rd = message_reader;
     }
@@ -287,7 +290,7 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Docum
         if ((r = bebop_reader_init(&field_reader2, NULL, field2)) != BEBOP_RESULT_OK) return r;
         rd = &field_reader2;
         Bebop_List_View ignored2;
-        if (BEBOP_WIRE_UNLIKELY((r = Bebop_List_view_read(rd, &ignored2)) != BEBOP_RESULT_OK)) return r;
+        if (BEBOP_WIRE_UNLIKELY((r = Bebop_List_view_read_depth(rd, &ignored2, view_depth + 1)) != BEBOP_RESULT_OK)) return r;
         if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
         rd = message_reader;
     }
@@ -299,13 +302,17 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Docum
         if ((r = bebop_reader_init(&field_reader3, NULL, field3)) != BEBOP_RESULT_OK) return r;
         rd = &field_reader3;
         Bebop_Value_View ignored3;
-        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read(rd, &ignored3)) != BEBOP_RESULT_OK)) return r;
+        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read_depth(rd, &ignored3, view_depth + 1)) != BEBOP_RESULT_OK)) return r;
         if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
         rd = message_reader;
     }
     out->data = start;
     out->length = (size_t)(bebop_reader_data(message_reader) - start);
     return BEBOP_RESULT_OK;
+}
+
+BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Document_View *out) {
+    return Test_Document_view_read_depth(rd, out, 0);
 }
 
 Bebop_Result Test_Document_verify(Bebop_View encoded) {

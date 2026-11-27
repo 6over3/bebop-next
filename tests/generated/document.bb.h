@@ -56,6 +56,7 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_decode_reader(Bebop_Context *ctx, Bebo
 BEBOP_WIRE_HOT Bebop_Result Test_Document_decode(Bebop_Context *ctx, Bebop_View encoded, Test_Document *out);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read(Bebop_Reader *rd, Test_Document_View *out);
+BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read_depth(Bebop_Reader *rd, Test_Document_View *out, uint32_t view_depth);
 #endif
 Bebop_Result Test_Document_verify(Bebop_View encoded);
 Test_Document_View Test_Document_view(Bebop_View encoded);

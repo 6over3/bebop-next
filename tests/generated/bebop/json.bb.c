@@ -886,8 +886,11 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_decode(Bebop_Context *ctx, Bebop_Vi
     return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
 }
 
-BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read(Bebop_Reader *rd, Bebop_Value_List_View *out) {
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read_depth(Bebop_Reader *rd, Bebop_Value_List_View *out, uint32_t view_depth) {
     if (!rd || !out) return BEBOP_RESULT_NULL;
+    if (view_depth >= BEBOP_WIRE_DEFAULT_MAX_DECODE_DEPTH) {
+        return BEBOP_RESULT_MALFORMED;
+    }
     const uint8_t *start = bebop_reader_data(rd);
     Bebop_MessageIndex index;
     Bebop_Result r = bebop_reader_read_message_index(rd, &index);
@@ -904,7 +907,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read(Bebop_Reader *rd, Bebop_V
         if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_u32(rd, &count0)) != BEBOP_RESULT_OK)) return r;
         for (uint32_t i0 = 0; i0 < count0; i0++) {
             Bebop_Value_View ignored1;
-            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
+            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read_depth(rd, &ignored1, view_depth + 1)) != BEBOP_RESULT_OK)) return r;
         }
         if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
         rd = message_reader;
@@ -912,6 +915,10 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read(Bebop_Reader *rd, Bebop_V
     out->data = start;
     out->length = (size_t)(bebop_reader_data(message_reader) - start);
     return BEBOP_RESULT_OK;
+}
+
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read(Bebop_Reader *rd, Bebop_Value_List_View *out) {
+    return Bebop_Value_List_view_read_depth(rd, out, 0);
 }
 
 Bebop_Result Bebop_Value_List_verify(Bebop_View encoded) {
@@ -1252,8 +1259,11 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_decode(Bebop_Context *ctx, Bebop_Vie
     return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
 }
 
-BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read(Bebop_Reader *rd, Bebop_Value_Map_View *out) {
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read_depth(Bebop_Reader *rd, Bebop_Value_Map_View *out, uint32_t view_depth) {
     if (!rd || !out) return BEBOP_RESULT_NULL;
+    if (view_depth >= BEBOP_WIRE_DEFAULT_MAX_DECODE_DEPTH) {
+        return BEBOP_RESULT_MALFORMED;
+    }
     const uint8_t *start = bebop_reader_data(rd);
     Bebop_MessageIndex index;
     Bebop_Result r = bebop_reader_read_message_index(rd, &index);
@@ -1272,7 +1282,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read(Bebop_Reader *rd, Bebop_Va
             Bebop_String ignored1;
             if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
             Bebop_Value_View ignored2;
-            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read(rd, &ignored2)) != BEBOP_RESULT_OK)) return r;
+            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read_depth(rd, &ignored2, view_depth + 1)) != BEBOP_RESULT_OK)) return r;
         }
         if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
         rd = message_reader;
@@ -1280,6 +1290,10 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read(Bebop_Reader *rd, Bebop_Va
     out->data = start;
     out->length = (size_t)(bebop_reader_data(message_reader) - start);
     return BEBOP_RESULT_OK;
+}
+
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read(Bebop_Reader *rd, Bebop_Value_Map_View *out) {
+    return Bebop_Value_Map_view_read_depth(rd, out, 0);
 }
 
 Bebop_Result Bebop_Value_Map_verify(Bebop_View encoded) {
@@ -1572,8 +1586,11 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_decode(Bebop_Context *ctx, Bebop_View en
     return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
 }
 
-BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read(Bebop_Reader *rd, Bebop_Value_View *out) {
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read_depth(Bebop_Reader *rd, Bebop_Value_View *out, uint32_t view_depth) {
     if (!rd || !out) return BEBOP_RESULT_NULL;
+    if (view_depth >= BEBOP_WIRE_DEFAULT_MAX_DECODE_DEPTH) {
+        return BEBOP_RESULT_MALFORMED;
+    }
     const uint8_t *start = bebop_reader_data(rd);
     uint32_t body_length;
     Bebop_Result r = bebop_reader_read_length(rd, &body_length);
@@ -1610,13 +1627,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read(Bebop_Reader *rd, Bebop_Value_
         }
         case 5: {
             Bebop_Value_List_View branch;
-            if ((r = Bebop_Value_List_view_read(rd, &branch)) != BEBOP_RESULT_OK) return r;
+            if ((r = Bebop_Value_List_view_read_depth(rd, &branch, view_depth + 1)) != BEBOP_RESULT_OK) return r;
             if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
             break;
         }
         case 6: {
             Bebop_Value_Map_View branch;
-            if ((r = Bebop_Value_Map_view_read(rd, &branch)) != BEBOP_RESULT_OK) return r;
+            if ((r = Bebop_Value_Map_view_read_depth(rd, &branch, view_depth + 1)) != BEBOP_RESULT_OK) return r;
             if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
             break;
         }
@@ -1628,6 +1645,10 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read(Bebop_Reader *rd, Bebop_Value_
     out->data = start;
     out->length = (size_t)body_length + BEBOP_WIRE_SIZE_LEN;
     return BEBOP_RESULT_OK;
+}
+
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read(Bebop_Reader *rd, Bebop_Value_View *out) {
+    return Bebop_Value_view_read_depth(rd, out, 0);
 }
 
 Bebop_Result Bebop_Value_verify(Bebop_View encoded) {
@@ -1964,8 +1985,11 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Object_decode(Bebop_Context *ctx, Bebop_View e
     return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
 }
 
-BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read(Bebop_Reader *rd, Bebop_Object_View *out) {
+BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read_depth(Bebop_Reader *rd, Bebop_Object_View *out, uint32_t view_depth) {
     if (!rd || !out) return BEBOP_RESULT_NULL;
+    if (view_depth >= BEBOP_WIRE_DEFAULT_MAX_DECODE_DEPTH) {
+        return BEBOP_RESULT_MALFORMED;
+    }
     const uint8_t *start = bebop_reader_data(rd);
     Bebop_MessageIndex index;
     Bebop_Result r = bebop_reader_read_message_index(rd, &index);
@@ -1984,7 +2008,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read(Bebop_Reader *rd, Bebop_Objec
             Bebop_String ignored1;
             if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
             Bebop_Value_View ignored2;
-            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read(rd, &ignored2)) != BEBOP_RESULT_OK)) return r;
+            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read_depth(rd, &ignored2, view_depth + 1)) != BEBOP_RESULT_OK)) return r;
         }
         if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
         rd = message_reader;
@@ -1992,6 +2016,10 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read(Bebop_Reader *rd, Bebop_Objec
     out->data = start;
     out->length = (size_t)(bebop_reader_data(message_reader) - start);
     return BEBOP_RESULT_OK;
+}
+
+BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read(Bebop_Reader *rd, Bebop_Object_View *out) {
+    return Bebop_Object_view_read_depth(rd, out, 0);
 }
 
 Bebop_Result Bebop_Object_verify(Bebop_View encoded) {
@@ -2334,8 +2362,11 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_List_decode(Bebop_Context *ctx, Bebop_View enc
     return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
 }
 
-BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read(Bebop_Reader *rd, Bebop_List_View *out) {
+BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read_depth(Bebop_Reader *rd, Bebop_List_View *out, uint32_t view_depth) {
     if (!rd || !out) return BEBOP_RESULT_NULL;
+    if (view_depth >= BEBOP_WIRE_DEFAULT_MAX_DECODE_DEPTH) {
+        return BEBOP_RESULT_MALFORMED;
+    }
     const uint8_t *start = bebop_reader_data(rd);
     Bebop_MessageIndex index;
     Bebop_Result r = bebop_reader_read_message_index(rd, &index);
@@ -2352,7 +2383,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read(Bebop_Reader *rd, Bebop_List_Vi
         if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_u32(rd, &count0)) != BEBOP_RESULT_OK)) return r;
         for (uint32_t i0 = 0; i0 < count0; i0++) {
             Bebop_Value_View ignored1;
-            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
+            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Value_view_read_depth(rd, &ignored1, view_depth + 1)) != BEBOP_RESULT_OK)) return r;
         }
         if (bebop_reader_remaining(rd) != 0) return BEBOP_RESULT_MALFORMED;
         rd = message_reader;
@@ -2360,6 +2391,10 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read(Bebop_Reader *rd, Bebop_List_Vi
     out->data = start;
     out->length = (size_t)(bebop_reader_data(message_reader) - start);
     return BEBOP_RESULT_OK;
+}
+
+BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read(Bebop_Reader *rd, Bebop_List_View *out) {
+    return Bebop_List_view_read_depth(rd, out, 0);
 }
 
 Bebop_Result Bebop_List_verify(Bebop_View encoded) {

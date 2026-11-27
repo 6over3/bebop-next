@@ -230,6 +230,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_decode_reader(Bebop_Conte
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_decode(Bebop_Context *ctx, Bebop_View encoded, Bebop_CodeGeneratorRequest *out);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read(Bebop_Reader *rd, Bebop_CodeGeneratorRequest_View *out);
+BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read_depth(Bebop_Reader *rd, Bebop_CodeGeneratorRequest_View *out, uint32_t view_depth);
 #endif
 Bebop_Result Bebop_CodeGeneratorRequest_verify(Bebop_View encoded);
 Bebop_CodeGeneratorRequest_View Bebop_CodeGeneratorRequest_view(Bebop_View encoded);
