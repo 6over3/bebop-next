@@ -5911,9 +5911,7 @@ static void gen_message_view_getter(
   if (ctx->emit_mode == GEN_EMIT_DECL && !is_byte_sequence(type)
       && (kind == BEBOP_TYPE_ARRAY || kind == BEBOP_TYPE_FIXED_ARRAY || kind == BEBOP_TYPE_MAP))
   {
-    emit(ctx, "#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION");
     emit(ctx, "BEBOP_WIRE_HOT %s %s(%s);", out_type, fn_name, sig);
-    emit(ctx, "#endif");
     char has_name[GEN_PATH_SIZE];
     snprintf(has_name, sizeof(has_name), "%s_has_%s", owner, member);
     emit(ctx, "BEBOP_WIRE_HOT bool %s(%s_View view);", has_name, owner);
@@ -6105,6 +6103,7 @@ static void gen_view_read_value(
         id
     );
     emit(ctx, "(%s)->count = count%d;", out, id);
+    emit(ctx, "(%s)->offsets = NULL;", out);
     return;
   }
   if (kind == BEBOP_TYPE_MAP) {
@@ -6126,6 +6125,7 @@ static void gen_view_read_value(
         id
     );
     emit(ctx, "(%s)->count = count%d;", out, id);
+    emit(ctx, "(%s)->offsets = NULL;", out);
     return;
   }
 
@@ -6149,21 +6149,12 @@ static void gen_struct_view_getter(
 {
   const bebop_descriptor_field_t* field = bebop_descriptor_def_field_at(def, field_index);
   const bebop_descriptor_type_t* type = bebop_descriptor_field_type(field);
-  const bebop_type_kind_t kind = bebop_descriptor_type_kind(type);
-  const bool container = !is_byte_sequence(type)
-      && (kind == BEBOP_TYPE_ARRAY || kind == BEBOP_TYPE_FIXED_ARRAY || kind == BEBOP_TYPE_MAP);
   const char* member = bebop_descriptor_field_name(field);
   char out_type[GEN_PATH_SIZE];
   view_output_type(ctx, type, out_type, sizeof(out_type));
   char fn_name[GEN_PATH_SIZE], sig[GEN_PATH_SIZE * 2];
   if (ctx->emit_mode == GEN_EMIT_DECL) {
-    if (container) {
-      emit(ctx, "#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION");
-    }
     emit(ctx, "BEBOP_WIRE_HOT %s %s_%s(%s_View view);", out_type, owner, member, owner);
-    if (container) {
-      emit(ctx, "#endif");
-    }
     return;
   }
   snprintf(fn_name, sizeof(fn_name), "%s_view_%s", owner, member);
@@ -6199,6 +6190,158 @@ static void gen_struct_view_getter(
   emit_nl(ctx);
 }
 
+static void gen_collection_view_index(
+    gen_ctx_t* ctx, const char* owner, const char* member, const bebop_descriptor_type_t* type
+)
+{
+  const char* view_type = "Bebop_SequenceView";
+  const char* data_member = "elements";
+  const bebop_descriptor_type_t* first = bebop_descriptor_type_element(type);
+  const bebop_descriptor_type_t* second = NULL;
+  uint32_t width = 0;
+  bool zero_width = false;
+  if (bebop_descriptor_type_kind(type) == BEBOP_TYPE_MAP) {
+    view_type = "Bebop_MapView";
+    data_member = "entries";
+    first = bebop_descriptor_type_key(type);
+    second = bebop_descriptor_type_value(type);
+    const uint32_t key_width = view_fixed_wire_size(ctx, first);
+    const uint32_t value_width = view_fixed_wire_size(ctx, second);
+    width = 0;
+    zero_width = false;
+    if (key_width != 0 && (value_width != 0 || type_has_zero_wire_size(ctx, second))
+        && key_width <= UINT32_MAX - value_width)
+    {
+      width = key_width + value_width;
+    }
+  } else {
+    width = view_fixed_wire_size(ctx, first);
+    zero_width = type_has_zero_wire_size(ctx, first);
+  }
+  if (ctx->emit_mode == GEN_EMIT_DECL) {
+    emit(ctx, "//! Attach count + 1 offsets borrowed from caller-owned storage.");
+    emit(
+        ctx,
+        "Bebop_Result %s_%s_index(%s *view, size_t *offsets, size_t capacity);",
+        owner,
+        member,
+        view_type
+    );
+    return;
+  }
+  emit(
+      ctx,
+      "Bebop_Result %s_%s_index(%s *view, size_t *offsets, size_t capacity) {",
+      owner,
+      member,
+      view_type
+  );
+  ctx->indent++;
+  emit(ctx, "if (!view) {");
+  ctx->indent++;
+  emit(ctx, "return BEBOP_RESULT_NULL;");
+  ctx->indent--;
+  emit(ctx, "}");
+  if (width != 0 || zero_width) {
+    emit(ctx, "BEBOP_WIRE_UNUSED(offsets);");
+    emit(ctx, "BEBOP_WIRE_UNUSED(capacity);");
+    if (zero_width) {
+      emit(ctx, "if (view->%s.length != 0) {", data_member);
+    } else {
+      emit(
+          ctx,
+          "if (view->%s.length / %u != view->count || view->%s.length %% %u != 0) {",
+          data_member,
+          width,
+          data_member,
+          width
+      );
+    }
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_MALFORMED;");
+    ctx->indent--;
+    emit(ctx, "}");
+  } else {
+    emit(ctx, "if (!offsets) {");
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_NULL;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "if (capacity <= view->count) {");
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_INVALID;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "Bebop_Reader reader;");
+    emit(ctx, "Bebop_Result r = bebop_reader_init(&reader, NULL, view->%s);", data_member);
+    emit(ctx, "if (r != BEBOP_RESULT_OK) {");
+    ctx->indent++;
+    emit(ctx, "return r;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "Bebop_Reader *rd = &reader;");
+    emit(ctx, "for (uint32_t i = 0; i < view->count; ++i) {");
+    ctx->indent++;
+    emit(ctx, "offsets[i] = bebop_reader_position(rd);");
+    int unique = 0;
+    gen_view_skip_type(ctx, first, &unique);
+    if (second) {
+      gen_view_skip_type(ctx, second, &unique);
+    }
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "if (bebop_reader_remaining(rd) != 0) {");
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_MALFORMED;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "offsets[view->count] = view->%s.length;", data_member);
+    emit(ctx, "view->offsets = offsets;");
+  }
+  emit(ctx, "return BEBOP_RESULT_OK;");
+  ctx->indent--;
+  emit(ctx, "}");
+  emit_nl(ctx);
+}
+
+static void gen_view_indexed_reader(
+    gen_ctx_t* ctx, const char* data_member, uint32_t width, bool zero_width
+)
+{
+  emit(ctx, "Bebop_View slice = view->%s;", data_member);
+  if (width != 0) {
+    emit(ctx, "if (index >= slice.length / %u) {", width);
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_MALFORMED;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "slice.data += (size_t)index * %u;", width);
+    emit(ctx, "slice.length = %u;", width);
+  } else if (!zero_width) {
+    emit(ctx, "if (view->offsets) {");
+    ctx->indent++;
+    emit(ctx, "const size_t start = view->offsets[index];");
+    emit(ctx, "const size_t end = view->offsets[(size_t)index + 1];");
+    emit(ctx, "if (!slice.data || start > end || end > slice.length) {");
+    ctx->indent++;
+    emit(ctx, "return BEBOP_RESULT_MALFORMED;");
+    ctx->indent--;
+    emit(ctx, "}");
+    emit(ctx, "slice.data += start;");
+    emit(ctx, "slice.length = end - start;");
+    ctx->indent--;
+    emit(ctx, "}");
+  }
+  emit(ctx, "Bebop_Reader reader;");
+  emit(ctx, "Bebop_Result r = bebop_reader_init(&reader, NULL, slice);");
+  emit(ctx, "if (r != BEBOP_RESULT_OK) {");
+  ctx->indent++;
+  emit(ctx, "return r;");
+  ctx->indent--;
+  emit(ctx, "}");
+  emit(ctx, "Bebop_Reader *rd = &reader;");
+}
+
 static void gen_container_view_accessors(
     gen_ctx_t* ctx, const char* owner, const bebop_descriptor_field_t* field
 )
@@ -6212,15 +6355,19 @@ static void gen_container_view_accessors(
     return;
   }
   const char* member = bebop_descriptor_field_name(field);
+  gen_collection_view_index(ctx, owner, member, type);
   char fn_name[GEN_PATH_SIZE], sig[GEN_PATH_SIZE * 2];
   if (kind == BEBOP_TYPE_ARRAY || kind == BEBOP_TYPE_FIXED_ARRAY) {
     const bebop_descriptor_type_t* element = bebop_descriptor_type_element(type);
     char element_type[GEN_PATH_SIZE];
     view_output_type(ctx, element, element_type, sizeof(element_type));
     if (ctx->emit_mode == GEN_EMIT_DECL) {
-      emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(%s_View view);", owner, member, owner);
+      emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_SequenceView view);", owner, member);
       emit(
-          ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(%s_View view);", owner, member, owner
+          ctx,
+          "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(Bebop_SequenceView view);",
+          owner,
+          member
       );
       emit(
           ctx,
@@ -6231,11 +6378,10 @@ static void gen_container_view_accessors(
       );
       emit(
           ctx,
-          "BEBOP_WIRE_HOT %s %s_%s_at(%s_View view, uint32_t index);",
+          "BEBOP_WIRE_HOT %s %s_%s_at(Bebop_SequenceView view, uint32_t index);",
           element_type,
           owner,
-          member,
-          owner
+          member
       );
       return;
     }
@@ -6260,13 +6406,14 @@ static void gen_container_view_accessors(
     emit(ctx, "}");
     emit_nl(ctx);
 
-    emit(ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(%s_View view) {", owner, member, owner);
+    emit(
+        ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(Bebop_SequenceView view) {", owner, member
+    );
     ctx->indent++;
-    emit(ctx, "Bebop_SequenceView sequence = %s_%s(view);", owner, member);
     emit(
         ctx,
-        "return (Bebop_ViewIterator) {.remaining = sequence.elements, "
-        ".remaining_count = sequence.count, .result = BEBOP_RESULT_OK};"
+        "return (Bebop_ViewIterator) {.remaining = view.elements, "
+        ".remaining_count = view.count, .result = BEBOP_RESULT_OK};"
     );
     ctx->indent--;
     emit(ctx, "}");
@@ -6304,28 +6451,17 @@ static void gen_container_view_accessors(
     ctx->indent++;
     emit(ctx, "if (!view || !out) return BEBOP_RESULT_NULL;");
     emit(ctx, "if (index >= view->count) return BEBOP_RESULT_INVALID;");
-    emit(ctx, "Bebop_Reader reader;");
     const uint32_t element_size = view_fixed_wire_size(ctx, element);
-    if (element_size != 0) {
-      emit(ctx, "const size_t offset = (size_t)index * %u;", element_size);
-      emit(
-          ctx,
-          "if (offset > view->elements.length || view->elements.length - offset < %u) return "
-          "BEBOP_RESULT_MALFORMED;",
-          element_size
-      );
-      emit(ctx, "Bebop_View element = {view->elements.data + offset, %u};", element_size);
-      emit(ctx, "Bebop_Result r = bebop_reader_init(&reader, NULL, element);");
-    } else {
-      emit(ctx, "Bebop_Result r = bebop_reader_init(&reader, NULL, view->elements);");
-    }
-    emit(ctx, "if (r != BEBOP_RESULT_OK) return r;");
-    emit(ctx, "Bebop_Reader *rd = &reader;");
+    gen_view_indexed_reader(ctx, "elements", element_size, type_has_zero_wire_size(ctx, element));
     int unique = 0;
     if (element_size == 0 && !type_has_zero_wire_size(ctx, element)) {
+      emit(ctx, "if (!view->offsets) {");
+      ctx->indent++;
       emit(ctx, "for (uint32_t i = 0; i < index; i++) {");
       ctx->indent++;
       gen_view_skip_type(ctx, element, &unique);
+      ctx->indent--;
+      emit(ctx, "}");
       ctx->indent--;
       emit(ctx, "}");
     }
@@ -6334,24 +6470,26 @@ static void gen_container_view_accessors(
     ctx->indent--;
     emit(ctx, "}");
     emit_nl(ctx);
-    emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(%s_View view) {", owner, member, owner);
+    emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_SequenceView view) {", owner, member);
     ctx->indent++;
-    emit(ctx, "return %s_%s(view).count;", owner, member);
+    emit(ctx, "return view.count;");
     ctx->indent--;
     emit(ctx, "}");
     emit_nl(ctx);
     emit(
         ctx,
-        "BEBOP_WIRE_HOT %s %s_%s_at(%s_View view, uint32_t index) {",
+        "BEBOP_WIRE_HOT %s %s_%s_at(Bebop_SequenceView view, uint32_t index) {",
         element_type,
         owner,
-        member,
-        owner
+        member
     );
     ctx->indent++;
     emit(ctx, "%s out = {0};", element_type);
-    emit(ctx, "Bebop_SequenceView sequence = %s_%s(view);", owner, member);
-    emit(ctx, "(void)%s(&sequence, index, &out);", fn_name);
+    emit(ctx, "if (%s(&view, index, &out) != BEBOP_RESULT_OK) {", fn_name);
+    ctx->indent++;
+    emit(ctx, "return (%s) {0};", element_type);
+    ctx->indent--;
+    emit(ctx, "}");
     emit(ctx, "return out;");
     ctx->indent--;
     emit(ctx, "}");
@@ -6373,8 +6511,8 @@ static void gen_container_view_accessors(
     emit(ctx, "%s value;", value_type);
     ctx->indent--;
     emit(ctx, "} %s;", entry_type);
-    emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(%s_View view);", owner, member, owner);
-    emit(ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(%s_View view);", owner, member, owner);
+    emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_MapView view);", owner, member);
+    emit(ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(Bebop_MapView view);", owner, member);
     emit(
         ctx,
         "BEBOP_WIRE_HOT bool %s_%s_next(Bebop_ViewIterator *iterator, %s *out);",
@@ -6384,11 +6522,10 @@ static void gen_container_view_accessors(
     );
     emit(
         ctx,
-        "BEBOP_WIRE_HOT %s %s_%s_at(%s_View view, uint32_t index);",
+        "BEBOP_WIRE_HOT %s %s_%s_at(Bebop_MapView view, uint32_t index);",
         entry_type,
         owner,
-        member,
-        owner
+        member
     );
     return;
   }
@@ -6417,13 +6554,12 @@ static void gen_container_view_accessors(
   emit(ctx, "}");
   emit_nl(ctx);
 
-  emit(ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(%s_View view) {", owner, member, owner);
+  emit(ctx, "BEBOP_WIRE_HOT Bebop_ViewIterator %s_%s_iter(Bebop_MapView view) {", owner, member);
   ctx->indent++;
-  emit(ctx, "Bebop_MapView map = %s_%s(view);", owner, member);
   emit(
       ctx,
-      "return (Bebop_ViewIterator) {.remaining = map.entries, "
-      ".remaining_count = map.count, .result = BEBOP_RESULT_OK};"
+      "return (Bebop_ViewIterator) {.remaining = view.entries, "
+      ".remaining_count = view.count, .result = BEBOP_RESULT_OK};"
   );
   ctx->indent--;
   emit(ctx, "}");
@@ -6461,17 +6597,28 @@ static void gen_container_view_accessors(
   emit(ctx, "if (index >= view->count) return BEBOP_RESULT_INVALID;");
   emit(ctx, "%s key = {0};", key_type);
   emit(ctx, "%s value = {0};", value_type);
-  emit(ctx, "Bebop_Reader reader;");
-  emit(ctx, "Bebop_Result r = bebop_reader_init(&reader, NULL, view->entries);");
-  emit(ctx, "if (r != BEBOP_RESULT_OK) return r;");
-  emit(ctx, "Bebop_Reader *rd = &reader;");
+  const uint32_t key_width = view_fixed_wire_size(ctx, key);
+  const uint32_t value_width = view_fixed_wire_size(ctx, value);
+  uint32_t entry_width = 0;
+  if (key_width != 0 && (value_width != 0 || type_has_zero_wire_size(ctx, value))
+      && key_width <= UINT32_MAX - value_width)
+  {
+    entry_width = key_width + value_width;
+  }
+  gen_view_indexed_reader(ctx, "entries", entry_width, false);
   int unique = 0;
-  emit(ctx, "for (uint32_t i = 0; i < index; i++) {");
-  ctx->indent++;
-  gen_view_skip_type(ctx, key, &unique);
-  gen_view_skip_type(ctx, value, &unique);
-  ctx->indent--;
-  emit(ctx, "}");
+  if (entry_width == 0) {
+    emit(ctx, "if (!view->offsets) {");
+    ctx->indent++;
+    emit(ctx, "for (uint32_t i = 0; i < index; i++) {");
+    ctx->indent++;
+    gen_view_skip_type(ctx, key, &unique);
+    gen_view_skip_type(ctx, value, &unique);
+    ctx->indent--;
+    emit(ctx, "}");
+    ctx->indent--;
+    emit(ctx, "}");
+  }
   gen_view_read_value(ctx, key, "&key", &unique);
   gen_view_read_value(ctx, value, "&value", &unique);
   emit(ctx, "out->key = key;");
@@ -6480,24 +6627,26 @@ static void gen_container_view_accessors(
   ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);
-  emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(%s_View view) {", owner, member, owner);
+  emit(ctx, "BEBOP_WIRE_HOT uint32_t %s_%s_count(Bebop_MapView view) {", owner, member);
   ctx->indent++;
-  emit(ctx, "return %s_%s(view).count;", owner, member);
+  emit(ctx, "return view.count;");
   ctx->indent--;
   emit(ctx, "}");
   emit_nl(ctx);
   emit(
       ctx,
-      "BEBOP_WIRE_HOT %s %s_%s_at(%s_View view, uint32_t index) {",
+      "BEBOP_WIRE_HOT %s %s_%s_at(Bebop_MapView view, uint32_t index) {",
       entry_type,
       owner,
-      member,
-      owner
+      member
   );
   ctx->indent++;
   emit(ctx, "%s out = {0};", entry_type);
-  emit(ctx, "Bebop_MapView map = %s_%s(view);", owner, member);
-  emit(ctx, "(void)%s(&map, index, &out);", fn_name);
+  emit(ctx, "if (%s(&view, index, &out) != BEBOP_RESULT_OK) {", fn_name);
+  ctx->indent++;
+  emit(ctx, "return (%s) {0};", entry_type);
+  ctx->indent--;
+  emit(ctx, "}");
   emit(ctx, "return out;");
   ctx->indent--;
   emit(ctx, "}");

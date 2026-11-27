@@ -233,38 +233,38 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read(Bebop_Reader *r
 #endif
 Bebop_Result Bebop_CodeGeneratorRequest_verify(Bebop_View encoded);
 Bebop_CodeGeneratorRequest_View Bebop_CodeGeneratorRequest_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorRequest_files_to_generate(Bebop_CodeGeneratorRequest_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_files_to_generate(Bebop_CodeGeneratorRequest_View view);
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_files_to_generate_count(Bebop_CodeGeneratorRequest_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorRequest_files_to_generate_iter(Bebop_CodeGeneratorRequest_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_CodeGeneratorRequest_files_to_generate_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_files_to_generate_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorRequest_files_to_generate_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_files_to_generate_next(Bebop_ViewIterator *iterator, Bebop_String *out);
-BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorRequest_files_to_generate_at(Bebop_CodeGeneratorRequest_View view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorRequest_files_to_generate_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorRequest_parameter(Bebop_CodeGeneratorRequest_View view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_parameter(Bebop_CodeGeneratorRequest_View view);
 BEBOP_WIRE_HOT Bebop_Version_View Bebop_CodeGeneratorRequest_compiler_version(Bebop_CodeGeneratorRequest_View view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_compiler_version(Bebop_CodeGeneratorRequest_View view);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorRequest_schemas(Bebop_CodeGeneratorRequest_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_schemas(Bebop_CodeGeneratorRequest_View view);
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_schemas_count(Bebop_CodeGeneratorRequest_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorRequest_schemas_iter(Bebop_CodeGeneratorRequest_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_CodeGeneratorRequest_schemas_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_schemas_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorRequest_schemas_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_schemas_next(Bebop_ViewIterator *iterator, Bebop_SchemaDescriptor_View *out);
-BEBOP_WIRE_HOT Bebop_SchemaDescriptor_View Bebop_CodeGeneratorRequest_schemas_at(Bebop_CodeGeneratorRequest_View view, uint32_t index);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_SchemaDescriptor_View Bebop_CodeGeneratorRequest_schemas_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_MapView Bebop_CodeGeneratorRequest_host_options(Bebop_CodeGeneratorRequest_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_host_options(Bebop_CodeGeneratorRequest_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_CodeGeneratorRequest_host_options_index(Bebop_MapView *view, size_t *offsets, size_t capacity);
 typedef struct {
     Bebop_String key;
     Bebop_String value;
 } Bebop_CodeGeneratorRequest_host_options_entry;
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_host_options_count(Bebop_CodeGeneratorRequest_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorRequest_host_options_iter(Bebop_CodeGeneratorRequest_View view);
+BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorRequest_host_options_count(Bebop_MapView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorRequest_host_options_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_host_options_next(Bebop_ViewIterator *iterator, Bebop_CodeGeneratorRequest_host_options_entry *out);
-BEBOP_WIRE_HOT Bebop_CodeGeneratorRequest_host_options_entry Bebop_CodeGeneratorRequest_host_options_at(Bebop_CodeGeneratorRequest_View view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_CodeGeneratorRequest_host_options_entry Bebop_CodeGeneratorRequest_host_options_at(Bebop_MapView view, uint32_t index);
 #define BEBOP_DIAGNOSTIC_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_DIAGNOSTIC_FIXED_SIZE 0
 
@@ -287,14 +287,14 @@ BEBOP_WIRE_HOT Bebop_String Bebop_Diagnostic_hint(Bebop_Diagnostic_View view);
 BEBOP_WIRE_HOT bool Bebop_Diagnostic_has_hint(Bebop_Diagnostic_View view);
 BEBOP_WIRE_HOT Bebop_String Bebop_Diagnostic_file(Bebop_Diagnostic_View view);
 BEBOP_WIRE_HOT bool Bebop_Diagnostic_has_file(Bebop_Diagnostic_View view);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_Diagnostic_span(Bebop_Diagnostic_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_Diagnostic_has_span(Bebop_Diagnostic_View view);
-BEBOP_WIRE_HOT uint32_t Bebop_Diagnostic_span_count(Bebop_Diagnostic_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Diagnostic_span_iter(Bebop_Diagnostic_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_Diagnostic_span_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Bebop_Diagnostic_span_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Diagnostic_span_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Bebop_Diagnostic_span_next(Bebop_ViewIterator *iterator, int32_t *out);
-BEBOP_WIRE_HOT int32_t Bebop_Diagnostic_span_at(Bebop_Diagnostic_View view, uint32_t index);
+BEBOP_WIRE_HOT int32_t Bebop_Diagnostic_span_at(Bebop_SequenceView view, uint32_t index);
 #define BEBOP_GENERATED_FILE_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_GENERATED_FILE_FIXED_SIZE 0
 
@@ -333,22 +333,22 @@ Bebop_Result Bebop_CodeGeneratorResponse_verify(Bebop_View encoded);
 Bebop_CodeGeneratorResponse_View Bebop_CodeGeneratorResponse_view(Bebop_View encoded);
 BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorResponse_error(Bebop_CodeGeneratorResponse_View view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorResponse_has_error(Bebop_CodeGeneratorResponse_View view);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorResponse_files(Bebop_CodeGeneratorResponse_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorResponse_has_files(Bebop_CodeGeneratorResponse_View view);
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorResponse_files_count(Bebop_CodeGeneratorResponse_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorResponse_files_iter(Bebop_CodeGeneratorResponse_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_CodeGeneratorResponse_files_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorResponse_files_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorResponse_files_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorResponse_files_next(Bebop_ViewIterator *iterator, Bebop_GeneratedFile_View *out);
-BEBOP_WIRE_HOT Bebop_GeneratedFile_View Bebop_CodeGeneratorResponse_files_at(Bebop_CodeGeneratorResponse_View view, uint32_t index);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_GeneratedFile_View Bebop_CodeGeneratorResponse_files_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorResponse_diagnostics(Bebop_CodeGeneratorResponse_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorResponse_has_diagnostics(Bebop_CodeGeneratorResponse_View view);
-BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorResponse_diagnostics_count(Bebop_CodeGeneratorResponse_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorResponse_diagnostics_iter(Bebop_CodeGeneratorResponse_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_CodeGeneratorResponse_diagnostics_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Bebop_CodeGeneratorResponse_diagnostics_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorResponse_diagnostics_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorResponse_diagnostics_next(Bebop_ViewIterator *iterator, Bebop_Diagnostic_View *out);
-BEBOP_WIRE_HOT Bebop_Diagnostic_View Bebop_CodeGeneratorResponse_diagnostics_at(Bebop_CodeGeneratorResponse_View view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Diagnostic_View Bebop_CodeGeneratorResponse_diagnostics_at(Bebop_SequenceView view, uint32_t index);
 
 extern const BebopReflection_DefinitionDescriptor Bebop_Version_refl_descriptor;
 extern const Bebop_TypeInfo Bebop_Version_type_info;

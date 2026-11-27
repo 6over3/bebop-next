@@ -81,8 +81,17 @@ static void test_composed_aggregate_views(void)
   assert_str(Point_label(union_point), "union point");
 
   TEST_ASSERT_TRUE(Envelope_has_children(view));
-  TEST_ASSERT_EQUAL_UINT32(2, Envelope_children_count(view));
-  Bebop_ViewIterator child_iterator = Envelope_children_iter(view);
+  TEST_ASSERT_EQUAL_UINT32(2, Envelope_children_count(Envelope_children(view)));
+  Bebop_SequenceView child_views = Envelope_children(view);
+  size_t child_offsets[3];
+  TEST_ASSERT_NULL(child_views.offsets);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_INVALID, Envelope_children_index(&child_views, child_offsets, 2));
+  TEST_ASSERT_NULL(child_views.offsets);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, Envelope_children_index(&child_views, child_offsets, 3));
+  TEST_ASSERT_EQUAL_PTR(child_offsets, child_views.offsets);
+  TEST_ASSERT_EQUAL_UINT64(0, child_offsets[0]);
+  TEST_ASSERT_EQUAL_UINT64(child_views.elements.length, child_offsets[2]);
+  Bebop_ViewIterator child_iterator = Envelope_children_iter(child_views);
   Child_View child_view;
   TEST_ASSERT_TRUE(Envelope_children_next(&child_iterator, &child_view));
   assert_str(Child_value(child_view), "first");
@@ -92,21 +101,30 @@ static void test_composed_aggregate_views(void)
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, child_iterator.result);
   TEST_ASSERT_EQUAL_UINT32(0, child_iterator.remaining_count);
 
-  Bebop_ViewIterator malformed_children = Envelope_children_iter(view);
+  Bebop_ViewIterator malformed_children = Envelope_children_iter(child_views);
   malformed_children.remaining.length = 1;
   TEST_ASSERT_FALSE(Envelope_children_next(&malformed_children, &child_view));
   TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, malformed_children.result);
   TEST_ASSERT_EQUAL_UINT32(2, malformed_children.remaining_count);
 
-  // Random access remains available when traversal is not the operation.
-  assert_str(Child_value(Envelope_children_at(view, 1)), "second");
+  assert_str(Child_value(Envelope_children_at(child_views, 1)), "second");
+  const size_t second_offset = child_offsets[1];
+  child_offsets[1] = child_offsets[2] + 1;
+  TEST_ASSERT_NULL(Envelope_children_at(child_views, 1).data);
+  child_offsets[1] = second_offset;
 
   TEST_ASSERT_TRUE(Envelope_has_child(view));
   assert_str(Child_value(Envelope_child(view)), "nested child");
 
   TEST_ASSERT_TRUE(Envelope_has_lookup(view));
-  TEST_ASSERT_EQUAL_UINT32(1, Envelope_lookup_count(view));
-  Bebop_ViewIterator entries = Envelope_lookup_iter(view);
+  TEST_ASSERT_EQUAL_UINT32(1, Envelope_lookup_count(Envelope_lookup(view)));
+  Bebop_MapView lookup_view = Envelope_lookup(view);
+  size_t map_offsets[2];
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, Envelope_lookup_index(&lookup_view, map_offsets, 2));
+  TEST_ASSERT_EQUAL_PTR(map_offsets, lookup_view.offsets);
+  TEST_ASSERT_EQUAL_UINT64(lookup_view.entries.length, map_offsets[1]);
+  assert_str(Envelope_lookup_at(lookup_view, 0).key, "answer");
+  Bebop_ViewIterator entries = Envelope_lookup_iter(lookup_view);
   Envelope_lookup_entry entry;
   TEST_ASSERT_TRUE(Envelope_lookup_next(&entries, &entry));
   assert_str(entry.key, "answer");
@@ -114,7 +132,7 @@ static void test_composed_aggregate_views(void)
   TEST_ASSERT_FALSE(Envelope_lookup_next(&entries, &entry));
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, entries.result);
 
-  Bebop_ViewIterator invalid_iterator = Envelope_lookup_iter(view);
+  Bebop_ViewIterator invalid_iterator = Envelope_lookup_iter(lookup_view);
   TEST_ASSERT_FALSE(Envelope_lookup_next(NULL, &entry));
   TEST_ASSERT_FALSE(Envelope_lookup_next(&invalid_iterator, NULL));
   TEST_ASSERT_EQUAL(BEBOP_RESULT_NULL, invalid_iterator.result);
@@ -157,13 +175,16 @@ static void test_fixed_collection_views(void)
   const Bebop_View encoded = bebop_writer_view(writer);
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, FixedCollections_verify(encoded));
   const FixedCollections_View view = FixedCollections_view(encoded);
-  const FixedRecord_View record = FixedCollections_records_at(view, 1);
+  Bebop_SequenceView record_views = FixedCollections_records(view);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, FixedCollections_records_index(&record_views, NULL, 0));
+  TEST_ASSERT_NULL(record_views.offsets);
+  const FixedRecord_View record = FixedCollections_records_at(record_views, 1);
   TEST_ASSERT_EQUAL_UINT64(2, FixedRecord_id(record));
-  TEST_ASSERT_EQUAL_FLOAT(6, FixedRecord_samples_at(record, 2));
+  TEST_ASSERT_EQUAL_FLOAT(6, FixedRecord_samples_at(FixedRecord_samples(record), 2));
   TEST_ASSERT_FALSE(FixedRecord_enabled(record));
   TEST_ASSERT_EQUAL(STATE_IDLE, FixedRecord_state(record));
-  TEST_ASSERT_EQUAL_FLOAT(13, FixedCollections_samples_at(view, 3));
-  TEST_ASSERT_EQUAL_UINT32(9, FixedCollections_values_at(view, 2));
+  TEST_ASSERT_EQUAL_FLOAT(13, FixedCollections_samples_at(FixedCollections_samples(view), 3));
+  TEST_ASSERT_EQUAL_UINT32(9, FixedCollections_values_at(FixedCollections_values(view), 2));
   for (size_t length = 0; length < encoded.length; ++length) {
     TEST_ASSERT_EQUAL(
         BEBOP_RESULT_MALFORMED, FixedCollections_verify(bebop_view(encoded.data, length))
@@ -180,10 +201,55 @@ static void test_fixed_collection_views(void)
   bebop_context_free(ctx);
 }
 
+static void test_map_view_indexes(void)
+{
+  Bebop_Context* context = bebop_context_new(NULL);
+  TEST_ASSERT_NOT_NULL(context);
+  Bebop_Writer* writer = bebop_context_writer(context, 0);
+  TEST_ASSERT_NOT_NULL(writer);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 2));
+  for (uint32_t i = 1; i <= 2; ++i) {
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, i));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u64(writer, i * 100));
+  }
+  const char* keys[] = {"a", "longer key", "last"};
+  const char* values[] = {"first", "second value", "third"};
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 3));
+  for (size_t i = 0; i < 3; ++i) {
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_string(writer, bebop_string(keys[i])));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_string(writer, bebop_string(values[i])));
+  }
+  const Bebop_View encoded = bebop_writer_view(writer);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, MapCollections_verify(encoded));
+  const MapCollections_View view = MapCollections_view(encoded);
+  Bebop_MapView fixed = MapCollections_fixed(view);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, MapCollections_fixed_index(&fixed, NULL, 0));
+  TEST_ASSERT_NULL(fixed.offsets);
+  const MapCollections_fixed_entry entry = MapCollections_fixed_at(fixed, 1);
+  TEST_ASSERT_EQUAL_UINT32(2, entry.key);
+  TEST_ASSERT_EQUAL_UINT64(200, entry.value);
+
+  Bebop_MapView variable = MapCollections_variable(view);
+  assert_str(MapCollections_variable_at(variable, 2).value, "third");
+  size_t offsets[4];
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_INVALID, MapCollections_variable_index(&variable, offsets, 3));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, MapCollections_variable_index(&variable, offsets, 4));
+  for (uint32_t i = 0; i < 3; ++i) {
+    const MapCollections_variable_entry value = MapCollections_variable_at(variable, i);
+    assert_str(value.key, keys[i]);
+    assert_str(value.value, values[i]);
+  }
+  TEST_ASSERT_EQUAL_PTR(offsets, variable.offsets);
+  offsets[3] = variable.entries.length + 1;
+  TEST_ASSERT_NULL(MapCollections_variable_at(variable, 2).key.data);
+  bebop_context_free(context);
+}
+
 int main(void)
 {
   UNITY_BEGIN();
   RUN_TEST(test_composed_aggregate_views);
   RUN_TEST(test_fixed_collection_views);
+  RUN_TEST(test_map_view_indexes);
   return UNITY_END();
 }

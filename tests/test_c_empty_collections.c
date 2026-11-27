@@ -36,17 +36,23 @@ void test_empty_record_views(void)
   const Bebop_View wire = bebop_view(bytes, sizeof(bytes));
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, Empty_collections_Batch_verify(wire));
   const Empty_collections_Batch_View view = Empty_collections_Batch_view(wire);
-  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, Empty_collections_Batch_markers_count(view));
-  TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, Empty_collections_Batch_pairs_count(view));
+  TEST_ASSERT_EQUAL_UINT32(
+      UINT32_MAX, Empty_collections_Batch_markers_count(Empty_collections_Batch_markers(view))
+  );
+  TEST_ASSERT_EQUAL_UINT32(
+      UINT32_MAX, Empty_collections_Batch_pairs_count(Empty_collections_Batch_pairs(view))
+  );
   const Empty_collections_Marker_View marker =
-      Empty_collections_Batch_markers_at(view, UINT32_MAX - 1);
+      Empty_collections_Batch_markers_at(Empty_collections_Batch_markers(view), UINT32_MAX - 1);
   TEST_ASSERT_NOT_NULL(marker.data);
   TEST_ASSERT_EQUAL_UINT64(0, marker.length);
   const Empty_collections_EmptyPair_View pair =
-      Empty_collections_Batch_pairs_at(view, UINT32_MAX - 1);
+      Empty_collections_Batch_pairs_at(Empty_collections_Batch_pairs(view), UINT32_MAX - 1);
   TEST_ASSERT_NOT_NULL(pair.data);
   TEST_ASSERT_EQUAL_UINT64(0, pair.length);
-  TEST_ASSERT_EQUAL_UINT32(2, Empty_collections_EmptyPair_values_count(pair));
+  TEST_ASSERT_EQUAL_UINT32(
+      2, Empty_collections_EmptyPair_values_count(Empty_collections_EmptyPair_values(pair))
+  );
 
   Bebop_Context* context = bebop_context_new(NULL);
   TEST_ASSERT_NOT_NULL(context);

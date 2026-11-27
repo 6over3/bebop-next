@@ -342,11 +342,15 @@ typedef struct {
 
 typedef struct {
   Bebop_View elements;
+  //! Optional count + 1 byte offsets in caller-owned storage.
+  const size_t* offsets;
   uint32_t count;
 } Bebop_SequenceView;
 
 typedef struct {
   Bebop_View entries;
+  //! Optional count + 1 byte offsets in caller-owned storage.
+  const size_t* offsets;
   uint32_t count;
 } Bebop_MapView;
 

@@ -61,16 +61,22 @@ void CheckCppToC() {
   Check(decoded.groups.value.data[1].data[0].value.value == 33u);
   Check(decoded.matrices.value.data[0].data[2][1].value.value == 34u);
   const auto node_view = Recursive_wire_Node_view(view);
-  Check(Recursive_wire_Node_pair_count(node_view) == 2);
-  auto pair_iterator = Recursive_wire_Node_pair_iter(node_view);
+  Check(
+      Recursive_wire_Node_pair_count(Recursive_wire_Node_pair(node_view)) == 2);
+  auto pair_iterator =
+      Recursive_wire_Node_pair_iter(Recursive_wire_Node_pair(node_view));
   Recursive_wire_Node_View child_view{};
   Check(Recursive_wire_Node_pair_next(&pair_iterator, &child_view));
   Check(Recursive_wire_Node_pair_next(&pair_iterator, &child_view));
   Check(Recursive_wire_Node_value(child_view) == 31u);
   Check(!Recursive_wire_Node_pair_next(&pair_iterator, &child_view));
-  Check(Recursive_wire_Node_grid_at(node_view, 2).count == 2);
-  Check(Recursive_wire_Node_groups_at(node_view, 1).count == 2);
-  Check(Recursive_wire_Node_matrices_at(node_view, 0).count == 3);
+  Check(Recursive_wire_Node_grid_at(Recursive_wire_Node_grid(node_view), 2)
+            .count == 2);
+  Check(Recursive_wire_Node_groups_at(Recursive_wire_Node_groups(node_view), 1)
+            .count == 2);
+  Check(Recursive_wire_Node_matrices_at(
+            Recursive_wire_Node_matrices(node_view), 0)
+            .count == 3);
   Check(Recursive_wire_Node_encoded_size(&decoded) == bytes->size());
   Bebop_Writer* writer = bebop_context_writer(context, bytes->size());
   Check(writer != nullptr);
@@ -97,10 +103,12 @@ void CheckCToCpp() {
   std::remove_pointer_t<decltype(root.grid.value)> grid{};
   grid.data[2][0].value = {true, 42};
   root.grid = {true, &grid};
-  std::array<std::remove_pointer_t<decltype(root.groups.value.data)>, 2> groups{};
+  std::array<std::remove_pointer_t<decltype(root.groups.value.data)>, 2>
+      groups{};
   groups[1].data[1].value = {true, 43};
   root.groups = {true, {groups.data(), groups.size(), groups.size()}};
-  std::array<std::remove_pointer_t<decltype(root.matrices.value.data)>, 1> matrices{};
+  std::array<std::remove_pointer_t<decltype(root.matrices.value.data)>, 1>
+      matrices{};
   matrices[0].data[2][0].value = {true, 44};
   root.matrices = {true, {matrices.data(), matrices.size(), matrices.size()}};
   Bebop_Context* context = bebop_context_new(nullptr);
@@ -136,7 +144,8 @@ void CheckPrimitiveMatrices() {
   Recursive_wire_Numbers decoded{};
   const Bebop_View view{
       reinterpret_cast<const std::uint8_t*>(bytes->data()), bytes->size()};
-  Check(Recursive_wire_Numbers_decode(context, view, &decoded) == BEBOP_RESULT_OK);
+  Check(Recursive_wire_Numbers_decode(context, view, &decoded) ==
+        BEBOP_RESULT_OK);
   Check(decoded.matrices.value.length == 2);
   Check(decoded.matrices.value.data[1][2][1] == 123);
   Bebop_Writer* writer = bebop_context_writer(context, bytes->size());
@@ -164,8 +173,8 @@ void CheckRecursiveUnionArray() {
   Check(field.type->fixed_size == 2);
   decltype(root.branch.children.value) reflected_children = nullptr;
   std::memcpy(&reflected_children,
-              reinterpret_cast<const char*>(&root.branch) + field.value_offset,
-              sizeof(reflected_children));
+      reinterpret_cast<const char*>(&root.branch) + field.value_offset,
+      sizeof(reflected_children));
   Check(reflected_children == &children);
   Bebop_Context* context = bebop_context_new(nullptr);
   Check(context != nullptr);
@@ -182,7 +191,8 @@ void CheckRecursiveUnionArray() {
   Check(bytes && bytes->size() == encoded.length);
   Check(std::memcmp(bytes->data(), encoded.data, encoded.length) == 0);
   Recursive_wire_Tree roundtrip{};
-  Check(Recursive_wire_Tree_decode(context, encoded, &roundtrip) == BEBOP_RESULT_OK);
+  Check(Recursive_wire_Tree_decode(context, encoded, &roundtrip) ==
+        BEBOP_RESULT_OK);
   Check(roundtrip.branch.children.value->data[1].leaf.value == 19);
   bebop_context_free(context);
 }

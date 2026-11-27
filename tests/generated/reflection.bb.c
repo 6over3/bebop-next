@@ -1317,6 +1317,7 @@ static Bebop_Result Reflection_ArrayContainer_view_integers(const Reflection_Arr
     }
     (out)->elements = (Bebop_View) {start0, (size_t)(bebop_reader_data(rd) - start0)};
     (out)->count = count0;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -1324,6 +1325,18 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_integers(Reflection_
     Bebop_SequenceView out = {0};
     (void)Reflection_ArrayContainer_view_integers(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_ArrayContainer_integers_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    BEBOP_WIRE_UNUSED(offsets);
+    BEBOP_WIRE_UNUSED(capacity);
+    if (view->elements.length / 4 != view->count || view->elements.length % 4 != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_ArrayContainer_view_integers_next(Bebop_ViewIterator *iterator, int32_t *out) {
@@ -1337,9 +1350,8 @@ static Bebop_Result Reflection_ArrayContainer_view_integers_next(Bebop_ViewItera
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_integers_iter(Reflection_ArrayContainer_View view) {
-    Bebop_SequenceView sequence = Reflection_ArrayContainer_integers(view);
-    return (Bebop_ViewIterator) {.remaining = sequence.elements, .remaining_count = sequence.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_integers_iter(Bebop_SequenceView view) {
+    return (Bebop_ViewIterator) {.remaining = view.elements, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_integers_next(Bebop_ViewIterator *iterator, int32_t *out) {
@@ -1355,25 +1367,31 @@ BEBOP_WIRE_HOT bool Reflection_ArrayContainer_integers_next(Bebop_ViewIterator *
 static Bebop_Result Reflection_ArrayContainer_view_integers_at(const Bebop_SequenceView *view, uint32_t index, int32_t *out) {
     if (!view || !out) return BEBOP_RESULT_NULL;
     if (index >= view->count) return BEBOP_RESULT_INVALID;
+    Bebop_View slice = view->elements;
+    if (index >= slice.length / 4) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    slice.data += (size_t)index * 4;
+    slice.length = 4;
     Bebop_Reader reader;
-    const size_t offset = (size_t)index * 4;
-    if (offset > view->elements.length || view->elements.length - offset < 4) return BEBOP_RESULT_MALFORMED;
-    Bebop_View element = {view->elements.data + offset, 4};
-    Bebop_Result r = bebop_reader_init(&reader, NULL, element);
-    if (r != BEBOP_RESULT_OK) return r;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_i32(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_integers_count(Reflection_ArrayContainer_View view) {
-    return Reflection_ArrayContainer_integers(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_integers_count(Bebop_SequenceView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT int32_t Reflection_ArrayContainer_integers_at(Reflection_ArrayContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT int32_t Reflection_ArrayContainer_integers_at(Bebop_SequenceView view, uint32_t index) {
     int32_t out = {0};
-    Bebop_SequenceView sequence = Reflection_ArrayContainer_integers(view);
-    (void)Reflection_ArrayContainer_view_integers_at(&sequence, index, &out);
+    if (Reflection_ArrayContainer_view_integers_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (int32_t) {0};
+    }
     return out;
 }
 
@@ -1396,6 +1414,7 @@ static Bebop_Result Reflection_ArrayContainer_view_strings(const Reflection_Arra
     }
     (out)->elements = (Bebop_View) {start1, (size_t)(bebop_reader_data(rd) - start1)};
     (out)->count = count1;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -1403,6 +1422,35 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_strings(Reflection_A
     Bebop_SequenceView out = {0};
     (void)Reflection_ArrayContainer_view_strings(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_ArrayContainer_strings_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (!offsets) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (capacity <= view->count) {
+        return BEBOP_RESULT_INVALID;
+    }
+    Bebop_Reader reader;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, view->elements);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
+    Bebop_Reader *rd = &reader;
+    for (uint32_t i = 0; i < view->count; ++i) {
+        offsets[i] = bebop_reader_position(rd);
+        Bebop_String ignored0;
+        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+    }
+    if (bebop_reader_remaining(rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    offsets[view->count] = view->elements.length;
+    view->offsets = offsets;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_ArrayContainer_view_strings_next(Bebop_ViewIterator *iterator, Bebop_String *out) {
@@ -1416,9 +1464,8 @@ static Bebop_Result Reflection_ArrayContainer_view_strings_next(Bebop_ViewIterat
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_strings_iter(Reflection_ArrayContainer_View view) {
-    Bebop_SequenceView sequence = Reflection_ArrayContainer_strings(view);
-    return (Bebop_ViewIterator) {.remaining = sequence.elements, .remaining_count = sequence.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_strings_iter(Bebop_SequenceView view) {
+    return (Bebop_ViewIterator) {.remaining = view.elements, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_strings_next(Bebop_ViewIterator *iterator, Bebop_String *out) {
@@ -1434,26 +1481,41 @@ BEBOP_WIRE_HOT bool Reflection_ArrayContainer_strings_next(Bebop_ViewIterator *i
 static Bebop_Result Reflection_ArrayContainer_view_strings_at(const Bebop_SequenceView *view, uint32_t index, Bebop_String *out) {
     if (!view || !out) return BEBOP_RESULT_NULL;
     if (index >= view->count) return BEBOP_RESULT_INVALID;
+    Bebop_View slice = view->elements;
+    if (view->offsets) {
+        const size_t start = view->offsets[index];
+        const size_t end = view->offsets[(size_t)index + 1];
+        if (!slice.data || start > end || end > slice.length) {
+            return BEBOP_RESULT_MALFORMED;
+        }
+        slice.data += start;
+        slice.length = end - start;
+    }
     Bebop_Reader reader;
-    Bebop_Result r = bebop_reader_init(&reader, NULL, view->elements);
-    if (r != BEBOP_RESULT_OK) return r;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Reader *rd = &reader;
-    for (uint32_t i = 0; i < index; i++) {
-        Bebop_String ignored0;
-        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+    if (!view->offsets) {
+        for (uint32_t i = 0; i < index; i++) {
+            Bebop_String ignored0;
+            if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+        }
     }
     if ((r = bebop_reader_read_string(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_strings_count(Reflection_ArrayContainer_View view) {
-    return Reflection_ArrayContainer_strings(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_strings_count(Bebop_SequenceView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT Bebop_String Reflection_ArrayContainer_strings_at(Reflection_ArrayContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT Bebop_String Reflection_ArrayContainer_strings_at(Bebop_SequenceView view, uint32_t index) {
     Bebop_String out = {0};
-    Bebop_SequenceView sequence = Reflection_ArrayContainer_strings(view);
-    (void)Reflection_ArrayContainer_view_strings_at(&sequence, index, &out);
+    if (Reflection_ArrayContainer_view_strings_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (Bebop_String) {0};
+    }
     return out;
 }
 
@@ -1482,6 +1544,7 @@ static Bebop_Result Reflection_ArrayContainer_view_points(const Reflection_Array
     }
     (out)->elements = (Bebop_View) {start3, (size_t)(bebop_reader_data(rd) - start3)};
     (out)->count = count3;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -1489,6 +1552,18 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_points(Reflection_Ar
     Bebop_SequenceView out = {0};
     (void)Reflection_ArrayContainer_view_points(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_ArrayContainer_points_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    BEBOP_WIRE_UNUSED(offsets);
+    BEBOP_WIRE_UNUSED(capacity);
+    if (view->elements.length / 8 != view->count || view->elements.length % 8 != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_ArrayContainer_view_points_next(Bebop_ViewIterator *iterator, Reflection_Point_View *out) {
@@ -1502,9 +1577,8 @@ static Bebop_Result Reflection_ArrayContainer_view_points_next(Bebop_ViewIterato
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_points_iter(Reflection_ArrayContainer_View view) {
-    Bebop_SequenceView sequence = Reflection_ArrayContainer_points(view);
-    return (Bebop_ViewIterator) {.remaining = sequence.elements, .remaining_count = sequence.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_points_iter(Bebop_SequenceView view) {
+    return (Bebop_ViewIterator) {.remaining = view.elements, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_points_next(Bebop_ViewIterator *iterator, Reflection_Point_View *out) {
@@ -1520,25 +1594,31 @@ BEBOP_WIRE_HOT bool Reflection_ArrayContainer_points_next(Bebop_ViewIterator *it
 static Bebop_Result Reflection_ArrayContainer_view_points_at(const Bebop_SequenceView *view, uint32_t index, Reflection_Point_View *out) {
     if (!view || !out) return BEBOP_RESULT_NULL;
     if (index >= view->count) return BEBOP_RESULT_INVALID;
+    Bebop_View slice = view->elements;
+    if (index >= slice.length / 8) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    slice.data += (size_t)index * 8;
+    slice.length = 8;
     Bebop_Reader reader;
-    const size_t offset = (size_t)index * 8;
-    if (offset > view->elements.length || view->elements.length - offset < 8) return BEBOP_RESULT_MALFORMED;
-    Bebop_View element = {view->elements.data + offset, 8};
-    Bebop_Result r = bebop_reader_init(&reader, NULL, element);
-    if (r != BEBOP_RESULT_OK) return r;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Reader *rd = &reader;
     if ((r = Reflection_Point_view_read(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_points_count(Reflection_ArrayContainer_View view) {
-    return Reflection_ArrayContainer_points(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_points_count(Bebop_SequenceView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT Reflection_Point_View Reflection_ArrayContainer_points_at(Reflection_ArrayContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT Reflection_Point_View Reflection_ArrayContainer_points_at(Bebop_SequenceView view, uint32_t index) {
     Reflection_Point_View out = {0};
-    Bebop_SequenceView sequence = Reflection_ArrayContainer_points(view);
-    (void)Reflection_ArrayContainer_view_points_at(&sequence, index, &out);
+    if (Reflection_ArrayContainer_view_points_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (Reflection_Point_View) {0};
+    }
     return out;
 }
 
@@ -1635,6 +1715,7 @@ static Bebop_Result Reflection_FixedArrayContainer_view_coords(const Reflection_
     }
     (out)->elements = (Bebop_View) {start0, (size_t)(bebop_reader_data(rd) - start0)};
     (out)->count = count0;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -1642,6 +1723,18 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_FixedArrayContainer_coords(Reflecti
     Bebop_SequenceView out = {0};
     (void)Reflection_FixedArrayContainer_view_coords(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_FixedArrayContainer_coords_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    BEBOP_WIRE_UNUSED(offsets);
+    BEBOP_WIRE_UNUSED(capacity);
+    if (view->elements.length / 4 != view->count || view->elements.length % 4 != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_FixedArrayContainer_view_coords_next(Bebop_ViewIterator *iterator, float *out) {
@@ -1655,9 +1748,8 @@ static Bebop_Result Reflection_FixedArrayContainer_view_coords_next(Bebop_ViewIt
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_FixedArrayContainer_coords_iter(Reflection_FixedArrayContainer_View view) {
-    Bebop_SequenceView sequence = Reflection_FixedArrayContainer_coords(view);
-    return (Bebop_ViewIterator) {.remaining = sequence.elements, .remaining_count = sequence.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_FixedArrayContainer_coords_iter(Bebop_SequenceView view) {
+    return (Bebop_ViewIterator) {.remaining = view.elements, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_FixedArrayContainer_coords_next(Bebop_ViewIterator *iterator, float *out) {
@@ -1673,25 +1765,31 @@ BEBOP_WIRE_HOT bool Reflection_FixedArrayContainer_coords_next(Bebop_ViewIterato
 static Bebop_Result Reflection_FixedArrayContainer_view_coords_at(const Bebop_SequenceView *view, uint32_t index, float *out) {
     if (!view || !out) return BEBOP_RESULT_NULL;
     if (index >= view->count) return BEBOP_RESULT_INVALID;
+    Bebop_View slice = view->elements;
+    if (index >= slice.length / 4) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    slice.data += (size_t)index * 4;
+    slice.length = 4;
     Bebop_Reader reader;
-    const size_t offset = (size_t)index * 4;
-    if (offset > view->elements.length || view->elements.length - offset < 4) return BEBOP_RESULT_MALFORMED;
-    Bebop_View element = {view->elements.data + offset, 4};
-    Bebop_Result r = bebop_reader_init(&reader, NULL, element);
-    if (r != BEBOP_RESULT_OK) return r;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_f32(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_FixedArrayContainer_coords_count(Reflection_FixedArrayContainer_View view) {
-    return Reflection_FixedArrayContainer_coords(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_FixedArrayContainer_coords_count(Bebop_SequenceView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT float Reflection_FixedArrayContainer_coords_at(Reflection_FixedArrayContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT float Reflection_FixedArrayContainer_coords_at(Bebop_SequenceView view, uint32_t index) {
     float out = {0};
-    Bebop_SequenceView sequence = Reflection_FixedArrayContainer_coords(view);
-    (void)Reflection_FixedArrayContainer_view_coords_at(&sequence, index, &out);
+    if (Reflection_FixedArrayContainer_view_coords_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (float) {0};
+    }
     return out;
 }
 
@@ -1889,6 +1987,7 @@ static Bebop_Result Reflection_MapContainer_view_string_to_int(const Reflection_
     }
     (out)->entries = (Bebop_View) {start0, (size_t)(bebop_reader_data(rd) - start0)};
     (out)->count = count0;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -1896,6 +1995,37 @@ BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_string_to_int(Reflection_Ma
     Bebop_MapView out = {0};
     (void)Reflection_MapContainer_view_string_to_int(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_MapContainer_string_to_int_index(Bebop_MapView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (!offsets) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (capacity <= view->count) {
+        return BEBOP_RESULT_INVALID;
+    }
+    Bebop_Reader reader;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, view->entries);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
+    Bebop_Reader *rd = &reader;
+    for (uint32_t i = 0; i < view->count; ++i) {
+        offsets[i] = bebop_reader_position(rd);
+        Bebop_String ignored0;
+        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+        if (BEBOP_WIRE_UNLIKELY(bebop_reader_remaining(rd) < 4)) return BEBOP_RESULT_MALFORMED;
+        bebop_reader_skip(rd, 4);
+    }
+    if (bebop_reader_remaining(rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    offsets[view->count] = view->entries.length;
+    view->offsets = offsets;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_MapContainer_view_string_to_int_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_string_to_int_entry *out) {
@@ -1914,9 +2044,8 @@ static Bebop_Result Reflection_MapContainer_view_string_to_int_next(Bebop_ViewIt
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_string_to_int_iter(Reflection_MapContainer_View view) {
-    Bebop_MapView map = Reflection_MapContainer_string_to_int(view);
-    return (Bebop_ViewIterator) {.remaining = map.entries, .remaining_count = map.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_string_to_int_iter(Bebop_MapView view) {
+    return (Bebop_ViewIterator) {.remaining = view.entries, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_MapContainer_string_to_int_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_string_to_int_entry *out) {
@@ -1934,15 +2063,29 @@ static Bebop_Result Reflection_MapContainer_view_string_to_int_at(const Bebop_Ma
     if (index >= view->count) return BEBOP_RESULT_INVALID;
     Bebop_String key = {0};
     int32_t value = {0};
+    Bebop_View slice = view->entries;
+    if (view->offsets) {
+        const size_t start = view->offsets[index];
+        const size_t end = view->offsets[(size_t)index + 1];
+        if (!slice.data || start > end || end > slice.length) {
+            return BEBOP_RESULT_MALFORMED;
+        }
+        slice.data += start;
+        slice.length = end - start;
+    }
     Bebop_Reader reader;
-    Bebop_Result r = bebop_reader_init(&reader, NULL, view->entries);
-    if (r != BEBOP_RESULT_OK) return r;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Reader *rd = &reader;
-    for (uint32_t i = 0; i < index; i++) {
-        Bebop_String ignored0;
-        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
-        if (BEBOP_WIRE_UNLIKELY(bebop_reader_remaining(rd) < 4)) return BEBOP_RESULT_MALFORMED;
-        bebop_reader_skip(rd, 4);
+    if (!view->offsets) {
+        for (uint32_t i = 0; i < index; i++) {
+            Bebop_String ignored0;
+            if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+            if (BEBOP_WIRE_UNLIKELY(bebop_reader_remaining(rd) < 4)) return BEBOP_RESULT_MALFORMED;
+            bebop_reader_skip(rd, 4);
+        }
     }
     if ((r = bebop_reader_read_string(rd, &key)) != BEBOP_RESULT_OK) return r;
     if ((r = bebop_reader_read_i32(rd, &value)) != BEBOP_RESULT_OK) return r;
@@ -1951,14 +2094,15 @@ static Bebop_Result Reflection_MapContainer_view_string_to_int_at(const Bebop_Ma
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_string_to_int_count(Reflection_MapContainer_View view) {
-    return Reflection_MapContainer_string_to_int(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_string_to_int_count(Bebop_MapView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT Reflection_MapContainer_string_to_int_entry Reflection_MapContainer_string_to_int_at(Reflection_MapContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT Reflection_MapContainer_string_to_int_entry Reflection_MapContainer_string_to_int_at(Bebop_MapView view, uint32_t index) {
     Reflection_MapContainer_string_to_int_entry out = {0};
-    Bebop_MapView map = Reflection_MapContainer_string_to_int(view);
-    (void)Reflection_MapContainer_view_string_to_int_at(&map, index, &out);
+    if (Reflection_MapContainer_view_string_to_int_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (Reflection_MapContainer_string_to_int_entry) {0};
+    }
     return out;
 }
 
@@ -1987,6 +2131,7 @@ static Bebop_Result Reflection_MapContainer_view_int_to_point(const Reflection_M
     }
     (out)->entries = (Bebop_View) {start2, (size_t)(bebop_reader_data(rd) - start2)};
     (out)->count = count2;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -1994,6 +2139,18 @@ BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_int_to_point(Reflection_Map
     Bebop_MapView out = {0};
     (void)Reflection_MapContainer_view_int_to_point(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_MapContainer_int_to_point_index(Bebop_MapView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    BEBOP_WIRE_UNUSED(offsets);
+    BEBOP_WIRE_UNUSED(capacity);
+    if (view->entries.length / 12 != view->count || view->entries.length % 12 != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_MapContainer_view_int_to_point_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_int_to_point_entry *out) {
@@ -2012,9 +2169,8 @@ static Bebop_Result Reflection_MapContainer_view_int_to_point_next(Bebop_ViewIte
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_int_to_point_iter(Reflection_MapContainer_View view) {
-    Bebop_MapView map = Reflection_MapContainer_int_to_point(view);
-    return (Bebop_ViewIterator) {.remaining = map.entries, .remaining_count = map.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_int_to_point_iter(Bebop_MapView view) {
+    return (Bebop_ViewIterator) {.remaining = view.entries, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_MapContainer_int_to_point_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_int_to_point_entry *out) {
@@ -2032,16 +2188,18 @@ static Bebop_Result Reflection_MapContainer_view_int_to_point_at(const Bebop_Map
     if (index >= view->count) return BEBOP_RESULT_INVALID;
     int32_t key = {0};
     Reflection_Point_View value = {0};
-    Bebop_Reader reader;
-    Bebop_Result r = bebop_reader_init(&reader, NULL, view->entries);
-    if (r != BEBOP_RESULT_OK) return r;
-    Bebop_Reader *rd = &reader;
-    for (uint32_t i = 0; i < index; i++) {
-        if (BEBOP_WIRE_UNLIKELY(bebop_reader_remaining(rd) < 4)) return BEBOP_RESULT_MALFORMED;
-        bebop_reader_skip(rd, 4);
-        if (BEBOP_WIRE_UNLIKELY(bebop_reader_remaining(rd) < 8)) return BEBOP_RESULT_MALFORMED;
-        bebop_reader_skip(rd, 8);
+    Bebop_View slice = view->entries;
+    if (index >= slice.length / 12) {
+        return BEBOP_RESULT_MALFORMED;
     }
+    slice.data += (size_t)index * 12;
+    slice.length = 12;
+    Bebop_Reader reader;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
+    Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_i32(rd, &key)) != BEBOP_RESULT_OK) return r;
     if ((r = Reflection_Point_view_read(rd, &value)) != BEBOP_RESULT_OK) return r;
     out->key = key;
@@ -2049,14 +2207,15 @@ static Bebop_Result Reflection_MapContainer_view_int_to_point_at(const Bebop_Map
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_int_to_point_count(Reflection_MapContainer_View view) {
-    return Reflection_MapContainer_int_to_point(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_int_to_point_count(Bebop_MapView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContainer_int_to_point_at(Reflection_MapContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContainer_int_to_point_at(Bebop_MapView view, uint32_t index) {
     Reflection_MapContainer_int_to_point_entry out = {0};
-    Bebop_MapView map = Reflection_MapContainer_int_to_point(view);
-    (void)Reflection_MapContainer_view_int_to_point_at(&map, index, &out);
+    if (Reflection_MapContainer_view_int_to_point_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (Reflection_MapContainer_int_to_point_entry) {0};
+    }
     return out;
 }
 
@@ -3324,6 +3483,7 @@ static Bebop_Result Reflection_AnyContainer_view_items(const Reflection_AnyConta
     }
     (out)->elements = (Bebop_View) {start0, (size_t)(bebop_reader_data(rd) - start0)};
     (out)->count = count0;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -3331,6 +3491,35 @@ BEBOP_WIRE_HOT Bebop_SequenceView Reflection_AnyContainer_items(Reflection_AnyCo
     Bebop_SequenceView out = {0};
     (void)Reflection_AnyContainer_view_items(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_AnyContainer_items_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (!offsets) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (capacity <= view->count) {
+        return BEBOP_RESULT_INVALID;
+    }
+    Bebop_Reader reader;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, view->elements);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
+    Bebop_Reader *rd = &reader;
+    for (uint32_t i = 0; i < view->count; ++i) {
+        offsets[i] = bebop_reader_position(rd);
+        Bebop_Any_View ignored0;
+        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Any_view_read(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+    }
+    if (bebop_reader_remaining(rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    offsets[view->count] = view->elements.length;
+    view->offsets = offsets;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_AnyContainer_view_items_next(Bebop_ViewIterator *iterator, Bebop_Any_View *out) {
@@ -3344,9 +3533,8 @@ static Bebop_Result Reflection_AnyContainer_view_items_next(Bebop_ViewIterator *
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_items_iter(Reflection_AnyContainer_View view) {
-    Bebop_SequenceView sequence = Reflection_AnyContainer_items(view);
-    return (Bebop_ViewIterator) {.remaining = sequence.elements, .remaining_count = sequence.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_items_iter(Bebop_SequenceView view) {
+    return (Bebop_ViewIterator) {.remaining = view.elements, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_AnyContainer_items_next(Bebop_ViewIterator *iterator, Bebop_Any_View *out) {
@@ -3362,26 +3550,41 @@ BEBOP_WIRE_HOT bool Reflection_AnyContainer_items_next(Bebop_ViewIterator *itera
 static Bebop_Result Reflection_AnyContainer_view_items_at(const Bebop_SequenceView *view, uint32_t index, Bebop_Any_View *out) {
     if (!view || !out) return BEBOP_RESULT_NULL;
     if (index >= view->count) return BEBOP_RESULT_INVALID;
+    Bebop_View slice = view->elements;
+    if (view->offsets) {
+        const size_t start = view->offsets[index];
+        const size_t end = view->offsets[(size_t)index + 1];
+        if (!slice.data || start > end || end > slice.length) {
+            return BEBOP_RESULT_MALFORMED;
+        }
+        slice.data += start;
+        slice.length = end - start;
+    }
     Bebop_Reader reader;
-    Bebop_Result r = bebop_reader_init(&reader, NULL, view->elements);
-    if (r != BEBOP_RESULT_OK) return r;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Reader *rd = &reader;
-    for (uint32_t i = 0; i < index; i++) {
-        Bebop_Any_View ignored0;
-        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Any_view_read(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+    if (!view->offsets) {
+        for (uint32_t i = 0; i < index; i++) {
+            Bebop_Any_View ignored0;
+            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Any_view_read(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+        }
     }
     if ((r = Bebop_Any_view_read(rd, out)) != BEBOP_RESULT_OK) return r;
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_items_count(Reflection_AnyContainer_View view) {
-    return Reflection_AnyContainer_items(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_items_count(Bebop_SequenceView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT Bebop_Any_View Reflection_AnyContainer_items_at(Reflection_AnyContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT Bebop_Any_View Reflection_AnyContainer_items_at(Bebop_SequenceView view, uint32_t index) {
     Bebop_Any_View out = {0};
-    Bebop_SequenceView sequence = Reflection_AnyContainer_items(view);
-    (void)Reflection_AnyContainer_view_items_at(&sequence, index, &out);
+    if (Reflection_AnyContainer_view_items_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (Bebop_Any_View) {0};
+    }
     return out;
 }
 
@@ -3408,6 +3611,7 @@ static Bebop_Result Reflection_AnyContainer_view_named(const Reflection_AnyConta
     }
     (out)->entries = (Bebop_View) {start2, (size_t)(bebop_reader_data(rd) - start2)};
     (out)->count = count2;
+    (out)->offsets = NULL;
     return BEBOP_RESULT_OK;
 }
 
@@ -3415,6 +3619,37 @@ BEBOP_WIRE_HOT Bebop_MapView Reflection_AnyContainer_named(Reflection_AnyContain
     Bebop_MapView out = {0};
     (void)Reflection_AnyContainer_view_named(&view, &out);
     return out;
+}
+
+Bebop_Result Reflection_AnyContainer_named_index(Bebop_MapView *view, size_t *offsets, size_t capacity) {
+    if (!view) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (!offsets) {
+        return BEBOP_RESULT_NULL;
+    }
+    if (capacity <= view->count) {
+        return BEBOP_RESULT_INVALID;
+    }
+    Bebop_Reader reader;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, view->entries);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
+    Bebop_Reader *rd = &reader;
+    for (uint32_t i = 0; i < view->count; ++i) {
+        offsets[i] = bebop_reader_position(rd);
+        Bebop_String ignored0;
+        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+        Bebop_Any_View ignored1;
+        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Any_view_read(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
+    }
+    if (bebop_reader_remaining(rd) != 0) {
+        return BEBOP_RESULT_MALFORMED;
+    }
+    offsets[view->count] = view->entries.length;
+    view->offsets = offsets;
+    return BEBOP_RESULT_OK;
 }
 
 static Bebop_Result Reflection_AnyContainer_view_named_next(Bebop_ViewIterator *iterator, Reflection_AnyContainer_named_entry *out) {
@@ -3433,9 +3668,8 @@ static Bebop_Result Reflection_AnyContainer_view_named_next(Bebop_ViewIterator *
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_named_iter(Reflection_AnyContainer_View view) {
-    Bebop_MapView map = Reflection_AnyContainer_named(view);
-    return (Bebop_ViewIterator) {.remaining = map.entries, .remaining_count = map.count, .result = BEBOP_RESULT_OK};
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_named_iter(Bebop_MapView view) {
+    return (Bebop_ViewIterator) {.remaining = view.entries, .remaining_count = view.count, .result = BEBOP_RESULT_OK};
 }
 
 BEBOP_WIRE_HOT bool Reflection_AnyContainer_named_next(Bebop_ViewIterator *iterator, Reflection_AnyContainer_named_entry *out) {
@@ -3453,15 +3687,29 @@ static Bebop_Result Reflection_AnyContainer_view_named_at(const Bebop_MapView *v
     if (index >= view->count) return BEBOP_RESULT_INVALID;
     Bebop_String key = {0};
     Bebop_Any_View value = {0};
+    Bebop_View slice = view->entries;
+    if (view->offsets) {
+        const size_t start = view->offsets[index];
+        const size_t end = view->offsets[(size_t)index + 1];
+        if (!slice.data || start > end || end > slice.length) {
+            return BEBOP_RESULT_MALFORMED;
+        }
+        slice.data += start;
+        slice.length = end - start;
+    }
     Bebop_Reader reader;
-    Bebop_Result r = bebop_reader_init(&reader, NULL, view->entries);
-    if (r != BEBOP_RESULT_OK) return r;
+    Bebop_Result r = bebop_reader_init(&reader, NULL, slice);
+    if (r != BEBOP_RESULT_OK) {
+        return r;
+    }
     Bebop_Reader *rd = &reader;
-    for (uint32_t i = 0; i < index; i++) {
-        Bebop_String ignored0;
-        if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
-        Bebop_Any_View ignored1;
-        if (BEBOP_WIRE_UNLIKELY((r = Bebop_Any_view_read(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
+    if (!view->offsets) {
+        for (uint32_t i = 0; i < index; i++) {
+            Bebop_String ignored0;
+            if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
+            Bebop_Any_View ignored1;
+            if (BEBOP_WIRE_UNLIKELY((r = Bebop_Any_view_read(rd, &ignored1)) != BEBOP_RESULT_OK)) return r;
+        }
     }
     if ((r = bebop_reader_read_string(rd, &key)) != BEBOP_RESULT_OK) return r;
     if ((r = Bebop_Any_view_read(rd, &value)) != BEBOP_RESULT_OK) return r;
@@ -3470,14 +3718,15 @@ static Bebop_Result Reflection_AnyContainer_view_named_at(const Bebop_MapView *v
     return BEBOP_RESULT_OK;
 }
 
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_named_count(Reflection_AnyContainer_View view) {
-    return Reflection_AnyContainer_named(view).count;
+BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_named_count(Bebop_MapView view) {
+    return view.count;
 }
 
-BEBOP_WIRE_HOT Reflection_AnyContainer_named_entry Reflection_AnyContainer_named_at(Reflection_AnyContainer_View view, uint32_t index) {
+BEBOP_WIRE_HOT Reflection_AnyContainer_named_entry Reflection_AnyContainer_named_at(Bebop_MapView view, uint32_t index) {
     Reflection_AnyContainer_named_entry out = {0};
-    Bebop_MapView map = Reflection_AnyContainer_named(view);
-    (void)Reflection_AnyContainer_view_named_at(&map, index, &out);
+    if (Reflection_AnyContainer_view_named_at(&view, index, &out) != BEBOP_RESULT_OK) {
+        return (Reflection_AnyContainer_named_entry) {0};
+    }
     return out;
 }
 

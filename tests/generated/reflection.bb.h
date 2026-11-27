@@ -331,27 +331,27 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_view_read(Bebop_Reader *rd
 #endif
 Bebop_Result Reflection_ArrayContainer_verify(Bebop_View encoded);
 Reflection_ArrayContainer_View Reflection_ArrayContainer_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_integers(Reflection_ArrayContainer_View view);
-#endif
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_integers_count(Reflection_ArrayContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_integers_iter(Reflection_ArrayContainer_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_ArrayContainer_integers_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_integers_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_integers_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_integers_next(Bebop_ViewIterator *iterator, int32_t *out);
-BEBOP_WIRE_HOT int32_t Reflection_ArrayContainer_integers_at(Reflection_ArrayContainer_View view, uint32_t index);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT int32_t Reflection_ArrayContainer_integers_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_strings(Reflection_ArrayContainer_View view);
-#endif
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_strings_count(Reflection_ArrayContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_strings_iter(Reflection_ArrayContainer_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_ArrayContainer_strings_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_strings_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_strings_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_strings_next(Bebop_ViewIterator *iterator, Bebop_String *out);
-BEBOP_WIRE_HOT Bebop_String Reflection_ArrayContainer_strings_at(Reflection_ArrayContainer_View view, uint32_t index);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_String Reflection_ArrayContainer_strings_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_points(Reflection_ArrayContainer_View view);
-#endif
-BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_points_count(Reflection_ArrayContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_points_iter(Reflection_ArrayContainer_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_ArrayContainer_points_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Reflection_ArrayContainer_points_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_ArrayContainer_points_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_ArrayContainer_points_next(Bebop_ViewIterator *iterator, Reflection_Point_View *out);
-BEBOP_WIRE_HOT Reflection_Point_View Reflection_ArrayContainer_points_at(Reflection_ArrayContainer_View view, uint32_t index);
+BEBOP_WIRE_HOT Reflection_Point_View Reflection_ArrayContainer_points_at(Bebop_SequenceView view, uint32_t index);
 #define REFLECTION_FIXED_ARRAY_CONTAINER_MIN_SIZE 28
 #define REFLECTION_FIXED_ARRAY_CONTAINER_FIXED_SIZE 28
 
@@ -366,13 +366,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_FixedArrayContainer_view_read(Bebop_Reade
 #endif
 Bebop_Result Reflection_FixedArrayContainer_verify(Bebop_View encoded);
 Reflection_FixedArrayContainer_View Reflection_FixedArrayContainer_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_FixedArrayContainer_coords(Reflection_FixedArrayContainer_View view);
-#endif
-BEBOP_WIRE_HOT uint32_t Reflection_FixedArrayContainer_coords_count(Reflection_FixedArrayContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_FixedArrayContainer_coords_iter(Reflection_FixedArrayContainer_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_FixedArrayContainer_coords_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Reflection_FixedArrayContainer_coords_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_FixedArrayContainer_coords_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_FixedArrayContainer_coords_next(Bebop_ViewIterator *iterator, float *out);
-BEBOP_WIRE_HOT float Reflection_FixedArrayContainer_coords_at(Reflection_FixedArrayContainer_View view, uint32_t index);
+BEBOP_WIRE_HOT float Reflection_FixedArrayContainer_coords_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_Bytes Reflection_FixedArrayContainer_bytes(Reflection_FixedArrayContainer_View view);
 #define REFLECTION_MAP_CONTAINER_MIN_SIZE 0
 #define REFLECTION_MAP_CONTAINER_FIXED_SIZE 0
@@ -388,28 +388,28 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_view_read(Bebop_Reader *rd, 
 #endif
 Bebop_Result Reflection_MapContainer_verify(Bebop_View encoded);
 Reflection_MapContainer_View Reflection_MapContainer_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_string_to_int(Reflection_MapContainer_View view);
-#endif
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_MapContainer_string_to_int_index(Bebop_MapView *view, size_t *offsets, size_t capacity);
 typedef struct {
     Bebop_String key;
     int32_t value;
 } Reflection_MapContainer_string_to_int_entry;
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_string_to_int_count(Reflection_MapContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_string_to_int_iter(Reflection_MapContainer_View view);
+BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_string_to_int_count(Bebop_MapView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_string_to_int_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Reflection_MapContainer_string_to_int_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_string_to_int_entry *out);
-BEBOP_WIRE_HOT Reflection_MapContainer_string_to_int_entry Reflection_MapContainer_string_to_int_at(Reflection_MapContainer_View view, uint32_t index);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Reflection_MapContainer_string_to_int_entry Reflection_MapContainer_string_to_int_at(Bebop_MapView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_int_to_point(Reflection_MapContainer_View view);
-#endif
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_MapContainer_int_to_point_index(Bebop_MapView *view, size_t *offsets, size_t capacity);
 typedef struct {
     int32_t key;
     Reflection_Point_View value;
 } Reflection_MapContainer_int_to_point_entry;
-BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_int_to_point_count(Reflection_MapContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_int_to_point_iter(Reflection_MapContainer_View view);
+BEBOP_WIRE_HOT uint32_t Reflection_MapContainer_int_to_point_count(Bebop_MapView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_MapContainer_int_to_point_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Reflection_MapContainer_int_to_point_next(Bebop_ViewIterator *iterator, Reflection_MapContainer_int_to_point_entry *out);
-BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContainer_int_to_point_at(Reflection_MapContainer_View view, uint32_t index);
+BEBOP_WIRE_HOT Reflection_MapContainer_int_to_point_entry Reflection_MapContainer_int_to_point_at(Bebop_MapView view, uint32_t index);
 #define REFLECTION_OUTER_INNER_MIN_SIZE 0
 #define REFLECTION_OUTER_INNER_FIXED_SIZE 0
 
@@ -560,24 +560,24 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_view_read(Bebop_Reader *rd, 
 #endif
 Bebop_Result Reflection_AnyContainer_verify(Bebop_View encoded);
 Reflection_AnyContainer_View Reflection_AnyContainer_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_AnyContainer_items(Reflection_AnyContainer_View view);
-#endif
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_items_count(Reflection_AnyContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_items_iter(Reflection_AnyContainer_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_AnyContainer_items_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_items_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_items_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Reflection_AnyContainer_items_next(Bebop_ViewIterator *iterator, Bebop_Any_View *out);
-BEBOP_WIRE_HOT Bebop_Any_View Reflection_AnyContainer_items_at(Reflection_AnyContainer_View view, uint32_t index);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Any_View Reflection_AnyContainer_items_at(Bebop_SequenceView view, uint32_t index);
 BEBOP_WIRE_HOT Bebop_MapView Reflection_AnyContainer_named(Reflection_AnyContainer_View view);
-#endif
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Reflection_AnyContainer_named_index(Bebop_MapView *view, size_t *offsets, size_t capacity);
 typedef struct {
     Bebop_String key;
     Bebop_Any_View value;
 } Reflection_AnyContainer_named_entry;
-BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_named_count(Reflection_AnyContainer_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_named_iter(Reflection_AnyContainer_View view);
+BEBOP_WIRE_HOT uint32_t Reflection_AnyContainer_named_count(Bebop_MapView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Reflection_AnyContainer_named_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Reflection_AnyContainer_named_next(Bebop_ViewIterator *iterator, Reflection_AnyContainer_named_entry *out);
-BEBOP_WIRE_HOT Reflection_AnyContainer_named_entry Reflection_AnyContainer_named_at(Reflection_AnyContainer_View view, uint32_t index);
+BEBOP_WIRE_HOT Reflection_AnyContainer_named_entry Reflection_AnyContainer_named_at(Bebop_MapView view, uint32_t index);
 
 extern const BebopReflection_DefinitionDescriptor Reflection_Point_refl_descriptor;
 extern const Bebop_TypeInfo Reflection_Point_type_info;

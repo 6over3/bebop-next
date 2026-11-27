@@ -253,14 +253,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read(Bebop_Reader *rd, Bebop_V
 #endif
 Bebop_Result Bebop_Value_List_verify(Bebop_View encoded);
 Bebop_Value_List_View Bebop_Value_List_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_Value_List_values(Bebop_Value_List_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_Value_List_has_values(Bebop_Value_List_View view);
-BEBOP_WIRE_HOT uint32_t Bebop_Value_List_values_count(Bebop_Value_List_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Value_List_values_iter(Bebop_Value_List_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_Value_List_values_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Bebop_Value_List_values_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Value_List_values_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Bebop_Value_List_values_next(Bebop_ViewIterator *iterator, Bebop_Value_View *out);
-BEBOP_WIRE_HOT Bebop_Value_View Bebop_Value_List_values_at(Bebop_Value_List_View view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Value_View Bebop_Value_List_values_at(Bebop_SequenceView view, uint32_t index);
 #define BEBOP_VALUE_MAP_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_VALUE_MAP_FIXED_SIZE 0
 
@@ -275,18 +275,18 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read(Bebop_Reader *rd, Bebop_Va
 #endif
 Bebop_Result Bebop_Value_Map_verify(Bebop_View encoded);
 Bebop_Value_Map_View Bebop_Value_Map_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_MapView Bebop_Value_Map_fields(Bebop_Value_Map_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_Value_Map_has_fields(Bebop_Value_Map_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_Value_Map_fields_index(Bebop_MapView *view, size_t *offsets, size_t capacity);
 typedef struct {
     Bebop_String key;
     Bebop_Value_View value;
 } Bebop_Value_Map_fields_entry;
-BEBOP_WIRE_HOT uint32_t Bebop_Value_Map_fields_count(Bebop_Value_Map_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Value_Map_fields_iter(Bebop_Value_Map_View view);
+BEBOP_WIRE_HOT uint32_t Bebop_Value_Map_fields_count(Bebop_MapView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Value_Map_fields_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Bebop_Value_Map_fields_next(Bebop_ViewIterator *iterator, Bebop_Value_Map_fields_entry *out);
-BEBOP_WIRE_HOT Bebop_Value_Map_fields_entry Bebop_Value_Map_fields_at(Bebop_Value_Map_View view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Value_Map_fields_entry Bebop_Value_Map_fields_at(Bebop_MapView view, uint32_t index);
 #define BEBOP_VALUE_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_VALUE_FIXED_SIZE 0
 
@@ -328,18 +328,18 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read(Bebop_Reader *rd, Bebop_Objec
 #endif
 Bebop_Result Bebop_Object_verify(Bebop_View encoded);
 Bebop_Object_View Bebop_Object_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_MapView Bebop_Object_fields(Bebop_Object_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_Object_has_fields(Bebop_Object_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_Object_fields_index(Bebop_MapView *view, size_t *offsets, size_t capacity);
 typedef struct {
     Bebop_String key;
     Bebop_Value_View value;
 } Bebop_Object_fields_entry;
-BEBOP_WIRE_HOT uint32_t Bebop_Object_fields_count(Bebop_Object_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Object_fields_iter(Bebop_Object_View view);
+BEBOP_WIRE_HOT uint32_t Bebop_Object_fields_count(Bebop_MapView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Object_fields_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Bebop_Object_fields_next(Bebop_ViewIterator *iterator, Bebop_Object_fields_entry *out);
-BEBOP_WIRE_HOT Bebop_Object_fields_entry Bebop_Object_fields_at(Bebop_Object_View view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Object_fields_entry Bebop_Object_fields_at(Bebop_MapView view, uint32_t index);
 #define BEBOP_LIST_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_LIST_FIXED_SIZE 0
 
@@ -354,14 +354,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read(Bebop_Reader *rd, Bebop_List_Vi
 #endif
 Bebop_Result Bebop_List_verify(Bebop_View encoded);
 Bebop_List_View Bebop_List_view(Bebop_View encoded);
-#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_List_values(Bebop_List_View view);
-#endif
 BEBOP_WIRE_HOT bool Bebop_List_has_values(Bebop_List_View view);
-BEBOP_WIRE_HOT uint32_t Bebop_List_values_count(Bebop_List_View view);
-BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_List_values_iter(Bebop_List_View view);
+//! Attach count + 1 offsets borrowed from caller-owned storage.
+Bebop_Result Bebop_List_values_index(Bebop_SequenceView *view, size_t *offsets, size_t capacity);
+BEBOP_WIRE_HOT uint32_t Bebop_List_values_count(Bebop_SequenceView view);
+BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_List_values_iter(Bebop_SequenceView view);
 BEBOP_WIRE_HOT bool Bebop_List_values_next(Bebop_ViewIterator *iterator, Bebop_Value_View *out);
-BEBOP_WIRE_HOT Bebop_Value_View Bebop_List_values_at(Bebop_List_View view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Value_View Bebop_List_values_at(Bebop_SequenceView view, uint32_t index);
 
 extern const BebopReflection_DefinitionDescriptor Bebop_Null_refl_descriptor;
 extern const Bebop_TypeInfo Bebop_Null_type_info;

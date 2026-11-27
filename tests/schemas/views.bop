@@ -38,3 +38,8 @@ mut struct FixedCollections {
     samples: float32[4];
     values: uint32[];
 }
+
+mut struct MapCollections {
+    fixed: map[uint32, uint64];
+    variable: map[string, string];
+}
