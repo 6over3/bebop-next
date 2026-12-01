@@ -72,7 +72,7 @@ static void test_deprecated_fields(void)
     DeprecationEmpty empty = {0};
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, DeprecationEmpty_decode(ctx, malformed, &empty));
     TEST_ASSERT_FALSE(BEBOP_HAS_VALUE(empty.old_text));
-    TEST_ASSERT_EQUAL_UINT32(6, DeprecationEmpty_encoded_size(&empty));
+    TEST_ASSERT_EQUAL_UINT32(5, DeprecationEmpty_encoded_size(&empty));
   }
   bebop_context_free(ctx);
 }

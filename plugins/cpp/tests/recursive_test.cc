@@ -81,11 +81,26 @@ void CheckCollections() {
   Check(view && view->value() == 1u);
   Check(view->next()->value() == 2u);
   Check(view->children()->At(1)->value() == 4u);
+  std::array<std::size_t, 512> child_offsets;
+  bebop::IndexBuffer child_offsets_buffer(child_offsets);
+  auto indexed_children = view->children()->Index(child_offsets_buffer);
+  Check(indexed_children && indexed_children->At(1)->value() == 4u);
   Check(view->branches()->Find("branch")->value() == 5u);
   Check(view->sorted()->Find(9)->value() == 6u);
   Check(view->lookup()->Find(8)->value() == 8u);
   Check(view->layers()->At(0)->At(0)->value() == 9u);
   Check(view->pair()->At(1)->value() == 11u);
+  std::array<std::size_t, 1024> words;
+  bebop::IndexBuffer index(words);
+  auto cached = view->Index(index);
+  static_assert(std::same_as<decltype(view), decltype(cached)>);
+  Check(cached && cached->next()->value() == 2u);
+  Check(cached->children()->At(1)->value() == 4u);
+  Check(cached->branches()->Find("branch")->value() == 5u);
+  Check(cached->sorted()->Find(9)->value() == 6u);
+  Check(cached->lookup()->Find(8)->value() == 8u);
+  Check(cached->layers()->At(0)->At(0)->value() == 9u);
+  Check(cached->pair()->At(1)->value() == 11u);
   Check(allocations == view_allocations);
 
   const std::array<Node, 2> pair{Leaf(12), Leaf(13)};
@@ -150,15 +165,26 @@ void CheckDeepChain() {
   }
   Check(viewed == count);
   Check(allocations == view_allocations);
+  std::vector<std::size_t> words(count * 12);
+  bebop::IndexBuffer index_buffer(words);
+  const auto before_index = allocations;
+  auto cached = view->Index(index_buffer, options);
+  Check(cached.has_value());
+  viewed = 0;
+  for (std::optional<recursion::NodeView> current = *cached; current;
+      current = current->next()) {
+    Check(current->value() == viewed++);
+  }
+  Check(viewed == count && allocations == before_index);
   decoded = std::unexpected(bebop::Error{});
-  Check(allocations == view_allocations);
+  Check(allocations == before_index);
   auto leaf = *view;
   while (auto next = leaf.next()) {
     leaf = *next;
   }
   const auto footer =
       static_cast<std::size_t>(leaf.encoded().data() - bytes.data()) +
-      std::size_t{4};
+      leaf.encoded().size() - 1;
   bytes[footer] = std::byte{255};
   const auto live_before_failure = live_allocations;
   auto failed = bebop::Decode<Node>(std::span(bytes).first(*written), options);
@@ -239,7 +265,7 @@ void CheckNestedFailureCleanup() {
   }
   const std::size_t footer =
       static_cast<std::size_t>(leaf->encoded().data() - bytes->data()) +
-      std::size_t{4};
+      leaf->encoded().size() - 1;
   (*bytes)[footer] = std::byte{255};
   const auto before = live_allocations;
   auto failed = bebop::Decode<Node>(*bytes);
@@ -247,17 +273,20 @@ void CheckNestedFailureCleanup() {
   Check(live_allocations == before);
 }
 
-std::span<const std::byte> WriteMapNode(bebop::Writer& writer,
-    std::span<const std::byte> child,
-    std::uint32_t count,
-    bool duplicate = false);
-
 void CheckDuplicateMapKeys() {
   auto leaf = bebop::Encode(Leaf(7));
   Check(leaf.has_value());
   std::array<std::byte, 256> storage;
   bebop::Writer writer(storage);
-  WriteMapNode(writer, *leaf, 2, true);
+  Check(writer.Write(std::uint32_t{0}).has_value());
+  Check(writer.Write(std::uint32_t{2}).has_value());
+  for (unsigned index = 0; index < 2; ++index) {
+    Check(writer.Write(std::uint32_t{1}).has_value());
+    Check(writer.WriteBytes(*leaf).has_value());
+  }
+  const std::array<std::uint8_t, 1> tags{6};
+  const std::array<std::uint32_t, 1> offsets{0};
+  Check(bebop::FinishMessage(writer, 0, tags, offsets).has_value());
   auto duplicate = bebop::Decode<Node>(writer.written());
   Check(!duplicate &&
         duplicate.error().code == bebop::ErrorCode::kDuplicateMapKey);
@@ -298,27 +327,21 @@ void CheckNestedTraversal() {
 std::span<const std::byte> WriteMapNode(bebop::Writer& writer,
     std::span<const std::byte> child,
     std::uint32_t count,
-    bool duplicate) {
+    bool duplicate = false) {
   const std::size_t start = writer.position();
-  const std::array<std::uint8_t, 1> tags{6};
-  auto message = bebop::internal::BeginMessage(writer, tags);
-  Check(message.has_value());
+  Check(writer.Write(std::uint32_t{0}).has_value());
   Check(writer.Write(count).has_value());
-  for (std::uint32_t index = 0; index < count; ++index) {
-    auto key = index + 1;
-    if (duplicate && key == count) {
-      --key;
+  for (std::uint32_t key = count; key != 0; --key) {
+    if (duplicate && key == 1) {
+      Check(writer.Write(count).has_value());
+    } else {
+      Check(writer.Write(key).has_value());
     }
-    Check(writer.Write(key).has_value());
-  }
-  auto boundaries = bebop::internal::BeginBoundaries(writer, count);
-  Check(boundaries.has_value());
-  for (std::uint32_t index = 0; index < count; ++index) {
     Check(writer.WriteBytes(child).has_value());
-    Check(boundaries->Mark(writer, index + 1).has_value());
   }
-  Check(boundaries->Finish(writer).has_value());
-  Check(message->Finish(writer).has_value());
+  const std::array<std::uint8_t, 1> tags{6};
+  const std::array<std::uint32_t, 1> offsets{0};
+  Check(bebop::FinishMessage(writer, start, tags, offsets).has_value());
   return writer.written().subspan(start);
 }
 
@@ -326,6 +349,7 @@ void CheckViewMapWorkspace() {
   auto leaf = bebop::Encode(Leaf(7));
   Check(leaf.has_value());
   constexpr std::uint32_t count = 300;
+  std::array<std::size_t, count> scratch;
   std::array<std::byte, 8192> inner_storage;
   bebop::Writer inner_writer(inner_storage);
   const auto inner = WriteMapNode(inner_writer, *leaf, count);
@@ -333,7 +357,9 @@ void CheckViewMapWorkspace() {
   bebop::Writer outer_writer(outer_storage);
   const auto outer = WriteMapNode(outer_writer, inner, 2);
   const auto before = allocations;
-  auto view = recursion::NodeView::Parse(outer);
+  auto missing = recursion::NodeView::Parse(outer);
+  Check(!missing && missing.error().code == bebop::ErrorCode::kScratchTooSmall);
+  auto view = recursion::NodeView::Parse(outer, {}, scratch);
   Check(view.has_value());
   auto child = view->lookup()->Find(2);
   Check(child && child->lookup()->size() == count);
@@ -343,7 +369,7 @@ void CheckViewMapWorkspace() {
 
   bebop::Writer duplicate_writer(inner_storage);
   const auto duplicate = WriteMapNode(duplicate_writer, *leaf, count, true);
-  auto rejected = recursion::NodeView::Parse(duplicate);
+  auto rejected = recursion::NodeView::Parse(duplicate, {}, scratch);
   Check(
       !rejected && rejected.error().code == bebop::ErrorCode::kDuplicateMapKey);
   Check(allocations == before);
@@ -418,6 +444,8 @@ void CheckDeepUnion() {
   }
   std::vector<std::byte> scratch(count * 1024);
   std::vector<std::byte> storage(count * 32);
+  std::vector<std::size_t> words(count * 16);
+  bebop::IndexBuffer index_buffer(words);
   const bebop::DecodeOptions options{
       .max_depth = count * 3, .traversal_scratch = scratch};
   const auto before = allocations;
@@ -427,6 +455,15 @@ void CheckDeepUnion() {
   auto bytes = std::span(storage).first(*written);
   auto view = recursion::ExpressionView::Parse(bytes, options);
   Check(view.has_value());
+  auto cached = view->Index(index_buffer, options);
+  Check(cached.has_value());
+  std::size_t cached_depth = 0;
+  while (cached->kind() == recursion::ExpressionView::Kind::kList) {
+    cached = std::get<1>(cached->value()).next().value();
+    ++cached_depth;
+  }
+  Check(cached_depth == count);
+  Check(std::get<0>(cached->value()).value() == 97);
   std::size_t depth = 0;
   while (view->kind() == recursion::ExpressionView::Kind::kList) {
     view = std::get<1>(view->value()).next().value();
@@ -467,14 +504,23 @@ void CheckRecursiveUnionUnknown() {
   auto view = recursion::ExpressionView::Parse(*bytes);
   Check(view && !view->kind());
   Check(std::get<3>(view->value()).payload.size() == 2);
-  std::get<3>(unknown.value).discriminator = 1;
-  auto rejected = bebop::EncodedSize(unknown);
-  Check(!rejected && rejected.error().code == bebop::ErrorCode::kInvalidUnion);
+  std::array<std::size_t, 8> words;
+  bebop::IndexBuffer buffer(words);
+  auto cached = view->Index(buffer);
+  Check(cached && !cached->kind());
+  Check(std::get<3>(cached->value()).payload.size() == 2);
+  for (std::uint8_t tag : {std::uint8_t{0}, std::uint8_t{1}}) {
+    std::get<3>(unknown.value).discriminator = tag;
+    auto rejected = bebop::EncodedSize(unknown);
+    Check(
+        !rejected && rejected.error().code == bebop::ErrorCode::kInvalidUnion);
+  }
   (*bytes)[4] = std::byte{0};
-  auto zero_view = recursion::ExpressionView::Parse(*bytes);
-  Check(zero_view && std::get<3>(zero_view->value()).discriminator == 0);
-  auto zero = bebop::Decode<Expression>(*bytes);
-  Check(zero && std::get<3>(zero->value).discriminator == 0);
+  auto rejected_view = recursion::ExpressionView::Parse(*bytes);
+  auto rejected = bebop::Decode<Expression>(*bytes);
+  Check(!rejected_view &&
+        rejected_view.error().code == bebop::ErrorCode::kInvalidUnion);
+  Check(!rejected && rejected.error().code == bebop::ErrorCode::kInvalidUnion);
   const std::array<std::byte, 10> trailing{std::byte{6},
       std::byte{0},
       std::byte{0},

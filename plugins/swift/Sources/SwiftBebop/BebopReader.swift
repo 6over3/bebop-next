@@ -22,7 +22,7 @@ public struct BebopReader {
         self.init(data: data, limits: limits, depth: 0)
     }
 
-    @inlinable
+    @usableFromInline
     init(data: UnsafeRawBufferPointer, limits: BebopDecodeLimits, depth: UInt16) {
         base = data.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!
         end = data.count
@@ -179,14 +179,8 @@ public struct BebopReader {
     // MARK: - String
 
     @inlinable
-    public mutating func readString(bounded: Bool = false) throws -> String {
-        let length: Int
-        if bounded {
-            length = remaining - 1
-        } else {
-            length = Int(try readUInt32())
-        }
-        guard length >= 0 else { throw BebopDecodingError.unexpectedEndOfData }
+    public mutating func readString() throws -> String {
+        let length = try Int(readUInt32())
         try ensureBytes(length + 1)
         guard base.load(fromByteOffset: offset + length, as: UInt8.self) == 0 else {
             throw BebopDecodingError.invalidStringTerminator
@@ -302,89 +296,70 @@ public struct BebopReader {
         return result
     }
 
-    public mutating func readFixedInlineArray<let N: Int, T>(
-        stride: Int?, _ decode: (inout BebopReader) throws -> T
+    /// Read a fixed-size `InlineArray` of non-trivial elements using a per-element closure.
+    @inlinable
+    public mutating func readFixedInlineArray< let N: Int, T > (
+        _ body: (inout BebopReader) throws -> T
     ) throws -> InlineArray<N, T> {
-        try checkCollectionCount(N, limits: decodeLimits)
-        let column = try readColumn(count: N, stride: stride)
-        return try InlineArray<N, T> { index in
-            try readSlot(column, at: index, decode)
-        }
+        var reader = self
+        let result = try InlineArray<N, T> { _ in try body(&reader) }
+        self = reader
+        return result
     }
 
-    public mutating func readByteArray(bounded: Bool) throws -> [UInt8] {
-        let count: Int
-        if bounded {
-            count = remaining
-        } else {
-            count = Int(try readUInt32())
+    // MARK: - Collection helpers (closure-based, for nested containers)
+
+    /// Read a fixed-count array using a per-element closure.
+    @inlinable
+    public mutating func readFixedArray<T>(
+        _ count: Int, _ body: (inout BebopReader) throws -> T
+    ) throws -> [T] {
+        guard count >= 0, UInt64(count) <= UInt64(decodeLimits.maxCollectionElements) else {
+            throw BebopDecodingError.limitExceeded
         }
-        try checkCollectionCount(count, limits: decodeLimits)
-        return try readBytes(count)
+        var result = [T]()
+        result.reserveCapacity(min(count, remaining))
+        for _ in 0 ..< count {
+            try result.append(body(&self))
+        }
+        return result
     }
 
+    /// Read a length-prefixed array using a per-element closure.
     @inlinable
     public mutating func readDynamicArray<T>(
-        stride: Int?, _ decode: (inout BebopReader) throws -> T
+        _ body: (inout BebopReader) throws -> T
     ) throws -> [T] {
         let wireCount = try readUInt32()
         guard wireCount <= decodeLimits.maxCollectionElements else {
             throw BebopDecodingError.limitExceeded
         }
         let count = Int(wireCount)
-        guard let stride else {
-            return try readVariableArray(count: count, decode)
-        }
-        let size = try checkedColumnSize(count: count, stride: stride)
-        try ensureBytes(size)
-        let start = base + offset
-        advance(by: size)
-        var result: [T] = []
-        result.reserveCapacity(count)
-        for index in 0..<count {
-            let bytes = UnsafeRawBufferPointer(start: start + index * stride, count: stride)
-            var element = BebopReader(data: bytes, limits: decodeLimits, depth: depth)
-            let value = try decode(&element)
-            guard element.position == stride else { throw BebopDecodingError.trailingData }
-            result.append(value)
+        var result = [T]()
+        result.reserveCapacity(min(count, remaining))
+        for _ in 0 ..< count {
+            try result.append(body(&self))
         }
         return result
     }
 
-    @usableFromInline
-    mutating func readVariableArray<T>(
-        count: Int, _ decode: (inout BebopReader) throws -> T
-    ) throws -> [T] {
-        let column = try readColumn(count: count, stride: nil)
-        var result: [T] = []
-        result.reserveCapacity(count)
-        for index in 0..<count {
-            result.append(try readSlot(column, at: index, decode))
-        }
-        return result
-    }
-
+    /// Read a length-prefixed map using a per-entry closure that returns a key-value pair.
+    @inlinable
     public mutating func readDynamicMap<K: Hashable, V>(
-        keyStride: Int?, valueStride: Int?, less: (K, K) -> Bool,
-        key: (inout BebopReader) throws -> K,
-        value: (inout BebopReader) throws -> V
+        _ body: (inout BebopReader) throws -> (K, V)
     ) throws -> [K: V] {
-        let count = Int(try readUInt32())
-        try checkCollectionCount(count, limits: decodeLimits)
-        let keys = try readColumn(count: count, stride: keyStride)
-        let values = try readColumn(count: count, stride: valueStride)
-        var result = [K: V](minimumCapacity: count)
-        var previous: K?
-        for index in 0..<count {
-            let decodedKey = try readSlot(keys, at: index, key)
-            if let previous, !less(previous, decodedKey) {
+        let wireCount = try readUInt32()
+        guard wireCount <= decodeLimits.maxCollectionElements else {
+            throw BebopDecodingError.limitExceeded
+        }
+        let count = Int(wireCount)
+        var result = [K: V](minimumCapacity: min(count, remaining))
+        for _ in 0 ..< count {
+            let (k, v) = try body(&self)
+            guard result.index(forKey: k) == nil else {
                 throw BebopDecodingError.duplicateMapKey
             }
-            guard result.index(forKey: decodedKey) == nil else {
-                throw BebopDecodingError.duplicateMapKey
-            }
-            result[decodedKey] = try readSlot(values, at: index, value)
-            previous = decodedKey
+            result[k] = v
         }
         return result
     }
@@ -425,9 +400,16 @@ public struct BebopReader {
             ) throws -> Void
         ) throws -> Result
     ) throws -> Result {
-        let bytes = UnsafeRawBufferPointer(start: base + offset, count: remaining)
+        try ensureBytes(4)
+        let bodyLength = Int(UInt32(
+            littleEndian: base.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
+        guard bodyLength > 0, bodyLength <= limit - offset - 4 else {
+            throw BebopDecodingError.unexpectedEndOfData
+        }
+        let count = bodyLength + 4
+        let bytes = UnsafeRawBufferPointer(start: base + offset, count: count)
         let index = try parseMessageIndex(bytes)
-        advance(by: index.fields.payload.upperBound)
+        advance(by: count)
         return try body { tag, decode in
             guard let rank = messageFieldRank(tag: tag, index: index, bytes: bytes) else {
                 return
@@ -446,7 +428,6 @@ public struct BebopReader {
     }
 
     /// Decodes a nested generated record while enforcing the configured depth limit.
-    @inlinable
     public mutating func readNested<Value>(
         _ decode: (inout BebopReader) throws -> Value
     ) throws -> Value {

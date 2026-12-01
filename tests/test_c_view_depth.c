@@ -23,6 +23,7 @@ static Bebop_View node_wire(Bebop_Context* context, uint32_t depth, bool array)
   View_depth_Node empty = {0};
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, View_depth_Node_encode(writers[0], &empty));
   Bebop_View wire = bebop_writer_view(writers[0]);
+  const uint32_t offset = 0;
   uint8_t tag = 1;
   if (array) {
     tag = 2;
@@ -30,16 +31,18 @@ static Bebop_View node_wire(Bebop_Context* context, uint32_t depth, bool array)
   for (uint32_t i = 0; i < depth; ++i) {
     Bebop_Writer* writer = writers[(i + 1) % 2];
     bebop_writer_reset(writer);
-    Bebop_BoundaryWriter message;
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_message(writer, &tag, 1, &message));
+    size_t position;
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_length(writer, &position));
+    const size_t start = bebop_writer_length(writer);
     if (array) {
       TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 1));
-      TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, (uint32_t)wire.length));
     }
     TEST_ASSERT_EQUAL(
         BEBOP_RESULT_OK, bebop_writer_write_fixed_bytes(writer, bebop_bytes(wire.data, wire.length))
     );
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &message));
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, bebop_writer_end_indexed_message(writer, position, start, &tag, &offset, 1)
+    );
     wire = bebop_writer_view(writer);
   }
   return wire;
@@ -56,18 +59,22 @@ static Bebop_View tree_wire(Bebop_Context* context, uint32_t depth)
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, View_depth_Tree_encode(writers[0], &leaf));
   Bebop_View wire = bebop_writer_view(writers[0]);
   const uint8_t tag = 1;
+  const uint32_t offset = 0;
   for (uint32_t i = 0; i < depth; ++i) {
     Bebop_Writer* writer = writers[(i + 1) % 2];
     bebop_writer_reset(writer);
-    size_t union_position;
-    Bebop_BoundaryWriter message;
+    size_t union_position, message_position;
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_length(writer, &union_position));
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(writer, VIEW_DEPTH_TREE_BRANCH));
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_message(writer, &tag, 1, &message));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_length(writer, &message_position));
+    const size_t start = bebop_writer_length(writer);
     TEST_ASSERT_EQUAL(
         BEBOP_RESULT_OK, bebop_writer_write_fixed_bytes(writer, bebop_bytes(wire.data, wire.length))
     );
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &message));
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK,
+        bebop_writer_end_indexed_message(writer, message_position, start, &tag, &offset, 1)
+    );
     const uint32_t length = (uint32_t)(bebop_writer_length(writer) - union_position - 4);
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_length(writer, union_position, length));
     wire = bebop_writer_view(writer);

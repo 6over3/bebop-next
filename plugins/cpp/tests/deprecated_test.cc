@@ -61,7 +61,7 @@ void CheckFields() {
   compatibility::DeprecatedOnly empty;
   empty.old_text = "Ignored";
   auto empty_bytes = bebop::Encode(empty);
-  Check(empty_bytes && empty_bytes->size() == 6);
+  Check(empty_bytes && empty_bytes->size() == 5);
   auto empty_decoded = bebop::Decode<compatibility::DeprecatedOnly>(*old_bytes);
   Check(empty_decoded && !empty_decoded->old_text);
   auto empty_view = compatibility::DeprecatedOnlyView::Parse(*old_bytes);

@@ -24,22 +24,18 @@ export class BebopAnyView {
 
   static readFrom(reader: BebopViewReader): BebopAnyView {
     const start = reader.position;
-    const table = reader.readBoundaries(2);
-    const typeUrl = reader.readViewSlot(table.at(0), (slot) => slot.readStringBodyView());
-    const value = reader.readViewSlot(table.at(1), (slot) =>
-      slot.readFixedArrayView(slot.remaining, (element) => element.readByte(), 1)
-    );
+    const typeUrl = reader.readStringView();
+    const value = reader.readArrayView((element) => element.readByte(), 1);
     return new BebopAnyView(reader.encodedFrom(start), typeUrl, value);
   }
 
   static skip(reader: BebopViewReader): void {
-    const table = reader.readBoundaries(2);
-    reader.readViewSlot(table.at(0), (slot) => slot.skipStringBody());
-    table.at(1);
+    reader.skipString();
+    reader.skipArray((element) => element.skip(1), 1);
   }
 
   decoded(): BebopAny {
-    return { typeUrl: this.typeUrl.string, value: this.value.encoded.slice() };
+    return { typeUrl: this.typeUrl.string, value: this.value.encoded.slice(4) };
   }
 }
 
@@ -47,19 +43,15 @@ export const BebopAny = {
   typeUrlPrefix: BEBOP_TYPE_URL_PREFIX,
 
   readFrom(reader: BebopReader): BebopAny {
-    const table = reader.readBoundaries(2);
     return {
-      typeUrl: reader.readSlot(table.at(0), (slot) => slot.readStringBody()),
-      value: reader.readSlot(table.at(1), (slot) => slot.readUint8Array(slot.length)),
+      typeUrl: reader.readString(),
+      value: reader.readUint8Array(),
     };
   },
 
   writeInto(writer: BebopWriter, value: BebopAny): void {
-    const table = writer.beginBoundaries(2);
-    writer.writeStringBody(value.typeUrl);
-    writer.markBoundary(table, 0);
-    writer.writeBytes(value.value);
-    writer.endBoundaries(table);
+    writer.writeString(value.typeUrl);
+    writer.writeUint8Array(value.value);
   },
 
   encodedSize(value: BebopAny): number {

@@ -809,9 +809,7 @@ static void _desc_build_def(
       memset(sd, 0, sizeof(*sd));
 
       DESC_SET_OPT(sd->is_mutable, src->struct_def.is_mutable);
-      if (src->struct_def.fixed_layout) {
-        DESC_SET_OPT(sd->fixed_size, src->struct_def.fixed_size);
-      }
+      DESC_SET_OPT(sd->fixed_size, src->struct_def.fixed_size);
       DESC_SET_FIELDS(sd->fields, wctx, bctx, src->struct_def.fields, src->struct_def.field_count);
 
       dst->struct_def.has_value = true;

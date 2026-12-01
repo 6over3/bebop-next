@@ -46,7 +46,7 @@ import { Current, Empty, Wire } from "./deprecation.bb.js";
 const encoded = Current.encode({ oldText: "omit", current: 42 });
 assert.equal(encoded.length, Current.encodedSize({ current: 42 }));
 assert.equal(Wire.decode(encoded).oldText, undefined);
-assert.equal(Empty.encode({ oldText: "omit" }).length, 6);
+assert.equal(Empty.encode({ oldText: "omit" }).length, 5);
 
 const old = Wire.encode({ oldText: "malformed", current: 17 });
 const field = Wire.view(old).field(1)!;

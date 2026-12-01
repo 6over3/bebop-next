@@ -18,26 +18,20 @@ public struct BebopAny: BebopRecord, BebopFieldVisitable {
     }
 
     public static func decode(from reader: inout BebopReader) throws -> BebopAny {
-        let layout = try reader.readStructLayout(segments: 2)
-        let typeURL = try reader.readStructField(layout, segment: 0, offset: 0, trailing: 0, width: nil) {
-            try $0.readString(bounded: true)
-        }
-        let value = try reader.readStructField(layout, segment: 1, offset: 0, trailing: 0, width: nil) {
-            try $0.readByteArray(bounded: true)
-        }
+        let typeURL = try reader.readString()
+        let byteCount = try Int(reader.readUInt32())
+        let value = try reader.readBytes(byteCount)
         return BebopAny(typeURL: typeURL, value: value)
     }
 
     public func encode(to writer: inout BebopWriter) {
-        let boundaries = writer.beginBoundaries(count: 2)
-        writer.writeString(typeURL, bounded: true)
-        writer.markBoundary(1, in: boundaries)
+        writer.writeString(typeURL)
+        writer.writeUInt32(UInt32(value.count))
         writer.writeBytes(value)
-        writer.endBoundaries(boundaries)
     }
 
     public var encodedSize: Int {
-        9 + typeURL.utf8.count + value.count
+        (4 + typeURL.utf8.count + 1) + (4 + value.count)
     }
 
     public struct View: BebopRecordView {
@@ -84,13 +78,9 @@ public struct BebopAny: BebopRecord, BebopFieldVisitable {
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let start = reader.position
-        let layout = try reader.readStructLayout(segments: 2)
-        let typeURL = try reader.readStructField(layout, segment: 0, offset: 0, trailing: 0, width: nil) {
-            try $0.readStringView(bounded: true)
-        }
-        let value = try reader.readStructField(layout, segment: 1, offset: 0, trailing: 0, width: nil) {
-            try $0.readByteArrayView(bounded: true).bytes
-        }
+        let typeURL = try reader.readStringView()
+        let count = Int(try reader.readUInt32())
+        let value = try reader.readBytesView(count: count)
         return View(
             validated: reader.view(from: start),
             typeURL: typeURL,

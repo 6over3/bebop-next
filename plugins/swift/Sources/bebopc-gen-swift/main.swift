@@ -66,7 +66,7 @@ func run() throws {
     let response = ResponseBuilder()
 
     try NamingPolicy.$fqnMap.withValue(fqnMap) {
-        try TypeMapper.$definitionMap.withValue(definitionMap) {
+        try GenerateService.$definitionMap.withValue(definitionMap) {
             for schema in schemas {
                 guard let path = schema.path, fileSet.contains(path) else {
                     continue

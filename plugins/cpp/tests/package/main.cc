@@ -71,7 +71,13 @@ int main() {
   if (!view) {
     return 1;
   }
-  auto groups = view->groups();
+  std::array<std::size_t, 256> words;
+  bebop::IndexBuffer index(words);
+  auto cached = view->Index(index);
+  if (!cached) {
+    return 1;
+  }
+  auto groups = cached->groups();
   if (!groups) {
     return 1;
   }

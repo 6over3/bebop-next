@@ -420,11 +420,11 @@ void test_request_with_host_options(void)
   const char* key;
   const char* value;
   TEST_ASSERT_TRUE(bebop_plugin_option_next(&options, &key, &value));
-  TEST_ASSERT_EQUAL_STRING("emit_source_info", key);
-  TEST_ASSERT_EQUAL_STRING("true", value);
-  TEST_ASSERT_TRUE(bebop_plugin_option_next(&options, &key, &value));
   TEST_ASSERT_EQUAL_STRING("namespace", key);
   TEST_ASSERT_EQUAL_STRING("MyApp", value);
+  TEST_ASSERT_TRUE(bebop_plugin_option_next(&options, &key, &value));
+  TEST_ASSERT_EQUAL_STRING("emit_source_info", key);
+  TEST_ASSERT_EQUAL_STRING("true", value);
   TEST_ASSERT_TRUE(bebop_plugin_option_next(&options, &key, &value));
   TEST_ASSERT_EQUAL_STRING("optimize", key);
   TEST_ASSERT_EQUAL_STRING("speed", value);

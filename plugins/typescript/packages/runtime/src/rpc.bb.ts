@@ -8,7 +8,7 @@ import type { BebopFieldVisitor, BebopGeneratedCodec, BebopPresentFieldVisitor, 
 import { BebopTimestamp } from "./temporal.js";
 import { BebopUUID } from "./uuid.js";
 import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopMapView } from "./view.js";
-import { BebopReader, utf8ByteLength, type BebopColumn, type BebopReaderOptions, type BebopWriter } from "./wire.js";
+import { BebopReader, utf8ByteLength, type BebopReaderOptions, type BebopWriter } from "./wire.js";
 
 /**
  * Codes 0-16 align with gRPC. 17-255 are application-defined.
@@ -381,7 +381,7 @@ export class CallHeaderView {
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 3, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString()));
   }
 
   get cursor(): bigint | undefined {
@@ -389,30 +389,11 @@ export class CallHeaderView {
   }
 
   static readFrom(reader: BebopViewReader): CallHeaderView {
-    const message = reader.readMessage(reader.validates);
-    if (reader.validates) {
-      const _slot0 = message.field(1);
-      if (_slot0 !== undefined) {
-        reader.readViewSlot(_slot0, (_r) => _r.skip(4));
-      }
-      const _slot1 = message.field(2);
-      if (_slot1 !== undefined) {
-        reader.readViewSlot(_slot1, (_r) => _r.skip(16));
-      }
-      const _slot2 = message.field(3);
-      if (_slot2 !== undefined) {
-        reader.readViewSlot(_slot2, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
-      }
-      const _slot3 = message.field(4);
-      if (_slot3 !== undefined) {
-        reader.readViewSlot(_slot3, (_r) => _r.skip(8));
-      }
-    }
-    return new CallHeaderView(message);
+    return new CallHeaderView(reader.readMessage());
   }
 
   static skip(reader: BebopViewReader): void {
-    CallHeaderView.readFrom(reader);
+    reader.skipMessage();
   }
 
   decoded(options?: BebopReaderOptions): CallHeader {
@@ -445,90 +426,67 @@ export const CallHeader = {
     return {
       methodId: message.read(1, (_r) => _r.readUint32()),
       deadline: message.read(2, (_r) => _r.readTimestamp()),
-      metadata: message.read(3, (_r) => _r.readDynamicMap("string", undefined, undefined, (_r) => _r.readStringBody(), (_r) => _r.readStringBody())),
+      metadata: message.read(3, (_r) => _r.readDynamicMap((_r) => _r.readString(), (_r) => _r.readString())),
       cursor: message.read(4, (_r) => _r.readUint64()),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<CallHeader>): void {
-    const tags: number[] = [];
+    const message = writer.beginMessage();
     if (value.methodId !== undefined) {
-      tags.push(1);
-    }
-    if (value.deadline !== undefined) {
-      tags.push(2);
-    }
-    if (value.metadata !== undefined) {
-      tags.push(3);
-    }
-    if (value.cursor !== undefined) {
-      tags.push(4);
-    }
-    const table = writer.beginMessage(tags);
-    let rank = 0;
-    if (value.methodId !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 1);
       writer.writeUint32(value.methodId);
     }
     if (value.deadline !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 2);
       writer.writeTimestamp(value.deadline);
     }
     if (value.metadata !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
-      writer.writeDynamicMap(value.metadata, "string", undefined, undefined, (_w, _k) => {
-        _w.writeStringBody(_k);
-      }, (_w, _v) => {
-        _w.writeStringBody(_v);
+      writer.markMessageField(message, 3);
+      writer.writeDynamicMap(value.metadata, (_w, _k, _v) => {
+        _w.writeString(_k);
+        _w.writeString(_v);
       });
     }
     if (value.cursor !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 4);
       writer.writeUint64(value.cursor);
     }
-    writer.endBoundaries(table);
+    writer.endMessage(message);
   },
   encodedSize(value: BebopInput<CallHeader>): number {
     let size = 0;
     let fieldCount = 0;
+    let maxTag = 0;
     let blockMask = 0;
     if (value.methodId !== undefined) {
       fieldCount++;
+      maxTag = 1;
       blockMask |= 1;
       size += 4;
     }
     if (value.deadline !== undefined) {
       fieldCount++;
+      maxTag = 2;
       blockMask |= 1;
       size += 16;
     }
     if (value.metadata !== undefined) {
       fieldCount++;
+      maxTag = 3;
       blockMask |= 1;
       size += 4;
-      size += 8 * value.metadata.size;
-      for (const [_key4, _value5] of value.metadata) {
-        size += 1 + utf8ByteLength(_key4);
-        size += 1 + utf8ByteLength(_value5);
+      for (const [_key0, _value1] of value.metadata) {
+        size += 5 + utf8ByteLength(_key0);
+        size += 5 + utf8ByteLength(_value1);
       }
     }
     if (value.cursor !== undefined) {
       fieldCount++;
+      maxTag = 4;
       blockMask |= 1;
       size += 8;
     }
-    return messageEncodedSize(size, fieldCount, blockMask);
+    return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
   visitFields(value: BebopInput<CallHeader>, visitor: BebopFieldVisitor<BebopInput<CallHeader>>): void {
     visitor("methodId", value.methodId, CallHeader.reflection.detail.fields[0]!);
@@ -618,34 +576,19 @@ export class RpcErrorView {
   }
 
   get detail(): BebopStringView | undefined {
-    return readMessageField(this.message, 2, (_r) => _r.readStringBodyView());
+    return readMessageField(this.message, 2, (_r) => _r.readStringView());
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 3, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 3, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString()));
   }
 
   static readFrom(reader: BebopViewReader): RpcErrorView {
-    const message = reader.readMessage(reader.validates);
-    if (reader.validates) {
-      const _slot6 = message.field(1);
-      if (_slot6 !== undefined) {
-        reader.readViewSlot(_slot6, (_r) => _r.skip(1));
-      }
-      const _slot7 = message.field(2);
-      if (_slot7 !== undefined) {
-        reader.readViewSlot(_slot7, (_r) => _r.skipStringBody());
-      }
-      const _slot8 = message.field(3);
-      if (_slot8 !== undefined) {
-        reader.readViewSlot(_slot8, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
-      }
-    }
-    return new RpcErrorView(message);
+    return new RpcErrorView(reader.readMessage());
   }
 
   static skip(reader: BebopViewReader): void {
-    RpcErrorView.readFrom(reader);
+    reader.skipMessage();
   }
 
   decoded(options?: BebopReaderOptions): RpcError {
@@ -677,75 +620,57 @@ export const RpcError = {
     const message = reader.readMessage();
     return {
       code: message.read(1, (_r) => _r.readByte() as StatusCode),
-      detail: message.read(2, (_r) => _r.readStringBody()),
-      metadata: message.read(3, (_r) => _r.readDynamicMap("string", undefined, undefined, (_r) => _r.readStringBody(), (_r) => _r.readStringBody())),
+      detail: message.read(2, (_r) => _r.readString()),
+      metadata: message.read(3, (_r) => _r.readDynamicMap((_r) => _r.readString(), (_r) => _r.readString())),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<RpcError>): void {
-    const tags: number[] = [];
+    const message = writer.beginMessage();
     if (value.code !== undefined) {
-      tags.push(1);
-    }
-    if (value.detail !== undefined) {
-      tags.push(2);
-    }
-    if (value.metadata !== undefined) {
-      tags.push(3);
-    }
-    const table = writer.beginMessage(tags);
-    let rank = 0;
-    if (value.code !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 1);
       writer.writeByte(value.code);
     }
     if (value.detail !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
-      writer.writeStringBody(value.detail);
+      writer.markMessageField(message, 2);
+      writer.writeString(value.detail);
     }
     if (value.metadata !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
-      writer.writeDynamicMap(value.metadata, "string", undefined, undefined, (_w, _k) => {
-        _w.writeStringBody(_k);
-      }, (_w, _v) => {
-        _w.writeStringBody(_v);
+      writer.markMessageField(message, 3);
+      writer.writeDynamicMap(value.metadata, (_w, _k, _v) => {
+        _w.writeString(_k);
+        _w.writeString(_v);
       });
     }
-    writer.endBoundaries(table);
+    writer.endMessage(message);
   },
   encodedSize(value: BebopInput<RpcError>): number {
     let size = 0;
     let fieldCount = 0;
+    let maxTag = 0;
     let blockMask = 0;
     if (value.code !== undefined) {
       fieldCount++;
+      maxTag = 1;
       blockMask |= 1;
       size += 1;
     }
     if (value.detail !== undefined) {
       fieldCount++;
+      maxTag = 2;
       blockMask |= 1;
-      size += 1 + utf8ByteLength(value.detail);
+      size += 5 + utf8ByteLength(value.detail);
     }
     if (value.metadata !== undefined) {
       fieldCount++;
+      maxTag = 3;
       blockMask |= 1;
       size += 4;
-      size += 8 * value.metadata.size;
-      for (const [_key9, _value10] of value.metadata) {
-        size += 1 + utf8ByteLength(_key9);
-        size += 1 + utf8ByteLength(_value10);
+      for (const [_key2, _value3] of value.metadata) {
+        size += 5 + utf8ByteLength(_key2);
+        size += 5 + utf8ByteLength(_value3);
       }
     }
-    return messageEncodedSize(size, fieldCount, blockMask);
+    return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
   visitFields(value: BebopInput<RpcError>, visitor: BebopFieldVisitor<BebopInput<RpcError>>): void {
     visitor("code", value.code, RpcError.reflection.detail.fields[0]!);
@@ -814,22 +739,15 @@ export class TrailingMetadataView {
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 1, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 1, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString()));
   }
 
   static readFrom(reader: BebopViewReader): TrailingMetadataView {
-    const message = reader.readMessage(reader.validates);
-    if (reader.validates) {
-      const _slot11 = message.field(1);
-      if (_slot11 !== undefined) {
-        reader.readViewSlot(_slot11, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
-      }
-    }
-    return new TrailingMetadataView(message);
+    return new TrailingMetadataView(reader.readMessage());
   }
 
   static skip(reader: BebopViewReader): void {
-    TrailingMetadataView.readFrom(reader);
+    reader.skipMessage();
   }
 
   decoded(options?: BebopReaderOptions): TrailingMetadata {
@@ -859,44 +777,36 @@ export const TrailingMetadata = {
   readFrom(reader: BebopReader): TrailingMetadata {
     const message = reader.readMessage();
     return {
-      metadata: message.read(1, (_r) => _r.readDynamicMap("string", undefined, undefined, (_r) => _r.readStringBody(), (_r) => _r.readStringBody())),
+      metadata: message.read(1, (_r) => _r.readDynamicMap((_r) => _r.readString(), (_r) => _r.readString())),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<TrailingMetadata>): void {
-    const tags: number[] = [];
+    const message = writer.beginMessage();
     if (value.metadata !== undefined) {
-      tags.push(1);
-    }
-    const table = writer.beginMessage(tags);
-    let rank = 0;
-    if (value.metadata !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
-      writer.writeDynamicMap(value.metadata, "string", undefined, undefined, (_w, _k) => {
-        _w.writeStringBody(_k);
-      }, (_w, _v) => {
-        _w.writeStringBody(_v);
+      writer.markMessageField(message, 1);
+      writer.writeDynamicMap(value.metadata, (_w, _k, _v) => {
+        _w.writeString(_k);
+        _w.writeString(_v);
       });
     }
-    writer.endBoundaries(table);
+    writer.endMessage(message);
   },
   encodedSize(value: BebopInput<TrailingMetadata>): number {
     let size = 0;
     let fieldCount = 0;
+    let maxTag = 0;
     let blockMask = 0;
     if (value.metadata !== undefined) {
       fieldCount++;
+      maxTag = 1;
       blockMask |= 1;
       size += 4;
-      size += 8 * value.metadata.size;
-      for (const [_key12, _value13] of value.metadata) {
-        size += 1 + utf8ByteLength(_key12);
-        size += 1 + utf8ByteLength(_value13);
+      for (const [_key4, _value5] of value.metadata) {
+        size += 5 + utf8ByteLength(_key4);
+        size += 5 + utf8ByteLength(_value5);
       }
     }
-    return messageEncodedSize(size, fieldCount, blockMask);
+    return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
   visitFields(value: BebopInput<TrailingMetadata>, visitor: BebopFieldVisitor<BebopInput<TrailingMetadata>>): void {
     visitor("metadata", value.metadata, TrailingMetadata.reflection.detail.fields[0]!);
@@ -943,63 +853,38 @@ export type MethodInfo = {
 };
 
 export class MethodInfoView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly name: BebopStringView;
+  readonly methodId: number;
+  readonly methodType: MethodType;
+  readonly requestTypeUrl: BebopStringView;
+  readonly responseTypeUrl: BebopStringView;
 
-  get name(): BebopStringView {
-    const slot = this.#boundaries.field(0, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readStringBodyView();
-  }
-
-  get methodId(): number {
-    const slot = this.#boundaries.field(1, 0, 4);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readUint32();
-  }
-
-  get methodType(): MethodType {
-    const slot = this.#boundaries.field(1, 4, 1);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readByte() as MethodType;
-  }
-
-  get requestTypeUrl(): BebopStringView {
-    const slot = this.#boundaries.field(1, 5, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readStringBodyView();
-  }
-
-  get responseTypeUrl(): BebopStringView {
-    const slot = this.#boundaries.field(2, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readStringBodyView();
+  private constructor(encoded: Uint8Array, nameValue: BebopStringView, methodIdValue: number, methodTypeValue: MethodType, requestTypeUrlValue: BebopStringView, responseTypeUrlValue: BebopStringView) {
+    this.encoded = encoded;
+    this.name = nameValue;
+    this.methodId = methodIdValue;
+    this.methodType = methodTypeValue;
+    this.requestTypeUrl = requestTypeUrlValue;
+    this.responseTypeUrl = responseTypeUrlValue;
   }
 
   static readFrom(reader: BebopViewReader): MethodInfoView {
     const start = reader.position;
-    const table = MethodInfoView.#readFields(reader);
-    return new MethodInfoView(reader.encodedFrom(start), table, reader.options);
+    const nameValue = reader.readStringView();
+    const methodIdValue = reader.readUint32();
+    const methodTypeValue = reader.readByte() as MethodType;
+    const requestTypeUrlValue = reader.readStringView();
+    const responseTypeUrlValue = reader.readStringView();
+    return new MethodInfoView(reader.encodedFrom(start), nameValue, methodIdValue, methodTypeValue, requestTypeUrlValue, responseTypeUrlValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    MethodInfoView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(3);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipStringBody());
-      reader.readViewSlot(table.field(1, 0, 4), (_r) => _r.skip(4));
-      reader.readViewSlot(table.field(1, 4, 1), (_r) => _r.skip(1));
-      reader.readViewSlot(table.field(1, 5, undefined, 0), (_r) => _r.skipStringBody());
-      reader.readViewSlot(table.field(2, 0, undefined, 0), (_r) => _r.skipStringBody());
-    }
-    return table;
+    reader.skipString();
+    reader.skip(4);
+    reader.skip(1);
+    reader.skipString();
+    reader.skipString();
   }
 
   decoded(options?: BebopReaderOptions): MethodInfo {
@@ -1024,33 +909,28 @@ export const MethodInfo = {
     return MethodInfoView.readFrom(reader);
   },
   readFrom(reader: BebopReader): MethodInfo {
-    const table = reader.readBoundaries(3);
     return {
-      name: reader.readSlot(table.field(0, 0, undefined, 0), (_r) => _r.readStringBody()),
-      methodId: reader.readSlot(table.field(1, 0, 4), (_r) => _r.readUint32()),
-      methodType: reader.readSlot(table.field(1, 4, 1), (_r) => _r.readByte() as MethodType),
-      requestTypeUrl: reader.readSlot(table.field(1, 5, undefined, 0), (_r) => _r.readStringBody()),
-      responseTypeUrl: reader.readSlot(table.field(2, 0, undefined, 0), (_r) => _r.readStringBody()),
+      name: reader.readString(),
+      methodId: reader.readUint32(),
+      methodType: reader.readByte() as MethodType,
+      requestTypeUrl: reader.readString(),
+      responseTypeUrl: reader.readString(),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<MethodInfo>): void {
-    const table = writer.beginBoundaries(3);
-    writer.writeStringBody(value.name);
-    writer.markBoundary(table, 0);
+    writer.writeString(value.name);
     writer.writeUint32(value.methodId);
     writer.writeByte(value.methodType);
-    writer.writeStringBody(value.requestTypeUrl);
-    writer.markBoundary(table, 1);
-    writer.writeStringBody(value.responseTypeUrl);
-    writer.endBoundaries(table);
+    writer.writeString(value.requestTypeUrl);
+    writer.writeString(value.responseTypeUrl);
   },
   encodedSize(value: BebopInput<MethodInfo>): number {
-    let size = 12;
-    size += 1 + utf8ByteLength(value.name);
+    let size = 0;
+    size += 5 + utf8ByteLength(value.name);
     size += 4;
     size += 1;
-    size += 1 + utf8ByteLength(value.requestTypeUrl);
-    size += 1 + utf8ByteLength(value.responseTypeUrl);
+    size += 5 + utf8ByteLength(value.requestTypeUrl);
+    size += 5 + utf8ByteLength(value.responseTypeUrl);
     return size;
   },
   visitFields(value: BebopInput<MethodInfo>, visitor: BebopFieldVisitor<BebopInput<MethodInfo>>): void {
@@ -1117,42 +997,26 @@ export type ServiceInfo = {
 };
 
 export class ServiceInfoView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly name: BebopStringView;
+  readonly methods: BebopArrayView<MethodInfoView>;
 
-  get name(): BebopStringView {
-    const slot = this.#boundaries.field(0, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readStringBodyView();
-  }
-
-  get methods(): BebopArrayView<MethodInfoView> {
-    const slot = this.#boundaries.field(1, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readArrayView((_r) => _r.readNestedView(MethodInfoView), undefined, (_r) => _r.skipNestedView(MethodInfoView));
+  private constructor(encoded: Uint8Array, nameValue: BebopStringView, methodsValue: BebopArrayView<MethodInfoView>) {
+    this.encoded = encoded;
+    this.name = nameValue;
+    this.methods = methodsValue;
   }
 
   static readFrom(reader: BebopViewReader): ServiceInfoView {
     const start = reader.position;
-    const table = ServiceInfoView.#readFields(reader);
-    return new ServiceInfoView(reader.encodedFrom(start), table, reader.options);
+    const nameValue = reader.readStringView();
+    const methodsValue = reader.readArrayView((_r) => _r.readNestedView(MethodInfoView), undefined, (_r) => _r.skipNestedView(MethodInfoView));
+    return new ServiceInfoView(reader.encodedFrom(start), nameValue, methodsValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    ServiceInfoView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(2);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipStringBody());
-      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.skipArray((_r) => _r.skipNestedView(MethodInfoView)));
-    }
-    return table;
+    reader.skipString();
+    reader.skipArray((_r) => _r.skipNestedView(MethodInfoView));
   }
 
   decoded(options?: BebopReaderOptions): ServiceInfo {
@@ -1177,29 +1041,24 @@ export const ServiceInfo = {
     return ServiceInfoView.readFrom(reader);
   },
   readFrom(reader: BebopReader): ServiceInfo {
-    const table = reader.readBoundaries(2);
     return {
-      name: reader.readSlot(table.field(0, 0, undefined, 0), (_r) => _r.readStringBody()),
-      methods: reader.readSlot(table.field(1, 0, undefined, 0), (_r) => _r.readDynamicArray((_r) => _r.readNested(MethodInfo), undefined)),
+      name: reader.readString(),
+      methods: reader.readDynamicArray((_r) => _r.readNested(MethodInfo)),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<ServiceInfo>): void {
-    const table = writer.beginBoundaries(2);
-    writer.writeStringBody(value.name);
-    writer.markBoundary(table, 0);
+    writer.writeString(value.name);
     writer.writeDynamicArray(value.methods, (_w, _v) => {
       MethodInfo.writeInto(_w, _v);
-    }, undefined);
-    writer.endBoundaries(table);
+    });
   },
   encodedSize(value: BebopInput<ServiceInfo>): number {
-    let size = 8;
-    size += 1 + utf8ByteLength(value.name);
+    let size = 0;
+    size += 5 + utf8ByteLength(value.name);
     size += 4;
-    size += 4 * value.methods.length;
-    for (let _i14 = 0; _i14 < value.methods.length; _i14++) {
-      const _item15 = value.methods[_i14]!;
-      size += MethodInfo.encodedSize(_item15);
+    for (let _i6 = 0; _i6 < value.methods.length; _i6++) {
+      const _item7 = value.methods[_i6]!;
+      size += MethodInfo.encodedSize(_item7);
     }
     return size;
   },
@@ -1247,35 +1106,22 @@ export type DiscoveryResponse = {
 };
 
 export class DiscoveryResponseView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly services: BebopArrayView<ServiceInfoView>;
 
-  get services(): BebopArrayView<ServiceInfoView> {
-    const slot = this.#boundaries.field(0, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readArrayView((_r) => _r.readNestedView(ServiceInfoView), undefined, (_r) => _r.skipNestedView(ServiceInfoView));
+  private constructor(encoded: Uint8Array, servicesValue: BebopArrayView<ServiceInfoView>) {
+    this.encoded = encoded;
+    this.services = servicesValue;
   }
 
   static readFrom(reader: BebopViewReader): DiscoveryResponseView {
     const start = reader.position;
-    const table = DiscoveryResponseView.#readFields(reader);
-    return new DiscoveryResponseView(reader.encodedFrom(start), table, reader.options);
+    const servicesValue = reader.readArrayView((_r) => _r.readNestedView(ServiceInfoView), undefined, (_r) => _r.skipNestedView(ServiceInfoView));
+    return new DiscoveryResponseView(reader.encodedFrom(start), servicesValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    DiscoveryResponseView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(1);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipArray((_r) => _r.skipNestedView(ServiceInfoView)));
-    }
-    return table;
+    reader.skipArray((_r) => _r.skipNestedView(ServiceInfoView));
   }
 
   decoded(options?: BebopReaderOptions): DiscoveryResponse {
@@ -1304,25 +1150,21 @@ export const DiscoveryResponse = {
     return DiscoveryResponseView.readFrom(reader);
   },
   readFrom(reader: BebopReader): DiscoveryResponse {
-    const table = reader.readBoundaries(1);
     return {
-      services: reader.readSlot(table.field(0, 0, undefined, 0), (_r) => _r.readDynamicArray((_r) => _r.readNested(ServiceInfo), undefined)),
+      services: reader.readDynamicArray((_r) => _r.readNested(ServiceInfo)),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<DiscoveryResponse>): void {
-    const table = writer.beginBoundaries(1);
     writer.writeDynamicArray(value.services, (_w, _v) => {
       ServiceInfo.writeInto(_w, _v);
-    }, undefined);
-    writer.endBoundaries(table);
+    });
   },
   encodedSize(value: BebopInput<DiscoveryResponse>): number {
-    let size = 4;
+    let size = 0;
     size += 4;
-    size += 4 * value.services.length;
-    for (let _i16 = 0; _i16 < value.services.length; _i16++) {
-      const _item17 = value.services[_i16]!;
-      size += ServiceInfo.encodedSize(_item17);
+    for (let _i8 = 0; _i8 < value.services.length; _i8++) {
+      const _item9 = value.services[_i8]!;
+      size += ServiceInfo.encodedSize(_item9);
     }
     return size;
   },
@@ -1379,56 +1221,34 @@ export type BatchCall = {
 };
 
 export class BatchCallView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly callId: number;
+  readonly methodId: number;
+  readonly payload: BebopArrayView<number>;
+  readonly inputFrom: number;
 
-  get callId(): number {
-    const slot = this.#boundaries.field(0, 0, 4);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readInt32();
-  }
-
-  get methodId(): number {
-    const slot = this.#boundaries.field(0, 4, 4);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readUint32();
-  }
-
-  get payload(): BebopArrayView<number> {
-    const slot = this.#boundaries.field(0, 8, undefined, 4);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readFixedArrayView(reader.remaining, (_r) => _r.readByte(), 1);
-  }
-
-  get inputFrom(): number {
-    const slot = this.#boundaries.field(0, -4, 4);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readInt32();
+  private constructor(encoded: Uint8Array, callIdValue: number, methodIdValue: number, payloadValue: BebopArrayView<number>, inputFromValue: number) {
+    this.encoded = encoded;
+    this.callId = callIdValue;
+    this.methodId = methodIdValue;
+    this.payload = payloadValue;
+    this.inputFrom = inputFromValue;
   }
 
   static readFrom(reader: BebopViewReader): BatchCallView {
     const start = reader.position;
-    const table = BatchCallView.#readFields(reader);
-    return new BatchCallView(reader.encodedFrom(start), table, reader.options);
+    const callIdValue = reader.readInt32();
+    const methodIdValue = reader.readUint32();
+    const payloadValue = reader.readArrayView((_r) => _r.readByte(), 1);
+    const inputFromValue = reader.readInt32();
+    return new BatchCallView(reader.encodedFrom(start), callIdValue, methodIdValue, payloadValue, inputFromValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    BatchCallView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(1);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, 4), (_r) => _r.skip(4));
-      reader.readViewSlot(table.field(0, 4, 4), (_r) => _r.skip(4));
-      reader.readViewSlot(table.field(0, 8, undefined, 4), (_r) => _r.skip(_r.remaining));
-      reader.readViewSlot(table.field(0, -4, 4), (_r) => _r.skip(4));
-    }
-    return table;
+    reader.skip(4);
+    reader.skip(4);
+    reader.skipArray((_r) => _r.skip(1), 1);
+    reader.skip(4);
   }
 
   decoded(options?: BebopReaderOptions): BatchCall {
@@ -1458,27 +1278,24 @@ export const BatchCall = {
     return BatchCallView.readFrom(reader);
   },
   readFrom(reader: BebopReader): BatchCall {
-    const table = reader.readBoundaries(1);
     return {
-      callId: reader.readSlot(table.field(0, 0, 4), (_r) => _r.readInt32()),
-      methodId: reader.readSlot(table.field(0, 4, 4), (_r) => _r.readUint32()),
-      payload: reader.readSlot(table.field(0, 8, undefined, 4), (_r) => _r.readUint8Array(_r.length - _r.index)),
-      inputFrom: reader.readSlot(table.field(0, -4, 4), (_r) => _r.readInt32()),
+      callId: reader.readInt32(),
+      methodId: reader.readUint32(),
+      payload: reader.readUint8Array(),
+      inputFrom: reader.readInt32(),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<BatchCall>): void {
-    const table = writer.beginBoundaries(1);
     writer.writeInt32(value.callId);
     writer.writeUint32(value.methodId);
-    writer.writeBytes(value.payload);
+    writer.writeUint8Array(value.payload);
     writer.writeInt32(value.inputFrom);
-    writer.endBoundaries(table);
   },
   encodedSize(value: BebopInput<BatchCall>): number {
-    let size = 4;
+    let size = 0;
     size += 4;
     size += 4;
-    size += value.payload.length;
+    size += 4 + value.payload.length;
     size += 4;
     return size;
   },
@@ -1552,42 +1369,26 @@ export type BatchRequest = {
 };
 
 export class BatchRequestView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly calls: BebopArrayView<BatchCallView>;
+  readonly metadata: BebopMapView<BebopStringView, BebopStringView>;
 
-  get calls(): BebopArrayView<BatchCallView> {
-    const slot = this.#boundaries.field(0, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readArrayView((_r) => _r.readNestedView(BatchCallView), undefined, (_r) => _r.skipNestedView(BatchCallView));
-  }
-
-  get metadata(): BebopMapView<BebopStringView, BebopStringView> {
-    const slot = this.#boundaries.field(1, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
+  private constructor(encoded: Uint8Array, callsValue: BebopArrayView<BatchCallView>, metadataValue: BebopMapView<BebopStringView, BebopStringView>) {
+    this.encoded = encoded;
+    this.calls = callsValue;
+    this.metadata = metadataValue;
   }
 
   static readFrom(reader: BebopViewReader): BatchRequestView {
     const start = reader.position;
-    const table = BatchRequestView.#readFields(reader);
-    return new BatchRequestView(reader.encodedFrom(start), table, reader.options);
+    const callsValue = reader.readArrayView((_r) => _r.readNestedView(BatchCallView), undefined, (_r) => _r.skipNestedView(BatchCallView));
+    const metadataValue = reader.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString());
+    return new BatchRequestView(reader.encodedFrom(start), callsValue, metadataValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    BatchRequestView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(2);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipArray((_r) => _r.skipNestedView(BatchCallView)));
-      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
-    }
-    return table;
+    reader.skipArray((_r) => _r.skipNestedView(BatchCallView));
+    reader.skipMap((_r) => _r.skipString(), (_r) => _r.skipString());
   }
 
   decoded(options?: BebopReaderOptions): BatchRequest {
@@ -1617,38 +1418,31 @@ export const BatchRequest = {
     return BatchRequestView.readFrom(reader);
   },
   readFrom(reader: BebopReader): BatchRequest {
-    const table = reader.readBoundaries(2);
     return {
-      calls: reader.readSlot(table.field(0, 0, undefined, 0), (_r) => _r.readDynamicArray((_r) => _r.readNested(BatchCall), undefined)),
-      metadata: reader.readSlot(table.field(1, 0, undefined, 0), (_r) => _r.readDynamicMap("string", undefined, undefined, (_r) => _r.readStringBody(), (_r) => _r.readStringBody())),
+      calls: reader.readDynamicArray((_r) => _r.readNested(BatchCall)),
+      metadata: reader.readDynamicMap((_r) => _r.readString(), (_r) => _r.readString()),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<BatchRequest>): void {
-    const table = writer.beginBoundaries(2);
     writer.writeDynamicArray(value.calls, (_w, _v) => {
       BatchCall.writeInto(_w, _v);
-    }, undefined);
-    writer.markBoundary(table, 0);
-    writer.writeDynamicMap(value.metadata, "string", undefined, undefined, (_w, _k) => {
-      _w.writeStringBody(_k);
-    }, (_w, _v) => {
-      _w.writeStringBody(_v);
     });
-    writer.endBoundaries(table);
+    writer.writeDynamicMap(value.metadata, (_w, _k, _v) => {
+      _w.writeString(_k);
+      _w.writeString(_v);
+    });
   },
   encodedSize(value: BebopInput<BatchRequest>): number {
-    let size = 8;
+    let size = 0;
     size += 4;
-    size += 4 * value.calls.length;
-    for (let _i18 = 0; _i18 < value.calls.length; _i18++) {
-      const _item19 = value.calls[_i18]!;
-      size += BatchCall.encodedSize(_item19);
+    for (let _i10 = 0; _i10 < value.calls.length; _i10++) {
+      const _item11 = value.calls[_i10]!;
+      size += BatchCall.encodedSize(_item11);
     }
     size += 4;
-    size += 8 * value.metadata.size;
-    for (const [_key20, _value21] of value.metadata) {
-      size += 1 + utf8ByteLength(_key20);
-      size += 1 + utf8ByteLength(_value21);
+    for (const [_key12, _value13] of value.metadata) {
+      size += 5 + utf8ByteLength(_key12);
+      size += 5 + utf8ByteLength(_value13);
     }
     return size;
   },
@@ -1702,42 +1496,26 @@ export type BatchSuccess = {
 };
 
 export class BatchSuccessView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly payloads: BebopArrayView<BebopArrayView<number>>;
+  readonly metadata: BebopMapView<BebopStringView, BebopStringView>;
 
-  get payloads(): BebopArrayView<BebopArrayView<number>> {
-    const slot = this.#boundaries.field(0, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readArrayView((_r) => _r.readFixedArrayView(_r.remaining, (_r) => _r.readByte(), 1), undefined, (_r) => _r.skip(_r.remaining));
-  }
-
-  get metadata(): BebopMapView<BebopStringView, BebopStringView> {
-    const slot = this.#boundaries.field(1, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
+  private constructor(encoded: Uint8Array, payloadsValue: BebopArrayView<BebopArrayView<number>>, metadataValue: BebopMapView<BebopStringView, BebopStringView>) {
+    this.encoded = encoded;
+    this.payloads = payloadsValue;
+    this.metadata = metadataValue;
   }
 
   static readFrom(reader: BebopViewReader): BatchSuccessView {
     const start = reader.position;
-    const table = BatchSuccessView.#readFields(reader);
-    return new BatchSuccessView(reader.encodedFrom(start), table, reader.options);
+    const payloadsValue = reader.readArrayView((_r) => _r.readArrayView((_r) => _r.readByte(), 1), undefined, (_r) => _r.skipArray((_r) => _r.skip(1), 1));
+    const metadataValue = reader.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString());
+    return new BatchSuccessView(reader.encodedFrom(start), payloadsValue, metadataValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    BatchSuccessView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(2);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipArray((_r) => _r.skip(_r.remaining)));
-      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
-    }
-    return table;
+    reader.skipArray((_r) => _r.skipArray((_r) => _r.skip(1), 1));
+    reader.skipMap((_r) => _r.skipString(), (_r) => _r.skipString());
   }
 
   decoded(options?: BebopReaderOptions): BatchSuccess {
@@ -1765,38 +1543,31 @@ export const BatchSuccess = {
     return BatchSuccessView.readFrom(reader);
   },
   readFrom(reader: BebopReader): BatchSuccess {
-    const table = reader.readBoundaries(2);
     return {
-      payloads: reader.readSlot(table.field(0, 0, undefined, 0), (_r) => _r.readDynamicArray((_r) => _r.readUint8Array(_r.length - _r.index), undefined)),
-      metadata: reader.readSlot(table.field(1, 0, undefined, 0), (_r) => _r.readDynamicMap("string", undefined, undefined, (_r) => _r.readStringBody(), (_r) => _r.readStringBody())),
+      payloads: reader.readDynamicArray((_r) => _r.readUint8Array()),
+      metadata: reader.readDynamicMap((_r) => _r.readString(), (_r) => _r.readString()),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<BatchSuccess>): void {
-    const table = writer.beginBoundaries(2);
     writer.writeDynamicArray(value.payloads, (_w, _v) => {
-      _w.writeBytes(_v);
-    }, undefined);
-    writer.markBoundary(table, 0);
-    writer.writeDynamicMap(value.metadata, "string", undefined, undefined, (_w, _k) => {
-      _w.writeStringBody(_k);
-    }, (_w, _v) => {
-      _w.writeStringBody(_v);
+      _w.writeUint8Array(_v);
     });
-    writer.endBoundaries(table);
+    writer.writeDynamicMap(value.metadata, (_w, _k, _v) => {
+      _w.writeString(_k);
+      _w.writeString(_v);
+    });
   },
   encodedSize(value: BebopInput<BatchSuccess>): number {
-    let size = 8;
+    let size = 0;
     size += 4;
-    size += 4 * value.payloads.length;
-    for (let _i22 = 0; _i22 < value.payloads.length; _i22++) {
-      const _item23 = value.payloads[_i22]!;
-      size += _item23.length;
+    for (let _i14 = 0; _i14 < value.payloads.length; _i14++) {
+      const _item15 = value.payloads[_i14]!;
+      size += 4 + _item15.length;
     }
     size += 4;
-    size += 8 * value.metadata.size;
-    for (const [_key24, _value25] of value.metadata) {
-      size += 1 + utf8ByteLength(_key24);
-      size += 1 + utf8ByteLength(_value25);
+    for (const [_key16, _value17] of value.metadata) {
+      size += 5 + utf8ByteLength(_key16);
+      size += 5 + utf8ByteLength(_value17);
     }
     return size;
   },
@@ -1894,7 +1665,7 @@ export const BatchOutcomeView = {
     };
   },
   skip(reader: BebopViewReader): void {
-    BatchOutcomeView.readFrom(reader);
+    reader.skipLengthPrefixed();
   },
 } as const;
 
@@ -1981,42 +1752,26 @@ export type BatchResult = {
 };
 
 export class BatchResultView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly callId: number;
+  readonly outcome: BatchOutcomeView;
 
-  get callId(): number {
-    const slot = this.#boundaries.field(0, 0, 4);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readInt32();
-  }
-
-  get outcome(): BatchOutcomeView {
-    const slot = this.#boundaries.field(0, 4, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readNestedView(BatchOutcomeView);
+  private constructor(encoded: Uint8Array, callIdValue: number, outcomeValue: BatchOutcomeView) {
+    this.encoded = encoded;
+    this.callId = callIdValue;
+    this.outcome = outcomeValue;
   }
 
   static readFrom(reader: BebopViewReader): BatchResultView {
     const start = reader.position;
-    const table = BatchResultView.#readFields(reader);
-    return new BatchResultView(reader.encodedFrom(start), table, reader.options);
+    const callIdValue = reader.readInt32();
+    const outcomeValue = reader.readNestedView(BatchOutcomeView);
+    return new BatchResultView(reader.encodedFrom(start), callIdValue, outcomeValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    BatchResultView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(1);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, 4), (_r) => _r.skip(4));
-      reader.readViewSlot(table.field(0, 4, undefined, 0), (_r) => _r.skipNestedView(BatchOutcomeView));
-    }
-    return table;
+    reader.skip(4);
+    reader.skipNestedView(BatchOutcomeView);
   }
 
   decoded(options?: BebopReaderOptions): BatchResult {
@@ -2044,20 +1799,17 @@ export const BatchResult = {
     return BatchResultView.readFrom(reader);
   },
   readFrom(reader: BebopReader): BatchResult {
-    const table = reader.readBoundaries(1);
     return {
-      callId: reader.readSlot(table.field(0, 0, 4), (_r) => _r.readInt32()),
-      outcome: reader.readSlot(table.field(0, 4, undefined, 0), (_r) => _r.readNested(BatchOutcome)),
+      callId: reader.readInt32(),
+      outcome: reader.readNested(BatchOutcome),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<BatchResult>): void {
-    const table = writer.beginBoundaries(1);
     writer.writeInt32(value.callId);
     BatchOutcome.writeInto(writer, value.outcome);
-    writer.endBoundaries(table);
   },
   encodedSize(value: BebopInput<BatchResult>): number {
-    let size = 4;
+    let size = 0;
     size += 4;
     size += BatchOutcome.encodedSize(value.outcome);
     return size;
@@ -2103,35 +1855,22 @@ export type BatchResponse = {
 };
 
 export class BatchResponseView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly results: BebopArrayView<BatchResultView>;
 
-  get results(): BebopArrayView<BatchResultView> {
-    const slot = this.#boundaries.field(0, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readArrayView((_r) => _r.readNestedView(BatchResultView), undefined, (_r) => _r.skipNestedView(BatchResultView));
+  private constructor(encoded: Uint8Array, resultsValue: BebopArrayView<BatchResultView>) {
+    this.encoded = encoded;
+    this.results = resultsValue;
   }
 
   static readFrom(reader: BebopViewReader): BatchResponseView {
     const start = reader.position;
-    const table = BatchResponseView.#readFields(reader);
-    return new BatchResponseView(reader.encodedFrom(start), table, reader.options);
+    const resultsValue = reader.readArrayView((_r) => _r.readNestedView(BatchResultView), undefined, (_r) => _r.skipNestedView(BatchResultView));
+    return new BatchResponseView(reader.encodedFrom(start), resultsValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    BatchResponseView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(1);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skipArray((_r) => _r.skipNestedView(BatchResultView)));
-    }
-    return table;
+    reader.skipArray((_r) => _r.skipNestedView(BatchResultView));
   }
 
   decoded(options?: BebopReaderOptions): BatchResponse {
@@ -2159,25 +1898,21 @@ export const BatchResponse = {
     return BatchResponseView.readFrom(reader);
   },
   readFrom(reader: BebopReader): BatchResponse {
-    const table = reader.readBoundaries(1);
     return {
-      results: reader.readSlot(table.field(0, 0, undefined, 0), (_r) => _r.readDynamicArray((_r) => _r.readNested(BatchResult), undefined)),
+      results: reader.readDynamicArray((_r) => _r.readNested(BatchResult)),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<BatchResponse>): void {
-    const table = writer.beginBoundaries(1);
     writer.writeDynamicArray(value.results, (_w, _v) => {
       BatchResult.writeInto(_w, _v);
-    }, undefined);
-    writer.endBoundaries(table);
+    });
   },
   encodedSize(value: BebopInput<BatchResponse>): number {
-    let size = 4;
+    let size = 0;
     size += 4;
-    size += 4 * value.results.length;
-    for (let _i26 = 0; _i26 < value.results.length; _i26++) {
-      const _item27 = value.results[_i26]!;
-      size += BatchResult.encodedSize(_item27);
+    for (let _i18 = 0; _i18 < value.results.length; _i18++) {
+      const _item19 = value.results[_i18]!;
+      size += BatchResult.encodedSize(_item19);
     }
     return size;
   },
@@ -2259,7 +1994,7 @@ export class FutureDispatchRequestView {
   }
 
   get payload(): BebopArrayView<number> | undefined {
-    return readMessageField(this.message, 2, (_r) => _r.readFixedArrayView(_r.remaining, (_r) => _r.readByte(), 1));
+    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readByte(), 1));
   }
 
   get idempotencyKey(): BebopUUID | undefined {
@@ -2267,7 +2002,7 @@ export class FutureDispatchRequestView {
   }
 
   get metadata(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    return readMessageField(this.message, 4, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
+    return readMessageField(this.message, 4, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString()));
   }
 
   get deadline(): BebopTimestamp | undefined {
@@ -2279,38 +2014,11 @@ export class FutureDispatchRequestView {
   }
 
   static readFrom(reader: BebopViewReader): FutureDispatchRequestView {
-    const message = reader.readMessage(reader.validates);
-    if (reader.validates) {
-      const _slot28 = message.field(1);
-      if (_slot28 !== undefined) {
-        reader.readViewSlot(_slot28, (_r) => _r.skip(4));
-      }
-      const _slot29 = message.field(2);
-      if (_slot29 !== undefined) {
-        reader.readViewSlot(_slot29, (_r) => _r.skip(_r.remaining));
-      }
-      const _slot30 = message.field(3);
-      if (_slot30 !== undefined) {
-        reader.readViewSlot(_slot30, (_r) => _r.skip(16));
-      }
-      const _slot31 = message.field(4);
-      if (_slot31 !== undefined) {
-        reader.readViewSlot(_slot31, (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
-      }
-      const _slot32 = message.field(5);
-      if (_slot32 !== undefined) {
-        reader.readViewSlot(_slot32, (_r) => _r.skip(16));
-      }
-      const _slot33 = message.field(6);
-      if (_slot33 !== undefined) {
-        reader.readViewSlot(_slot33, (_r) => _r.skip(1));
-      }
-    }
-    return new FutureDispatchRequestView(message);
+    return new FutureDispatchRequestView(reader.readMessage());
   }
 
   static skip(reader: BebopViewReader): void {
-    FutureDispatchRequestView.readFrom(reader);
+    reader.skipMessage();
   }
 
   decoded(options?: BebopReaderOptions): FutureDispatchRequest {
@@ -2343,123 +2051,90 @@ export const FutureDispatchRequest = {
     const message = reader.readMessage();
     return {
       methodId: message.read(1, (_r) => _r.readUint32()),
-      payload: message.read(2, (_r) => _r.readUint8Array(_r.length - _r.index)),
+      payload: message.read(2, (_r) => _r.readUint8Array()),
       idempotencyKey: message.read(3, (_r) => BebopUUID.readFrom(_r)),
-      metadata: message.read(4, (_r) => _r.readDynamicMap("string", undefined, undefined, (_r) => _r.readStringBody(), (_r) => _r.readStringBody())),
+      metadata: message.read(4, (_r) => _r.readDynamicMap((_r) => _r.readString(), (_r) => _r.readString())),
       deadline: message.read(5, (_r) => _r.readTimestamp()),
       discardResult: message.read(6, (_r) => _r.readBool()),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<FutureDispatchRequest>): void {
-    const tags: number[] = [];
+    const message = writer.beginMessage();
     if (value.methodId !== undefined) {
-      tags.push(1);
-    }
-    if (value.payload !== undefined) {
-      tags.push(2);
-    }
-    if (value.idempotencyKey !== undefined) {
-      tags.push(3);
-    }
-    if (value.metadata !== undefined) {
-      tags.push(4);
-    }
-    if (value.deadline !== undefined) {
-      tags.push(5);
-    }
-    if (value.discardResult !== undefined) {
-      tags.push(6);
-    }
-    const table = writer.beginMessage(tags);
-    let rank = 0;
-    if (value.methodId !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 1);
       writer.writeUint32(value.methodId);
     }
     if (value.payload !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
-      writer.writeBytes(value.payload);
+      writer.markMessageField(message, 2);
+      writer.writeUint8Array(value.payload);
     }
     if (value.idempotencyKey !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 3);
       BebopUUID.writeInto(writer, value.idempotencyKey);
     }
     if (value.metadata !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
-      writer.writeDynamicMap(value.metadata, "string", undefined, undefined, (_w, _k) => {
-        _w.writeStringBody(_k);
-      }, (_w, _v) => {
-        _w.writeStringBody(_v);
+      writer.markMessageField(message, 4);
+      writer.writeDynamicMap(value.metadata, (_w, _k, _v) => {
+        _w.writeString(_k);
+        _w.writeString(_v);
       });
     }
     if (value.deadline !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 5);
       writer.writeTimestamp(value.deadline);
     }
     if (value.discardResult !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 6);
       writer.writeBool(value.discardResult);
     }
-    writer.endBoundaries(table);
+    writer.endMessage(message);
   },
   encodedSize(value: BebopInput<FutureDispatchRequest>): number {
     let size = 0;
     let fieldCount = 0;
+    let maxTag = 0;
     let blockMask = 0;
     if (value.methodId !== undefined) {
       fieldCount++;
+      maxTag = 1;
       blockMask |= 1;
       size += 4;
     }
     if (value.payload !== undefined) {
       fieldCount++;
+      maxTag = 2;
       blockMask |= 1;
-      size += value.payload.length;
+      size += 4 + value.payload.length;
     }
     if (value.idempotencyKey !== undefined) {
       fieldCount++;
+      maxTag = 3;
       blockMask |= 1;
       size += 16;
     }
     if (value.metadata !== undefined) {
       fieldCount++;
+      maxTag = 4;
       blockMask |= 1;
       size += 4;
-      size += 8 * value.metadata.size;
-      for (const [_key34, _value35] of value.metadata) {
-        size += 1 + utf8ByteLength(_key34);
-        size += 1 + utf8ByteLength(_value35);
+      for (const [_key20, _value21] of value.metadata) {
+        size += 5 + utf8ByteLength(_key20);
+        size += 5 + utf8ByteLength(_value21);
       }
     }
     if (value.deadline !== undefined) {
       fieldCount++;
+      maxTag = 5;
       blockMask |= 1;
       size += 16;
     }
     if (value.discardResult !== undefined) {
       fieldCount++;
+      maxTag = 6;
       blockMask |= 1;
       size += 1;
     }
-    return messageEncodedSize(size, fieldCount, blockMask);
+    return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
   visitFields(value: BebopInput<FutureDispatchRequest>, visitor: BebopFieldVisitor<BebopInput<FutureDispatchRequest>>): void {
     visitor("methodId", value.methodId, FutureDispatchRequest.reflection.detail.fields[0]!);
@@ -2669,18 +2344,11 @@ export class FutureResolveRequestView {
   }
 
   static readFrom(reader: BebopViewReader): FutureResolveRequestView {
-    const message = reader.readMessage(reader.validates);
-    if (reader.validates) {
-      const _slot36 = message.field(1);
-      if (_slot36 !== undefined) {
-        reader.readViewSlot(_slot36, (_r) => _r.skipArray((_r) => _r.skip(16), 16));
-      }
-    }
-    return new FutureResolveRequestView(message);
+    return new FutureResolveRequestView(reader.readMessage());
   }
 
   static skip(reader: BebopViewReader): void {
-    FutureResolveRequestView.readFrom(reader);
+    reader.skipMessage();
   }
 
   decoded(options?: BebopReaderOptions): FutureResolveRequest {
@@ -2713,37 +2381,31 @@ export const FutureResolveRequest = {
   readFrom(reader: BebopReader): FutureResolveRequest {
     const message = reader.readMessage();
     return {
-      ids: message.read(1, (_r) => _r.readDynamicArray((_r) => BebopUUID.readFrom(_r), 16)),
+      ids: message.read(1, (_r) => _r.readDynamicArray((_r) => BebopUUID.readFrom(_r))),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<FutureResolveRequest>): void {
-    const tags: number[] = [];
+    const message = writer.beginMessage();
     if (value.ids !== undefined) {
-      tags.push(1);
-    }
-    const table = writer.beginMessage(tags);
-    let rank = 0;
-    if (value.ids !== undefined) {
-      if (rank !== 0) {
-        writer.markBoundary(table, rank - 1);
-      }
-      rank++;
+      writer.markMessageField(message, 1);
       writer.writeDynamicArray(value.ids, (_w, _v) => {
         BebopUUID.writeInto(_w, _v);
-      }, 16);
+      });
     }
-    writer.endBoundaries(table);
+    writer.endMessage(message);
   },
   encodedSize(value: BebopInput<FutureResolveRequest>): number {
     let size = 0;
     let fieldCount = 0;
+    let maxTag = 0;
     let blockMask = 0;
     if (value.ids !== undefined) {
       fieldCount++;
+      maxTag = 1;
       blockMask |= 1;
       size += 4 + value.ids.length * 16;
     }
-    return messageEncodedSize(size, fieldCount, blockMask);
+    return messageEncodedSize(size, fieldCount, maxTag, blockMask);
   },
   visitFields(value: BebopInput<FutureResolveRequest>, visitor: BebopFieldVisitor<BebopInput<FutureResolveRequest>>): void {
     visitor("ids", value.ids, FutureResolveRequest.reflection.detail.fields[0]!);
@@ -2790,42 +2452,26 @@ export type FutureSuccess = {
 };
 
 export class FutureSuccessView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly payload: BebopArrayView<number>;
+  readonly metadata: BebopMapView<BebopStringView, BebopStringView>;
 
-  get payload(): BebopArrayView<number> {
-    const slot = this.#boundaries.field(0, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readFixedArrayView(reader.remaining, (_r) => _r.readByte(), 1);
-  }
-
-  get metadata(): BebopMapView<BebopStringView, BebopStringView> {
-    const slot = this.#boundaries.field(1, 0, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody());
+  private constructor(encoded: Uint8Array, payloadValue: BebopArrayView<number>, metadataValue: BebopMapView<BebopStringView, BebopStringView>) {
+    this.encoded = encoded;
+    this.payload = payloadValue;
+    this.metadata = metadataValue;
   }
 
   static readFrom(reader: BebopViewReader): FutureSuccessView {
     const start = reader.position;
-    const table = FutureSuccessView.#readFields(reader);
-    return new FutureSuccessView(reader.encodedFrom(start), table, reader.options);
+    const payloadValue = reader.readArrayView((_r) => _r.readByte(), 1);
+    const metadataValue = reader.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString());
+    return new FutureSuccessView(reader.encodedFrom(start), payloadValue, metadataValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    FutureSuccessView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(2);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, undefined, 0), (_r) => _r.skip(_r.remaining));
-      reader.readViewSlot(table.field(1, 0, undefined, 0), (_r) => _r.readMapView("string", undefined, (_r) => _r.readStringBodyView(), (_r) => _r.skipStringBody()));
-    }
-    return table;
+    reader.skipArray((_r) => _r.skip(1), 1);
+    reader.skipMap((_r) => _r.skipString(), (_r) => _r.skipString());
   }
 
   decoded(options?: BebopReaderOptions): FutureSuccess {
@@ -2853,31 +2499,25 @@ export const FutureSuccess = {
     return FutureSuccessView.readFrom(reader);
   },
   readFrom(reader: BebopReader): FutureSuccess {
-    const table = reader.readBoundaries(2);
     return {
-      payload: reader.readSlot(table.field(0, 0, undefined, 0), (_r) => _r.readUint8Array(_r.length - _r.index)),
-      metadata: reader.readSlot(table.field(1, 0, undefined, 0), (_r) => _r.readDynamicMap("string", undefined, undefined, (_r) => _r.readStringBody(), (_r) => _r.readStringBody())),
+      payload: reader.readUint8Array(),
+      metadata: reader.readDynamicMap((_r) => _r.readString(), (_r) => _r.readString()),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<FutureSuccess>): void {
-    const table = writer.beginBoundaries(2);
-    writer.writeBytes(value.payload);
-    writer.markBoundary(table, 0);
-    writer.writeDynamicMap(value.metadata, "string", undefined, undefined, (_w, _k) => {
-      _w.writeStringBody(_k);
-    }, (_w, _v) => {
-      _w.writeStringBody(_v);
+    writer.writeUint8Array(value.payload);
+    writer.writeDynamicMap(value.metadata, (_w, _k, _v) => {
+      _w.writeString(_k);
+      _w.writeString(_v);
     });
-    writer.endBoundaries(table);
   },
   encodedSize(value: BebopInput<FutureSuccess>): number {
-    let size = 8;
-    size += value.payload.length;
+    let size = 0;
+    size += 4 + value.payload.length;
     size += 4;
-    size += 8 * value.metadata.size;
-    for (const [_key37, _value38] of value.metadata) {
-      size += 1 + utf8ByteLength(_key37);
-      size += 1 + utf8ByteLength(_value38);
+    for (const [_key22, _value23] of value.metadata) {
+      size += 5 + utf8ByteLength(_key22);
+      size += 5 + utf8ByteLength(_value23);
     }
     return size;
   },
@@ -2977,7 +2617,7 @@ export const FutureOutcomeView = {
     };
   },
   skip(reader: BebopViewReader): void {
-    FutureOutcomeView.readFrom(reader);
+    reader.skipLengthPrefixed();
   },
 } as const;
 
@@ -3074,42 +2714,26 @@ export type FutureResult = {
 };
 
 export class FutureResultView {
-  readonly #boundaries: BebopColumn;
-  readonly #options: BebopReaderOptions;
-  private constructor(readonly encoded: Uint8Array, boundaries: BebopColumn, options: BebopReaderOptions) {
-    this.#boundaries = boundaries;
-    this.#options = options;
-  }
+  readonly encoded: Uint8Array;
+  readonly id: BebopUUID;
+  readonly outcome: FutureOutcomeView;
 
-  get id(): BebopUUID {
-    const slot = this.#boundaries.field(0, 0, 16);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readUUID();
-  }
-
-  get outcome(): FutureOutcomeView {
-    const slot = this.#boundaries.field(0, 16, undefined, 0);
-    const reader = new BebopViewReader(slot, this.#options, 0, false);
-    return reader.readNestedView(FutureOutcomeView);
+  private constructor(encoded: Uint8Array, idValue: BebopUUID, outcomeValue: FutureOutcomeView) {
+    this.encoded = encoded;
+    this.id = idValue;
+    this.outcome = outcomeValue;
   }
 
   static readFrom(reader: BebopViewReader): FutureResultView {
     const start = reader.position;
-    const table = FutureResultView.#readFields(reader);
-    return new FutureResultView(reader.encodedFrom(start), table, reader.options);
+    const idValue = reader.readUUID();
+    const outcomeValue = reader.readNestedView(FutureOutcomeView);
+    return new FutureResultView(reader.encodedFrom(start), idValue, outcomeValue);
   }
 
   static skip(reader: BebopViewReader): void {
-    FutureResultView.#readFields(reader);
-  }
-
-  static #readFields(reader: BebopViewReader): BebopColumn {
-    const table = reader.readBoundaries(1);
-    if (reader.validates) {
-      reader.readViewSlot(table.field(0, 0, 16), (_r) => _r.skip(16));
-      reader.readViewSlot(table.field(0, 16, undefined, 0), (_r) => _r.skipNestedView(FutureOutcomeView));
-    }
-    return table;
+    reader.skip(16);
+    reader.skipNestedView(FutureOutcomeView);
   }
 
   decoded(options?: BebopReaderOptions): FutureResult {
@@ -3137,20 +2761,17 @@ export const FutureResult = {
     return FutureResultView.readFrom(reader);
   },
   readFrom(reader: BebopReader): FutureResult {
-    const table = reader.readBoundaries(1);
     return {
-      id: reader.readSlot(table.field(0, 0, 16), (_r) => BebopUUID.readFrom(_r)),
-      outcome: reader.readSlot(table.field(0, 16, undefined, 0), (_r) => _r.readNested(FutureOutcome)),
+      id: BebopUUID.readFrom(reader),
+      outcome: reader.readNested(FutureOutcome),
     };
   },
   writeInto(writer: BebopWriter, value: BebopInput<FutureResult>): void {
-    const table = writer.beginBoundaries(1);
     BebopUUID.writeInto(writer, value.id);
     FutureOutcome.writeInto(writer, value.outcome);
-    writer.endBoundaries(table);
   },
   encodedSize(value: BebopInput<FutureResult>): number {
-    let size = 4;
+    let size = 0;
     size += 16;
     size += FutureOutcome.encodedSize(value.outcome);
     return size;

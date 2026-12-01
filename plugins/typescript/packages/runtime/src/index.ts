@@ -1,4 +1,3 @@
-export type { BebopColumn } from "./boundary.js";
 export { BEBOP_TYPE_URL_PREFIX, BebopAny, BebopAnyView } from "./any.js";
 export type { BebopCodec, BebopInput } from "./codec.js";
 export type { BFloat16ArrayFromOptions } from "./bfloat16.js";

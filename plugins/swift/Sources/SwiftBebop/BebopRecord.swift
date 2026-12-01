@@ -19,10 +19,7 @@ public extension BebopRecord {
         from bytes: [UInt8],
         limits: BebopDecodeLimits = .default
     ) throws -> Self {
-        guard UInt64(bytes.count) <= UInt64(UInt32.max) else {
-            throw BebopDecodingError.limitExceeded
-        }
-        return try bytes.withUnsafeBufferPointer { buf in
+        try bytes.withUnsafeBufferPointer { buf in
             var reader = BebopReader(data: UnsafeRawBufferPointer(buf), limits: limits)
             let value = try Self.decode(from: &reader)
             guard reader.position == bytes.count else {

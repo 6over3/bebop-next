@@ -145,19 +145,40 @@ describe("Bebop wire primitives", () => {
     expect([...decodedBFloat16s.values()]).toEqual([1.5, -2.25]);
   });
 
-  test("rejects duplicate and descending map keys", () => {
-    for (const keys of [[7, 7], [8, 7]]) {
-      const bytes = Uint8Array.of(2, 0, 0, 0, ...keys, 1, 2);
-      const reader = new BebopReader(bytes);
-      expect(() => reader.readDynamicMap("scalar", 1, 1,
-        (entry) => entry.readByte(), (entry) => entry.readByte(),
-      )).toThrow("map keys must be strictly increasing");
+  test("rejects duplicate map keys instead of silently overwriting values", () => {
+    const writer = new BebopWriter();
+    writer.writeUint32(2);
+    writer.writeByte(7);
+    writer.writeByte(1);
+    writer.writeByte(7);
+    writer.writeByte(2);
 
-      const view = new BebopViewReader(bytes);
-      expect(() => view.readMapView("byte", 1,
-        (entry) => entry.readByte(),
-      )).toThrow("map keys must be strictly increasing");
-    }
+    const reader = new BebopReader(writer.toArray());
+    expect(() => reader.readDynamicMap(
+      (entry) => entry.readByte(),
+      (entry) => entry.readByte(),
+    )).toThrow("map contains a duplicate key");
+
+    const viewReader = new BebopViewReader(writer.toArray());
+    const view = viewReader.readMapView(
+      (entry) => entry.readByte(),
+      (entry) => entry.readByte(),
+    );
+    expect(() => view.toMap()).toThrow("map contains a duplicate key");
+
+    const stringWriter = new BebopWriter();
+    stringWriter.writeUint32(2);
+    stringWriter.writeString("duplicate");
+    stringWriter.writeByte(1);
+    stringWriter.writeString("duplicate");
+    stringWriter.writeByte(2);
+    const stringReader = new BebopViewReader(stringWriter.toArray());
+    const stringView = stringReader.readMapView(
+      (entry) => entry.readStringView(),
+      (entry) => entry.readByte(),
+    );
+    expect(stringView.get("duplicate")).toBe(1);
+    expect(() => stringView.toMap()).toThrow("map contains a duplicate key");
   });
 
   test("applies production-safe collection limits to every array path", () => {
@@ -270,13 +291,13 @@ describe("Bebop wire primitives", () => {
       ["two", 2],
     ]);
     const writer = new BebopWriter();
-    writer.writeDynamicMap(values, "string", undefined, 4,
-      (mapWriter, key) => mapWriter.writeStringBody(key),
-      (mapWriter, value) => mapWriter.writeInt32(value),
-    );
+    writer.writeDynamicMap(values, (mapWriter, key, value) => {
+      mapWriter.writeString(key);
+      mapWriter.writeInt32(value);
+    });
+
     const decoded = new BebopReader(writer.toArray()).readDynamicMap(
-      "string", undefined, 4,
-      (mapReader) => mapReader.readStringBody(),
+      (mapReader) => mapReader.readString(),
       (mapReader) => mapReader.readInt32(),
     );
 
@@ -306,20 +327,19 @@ describe("Bebop wire primitives", () => {
 
     for (const tags of tagSets) {
       const writer = new BebopWriter();
-      const message = writer.beginMessage(tags);
-      tags.forEach((tag, index) => {
+      const message = writer.beginMessage();
+      for (const tag of tags) {
+        writer.markMessageField(message, tag);
         writer.writeUint32(tag * 10);
-        if (index + 1 < tags.length) {
-          writer.markBoundary(message, index);
-        }
-      });
-      writer.endBoundaries(message);
+      }
+      writer.endMessage(message);
       const encoded = writer.toArray();
       const blockMask = tags.reduce((mask, tag) => mask | (1 << ((tag - 1) >>> 5)), 0);
 
       expect(encoded.length).toBe(messageEncodedSize(
         tags.length * 4,
         tags.length,
+        tags.at(-1) ?? 0,
         blockMask,
       ));
       const view = new BebopMessageView(encoded);
@@ -332,31 +352,34 @@ describe("Bebop wire primitives", () => {
 
   test("nests indexed messages without corrupting writer metadata", () => {
     const writer = new BebopWriter();
-    const outer = writer.beginMessage([1, 9]);
-    const inner = writer.beginMessage([200]);
-    writer.writeStringBody("nested");
-    writer.endBoundaries(inner);
-    writer.markBoundary(outer, 0);
+    const outer = writer.beginMessage();
+    writer.markMessageField(outer, 1);
+    const inner = writer.beginMessage();
+    writer.markMessageField(inner, 200);
+    writer.writeString("nested");
+    writer.endMessage(inner);
+    writer.markMessageField(outer, 9);
     writer.writeInt32(42);
-    writer.endBoundaries(outer);
+    writer.endMessage(outer);
 
     const outerView = new BebopMessageView(writer.toArray());
     const innerBytes = outerView.field(1);
     expect(innerBytes).toBeDefined();
     const innerView = new BebopMessageView(innerBytes!);
-    expect(innerView.read(200, (reader) => reader.readStringBody())).toBe("nested");
+    expect(innerView.read(200, (reader) => reader.readString())).toBe("nested");
     expect(outerView.read(9, (reader) => reader.readInt32())).toBe(42);
   });
 
   test("rejects malformed indexed-message metadata", () => {
     const writer = new BebopWriter();
-    const message = writer.beginMessage([1]);
+    const message = writer.beginMessage();
+    writer.markMessageField(message, 1);
     writer.writeByte(7);
-    writer.endBoundaries(message);
+    writer.endMessage(message);
     const encoded = writer.toArray();
-    encoded[6] = 1;
+    encoded[encoded.length - 1] = 0xff;
 
-    expect(() => new BebopMessageView(encoded)).toThrow("invalid message tag block");
+    expect(() => new BebopMessageView(encoded)).toThrow("malformed indexed message");
   });
 
   test("writes vnext strings with a NUL terminator", () => {

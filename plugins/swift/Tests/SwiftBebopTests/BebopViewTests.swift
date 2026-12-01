@@ -108,7 +108,7 @@ import Testing
 @Test func contiguousByteArrayViewsBorrowTheirPayload() throws {
     let encoded: [UInt8] = [3, 0, 0, 0, 10, 20, 30]
     var reader = BebopViewReader(BebopView(encoded))
-    let view = try reader.readArrayView(stride: 1, elementValidation: .scalar) { reader in
+    let view = try reader.readContiguousArrayView(elementSize: 1) { reader in
         try reader.readByte()
     }
 
@@ -123,24 +123,34 @@ import Testing
     var reader = BebopViewReader(BebopView([2, 0, 0, 0, 1, 0, 0, 0]))
 
     #expect(throws: BebopDecodingError.unexpectedEndOfData) {
-        try reader.readArrayView(stride: 4, elementValidation: .scalar) { reader in
+        try reader.readContiguousArrayView(elementSize: 4) { reader in
             try reader.readUInt32()
         }
     }
 }
 
-@Test func checkedMapsRejectDuplicateKeys() throws {
-    let encoded: [UInt8] = [2, 0, 0, 0, 7, 7, 1, 0, 0, 0, 2, 0, 0, 0]
-    var view = BebopViewReader(BebopView(encoded))
-    #expect(throws: BebopDecodingError.duplicateMapKey) {
-        try view.readMapView(key: UInt8.self, valueStride: 4, value: { try $0.readUInt32() })
-    }
+@Test func mapViewsDoNotMaterializeADictionaryToValidateStructure() throws {
+    var writer = BebopWriter()
+    writer.writeMapLength(2)
+    writer.writeString("same")
+    writer.writeUInt32(1)
+    writer.writeString("same")
+    writer.writeUInt32(2)
+    let encoded = writer.toBytes()
+
+    var viewReader = BebopViewReader(BebopView(encoded))
+    let view = try viewReader.readMapView(
+        key: { try $0.readStringView() },
+        value: { try $0.readUInt32() }
+    )
+    #expect(view.map { ($0.key.string, $0.value) }.count == 2)
+
     #expect(throws: BebopDecodingError.duplicateMapKey) {
         try encoded.withUnsafeBytes { bytes in
             var reader = BebopReader(data: bytes)
-            return try reader.readDynamicMap(
-                keyStride: 1, valueStride: 4, less: BebopMapOrder.less,
-                key: { try $0.readByte() }, value: { try $0.readUInt32() })
+            return try reader.readDynamicMap { reader in
+                (try reader.readString(), try reader.readUInt32())
+            }
         }
     }
 }

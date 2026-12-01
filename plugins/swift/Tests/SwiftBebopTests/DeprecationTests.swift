@@ -13,7 +13,7 @@ import Testing
     #expect(wire.oldText == nil)
     #expect(wire.oldBlock == nil)
     #expect(wire.oldSparse == nil)
-    #expect(DeprecationEmpty(oldText: "omit").encode().count == 6)
+    #expect(DeprecationEmpty(oldText: "omit").encode().count == 5)
 }
 
 @Test func deprecatedFieldsAreIgnored() throws {

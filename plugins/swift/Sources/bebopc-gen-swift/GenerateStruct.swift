@@ -169,43 +169,11 @@ enum GenerateStruct {
             body.append("\(vis)init(from decoder: Decoder) throws {\n\(decCodableStr)\n}")
         }
 
-        let widths = fieldDecls.map { TypeMapper.fixedSize(for: $0.type) }
-        let segments = widths.filter { $0 == nil }.count
-        var slot: [String] = []
-        if segments != 0 {
-            var segment = 0
-            var offset = 0
-            for (index, width) in widths.enumerated() {
-                let fromEnd = segment == segments
-                var trailing = 0
-                if fromEnd || (width == nil && segment + 1 == segments) {
-                    trailing = widths[(index + 1)...].compactMap { $0 }.reduce(0, +)
-                }
-                let segmentIndex = min(segment, segments - 1)
-                let fieldOffset = fromEnd ? "nil" : String(offset)
-                let fieldWidth = width.map { String($0) } ?? "nil"
-                slot.append("segment: \(segmentIndex), offset: \(fieldOffset), trailing: \(trailing), width: \(fieldWidth)")
-                if let width {
-                    offset += width
-                } else {
-                    segment += 1
-                    offset = 0
-                }
-            }
-        }
-
+        // decode
         var decodeBody = ["// @@bebop_insertion_point(decode_start:\(defName))"]
-        if segments != 0 {
-            decodeBody.append("let _layout = try reader.readStructLayout(segments: \(segments))")
-        }
-        for (index, field) in fieldDecls.enumerated() {
-            if segments == 0 {
-                let read = try TypeMapper.readExpression(for: field.type)
-                decodeBody.append("let \(field.swiftName) = \(read)")
-            } else {
-                let read = try TypeMapper.readExpression(for: field.type, reader: "_field", bounded: true)
-                decodeBody.append("let \(field.swiftName) = try reader.readStructField(_layout, \(slot[index])) { _field in\n\(indent(read))\n}")
-            }
+        for f in fieldDecls {
+            let readExpr = try TypeMapper.readExpression(for: f.type)
+            decodeBody.append("let \(f.swiftName) = \(readExpr)")
         }
         decodeBody.append("// @@bebop_insertion_point(decode_end:\(defName))")
         let args = fieldDecls.map { "\($0.swiftName): \($0.swiftName)" }.joined(separator: ", ")
@@ -215,36 +183,25 @@ enum GenerateStruct {
             "\(vis)static func decode(from reader: inout BebopReader) throws -> \(name) {\n\(decodeBodyStr)\n}"
         )
 
+        // encode
         var encodeBody = ["// @@bebop_insertion_point(encode_start:\(defName))"]
-        if segments != 0 {
-            encodeBody.append("let _boundaries = writer.beginBoundaries(count: \(segments))")
-        }
-        var completed = 0
-        for (index, field) in fieldDecls.enumerated() {
-            encodeBody.append(try TypeMapper.writeExpression(
-                for: field.type, value: field.swiftName, bounded: segments != 0
-            ))
-            if widths[index] == nil {
-                completed += 1
-                if completed < segments {
-                    encodeBody.append("writer.markBoundary(\(completed), in: _boundaries)")
-                }
-            }
-        }
-        if segments != 0 {
-            encodeBody.append("writer.endBoundaries(_boundaries)")
+        for f in fieldDecls {
+            let writeExpr = try TypeMapper.writeExpression(for: f.type, value: f.swiftName)
+            encodeBody.append(writeExpr)
         }
         encodeBody.append("// @@bebop_insertion_point(encode_end:\(defName))")
         let encodeBodyStr = encodeBody.map { indent($0) }.joined(separator: "\n")
         body.append("\(vis)func encode(to writer: inout BebopWriter) {\n\(encodeBodyStr)\n}")
 
-        if segments == 0 {
-            body.append("\(vis)var encodedSize: Int { \(widths.compactMap { $0 }.reduce(0, +)) }")
+        // encodedSize
+        let fixedSizes = fieldDecls.compactMap { TypeMapper.fixedSize(for: $0.type) }
+        if fixedSizes.count == fieldDecls.count {
+            body.append("\(vis)var encodedSize: Int { \(String(fixedSizes.reduce(0, +))) }")
         } else {
-            var sizeBody = ["var size = \(4 * segments)"]
-            for field in fieldDecls {
-                let expression = try TypeMapper.sizeExpression(for: field.type, value: field.swiftName, bounded: true)
-                sizeBody.append("size += \(expression)")
+            var sizeBody = ["var size = 0"]
+            for f in fieldDecls {
+                let expr = try TypeMapper.sizeExpression(for: f.type, value: f.swiftName)
+                sizeBody.append("size += \(expr)")
             }
             sizeBody.append("return size")
             let sizeBodyStr = sizeBody.map { indent($0) }.joined(separator: "\n")
@@ -296,17 +253,9 @@ enum GenerateStruct {
         body.append("\(vis)struct View: BebopRecordView {\n\(viewBodyString)\n}")
 
         var readViewBody = ["let _bebopRecordStart = reader.position"]
-        if segments != 0 {
-            readViewBody.append("let _layout = try reader.readStructLayout(segments: \(segments))")
-        }
-        for (index, field) in fieldDecls.enumerated() {
-            if segments == 0 {
-                let read = try TypeMapper.viewReadExpression(for: field.type)
-                readViewBody.append("let \(field.swiftName) = \(read)")
-            } else {
-                let read = try TypeMapper.viewReadExpression(for: field.type, reader: "_field", bounded: true)
-                readViewBody.append("let \(field.swiftName) = try reader.readStructField(_layout, \(slot[index])) { _field in\n\(indent(read))\n}")
-            }
+        for field in fieldDecls {
+            let read = try TypeMapper.viewReadExpression(for: field.type)
+            readViewBody.append("let \(field.swiftName) = \(read)")
         }
         let viewArguments = fieldDecls.map { "\($0.swiftName): \($0.swiftName)" }.joined(separator: ", ")
         let argumentSuffix = viewArguments.isEmpty ? "" : ", " + viewArguments

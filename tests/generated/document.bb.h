@@ -45,7 +45,7 @@ struct Test_Document {
 };
 struct Test_Document_View { const uint8_t *data; size_t length; };
 
-#define TEST_DOCUMENT_MIN_SIZE 6
+#define TEST_DOCUMENT_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define TEST_DOCUMENT_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Test_Document_encoded_size(const Test_Document *v);

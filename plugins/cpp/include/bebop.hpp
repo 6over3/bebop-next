@@ -18,7 +18,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <deque>
 #include <exception>
 #include <expected>
 #include <functional>
@@ -521,17 +520,6 @@ class Reader {
     return Reader(*bytes, start);
   }
 
-  [[nodiscard]] Result<std::string_view> ReadStringBody() noexcept {
-    const auto bytes = remaining_bytes();
-    if (bytes.empty() || bytes.back() != std::byte{0}) {
-      return std::unexpected(
-          Error{ErrorCode::kInvalidString, absolute_position()});
-    }
-    position_ += bytes.size();
-    return std::string_view(
-        reinterpret_cast<const char*>(bytes.data()), bytes.size() - 1);
-  }
-
   //! Borrow a string after checking its length and wire terminator
   //! Failure leaves the reader position unchanged.
   [[nodiscard]] Result<std::string_view> ReadString() noexcept {
@@ -674,26 +662,6 @@ class Writer {
     return {};
   }
 
-  //! Reserve space that will be filled by Patch.
-  [[nodiscard]] Result<void> Reserve(std::size_t count) noexcept {
-    if (count > remaining()) {
-      return NoSpace();
-    }
-    position_ += count;
-    return {};
-  }
-
-  [[nodiscard]] Result<void> WriteStringBody(std::string_view text) noexcept {
-    if (text.size() >= remaining()) {
-      return NoSpace();
-    }
-    auto content = WriteBytes(std::as_bytes(std::span(text)));
-    if (!content) {
-      return content;
-    }
-    return Write(std::uint8_t{0});
-  }
-
   //! Write a length-prefixed string and its terminator
   //! Invalid input or insufficient space leaves the writer position unchanged.
   [[nodiscard]] Result<void> WriteString(std::string_view text) noexcept {
@@ -781,366 +749,530 @@ class Writer {
 
 namespace bebop::internal {
 
-inline constexpr std::size_t kMaxWireSize =
-    std::numeric_limits<std::uint32_t>::max();
-inline constexpr std::size_t kVariableWireSize = kMaxWireSize + 1;
+enum class DirectoryKind : std::uint8_t {
+  kEmpty = 0,
+  kTiny1 = 1,
+  kTiny2 = 2,
+  kTiny3 = 3,
+  kMask8 = 4,
+  kMask16 = 5,
+  kMask32 = 6,
+  kBlocks = 7,
+};
+
+inline constexpr std::size_t kMessagePrefixSize = 4;
+inline constexpr std::size_t kMaxMessageFields = 255;
 inline constexpr std::size_t kBlockEntrySize = 5;
 
-inline std::uint32_t LoadOffset(const std::byte* data) noexcept {
-  std::uint32_t value;
-  std::memcpy(&value, data, sizeof(value));
+inline std::uint32_t LoadOffset(
+    const std::byte* data, std::uint8_t width) noexcept {
+  std::uint32_t value = 0;
+  std::memcpy(&value, data, width);
   return value;
 }
 
-inline constexpr std::size_t BoundaryBytes(std::size_t count) noexcept {
-  if (count == 0) {
-    return 0;
+[[nodiscard]] inline Result<void> WriteOffset(
+    Writer& writer, std::uint32_t value, std::uint8_t width) noexcept {
+  if (width == 1) {
+    return writer.Write(static_cast<std::uint8_t>(value));
   }
-  return (count - 1) * sizeof(std::uint32_t);
+  if (width == 2) {
+    return writer.Write(static_cast<std::uint16_t>(value));
+  }
+  return writer.Write(value);
 }
 
-struct BoundaryTable {
-  std::span<const std::byte> payload;
-  std::span<const std::byte> ends;
-  std::size_t count = 0;
-  std::size_t stride = kVariableWireSize;
-  std::size_t base = 0;
-
-  std::size_t End(std::size_t count_before) const noexcept {
-    if (stride != kVariableWireSize) {
-      return count_before * stride;
-    }
-    if (count_before == 0) {
-      return 0;
-    }
-    if (count_before == count) {
-      return payload.size();
-    }
-    return LoadOffset(ends.data() + BoundaryBytes(count_before));
-  }
-
-  std::span<const std::byte> Slot(std::size_t index) const noexcept {
-    const auto start = End(index);
-    return payload.subspan(start, End(index + 1) - start);
-  }
-
-  Reader SlotReader(std::size_t index) const noexcept {
-    const auto start = End(index);
-    return Reader(payload.subspan(start, End(index + 1) - start), base + start);
-  }
+struct MessageDirectory {
+  std::span<const std::byte> bytes;
+  std::uint8_t field_count = 0;
 };
 
-inline Result<BoundaryTable> ReadBoundaries(Reader& reader,
-    std::size_t count,
-    std::size_t size,
-    bool validate = true) noexcept {
-  if (count > kMaxWireSize || (count == 0 && size != 0)) {
-    return std::unexpected(
-        Error{ErrorCode::kInvalidMessage, reader.absolute_position()});
-  }
-  auto ends = reader.ReadBytes(BoundaryBytes(count));
-  if (!ends) {
-    return std::unexpected(ends.error());
-  }
-  const auto base = reader.absolute_position();
-  auto payload = reader.ReadBytes(size);
-  if (!payload) {
-    return std::unexpected(payload.error());
-  }
-  if (validate) {
-    std::size_t previous = 0;
-    for (std::size_t offset = 0; offset < ends->size(); offset += 4) {
-      const auto end = LoadOffset(ends->data() + offset);
-      if (end < previous || end > size) {
-        return std::unexpected(
-            Error{ErrorCode::kInvalidMessage, base - ends->size() + offset});
+[[nodiscard]] inline Result<MessageDirectory> ReadMessageDirectory(
+    std::span<const std::byte> encoded, DirectoryKind kind) noexcept {
+  const std::size_t body_size = encoded.size() - kMessagePrefixSize;
+  std::size_t directory_size = 0;
+  std::size_t field_count = 0;
+
+  switch (kind) {
+    case DirectoryKind::kEmpty:
+      break;
+    case DirectoryKind::kTiny1:
+    case DirectoryKind::kTiny2:
+    case DirectoryKind::kTiny3:
+      directory_size = static_cast<std::size_t>(kind);
+      field_count = directory_size;
+      break;
+    case DirectoryKind::kMask8:
+      directory_size = 1;
+      break;
+    case DirectoryKind::kMask16:
+      directory_size = 2;
+      break;
+    case DirectoryKind::kMask32:
+      directory_size = 4;
+      break;
+    case DirectoryKind::kBlocks: {
+      if (body_size < 2) {
+        return std::unexpected(Error{ErrorCode::kInvalidMessage, 4});
       }
-      previous = end;
+      const auto block_mask =
+          std::to_integer<std::uint8_t>(encoded[encoded.size() - 2]);
+      directory_size = 1 + kBlockEntrySize * static_cast<std::size_t>(
+                                                 std::popcount(block_mask));
+      break;
     }
   }
-  return BoundaryTable{*payload, *ends, count, kVariableWireSize, base};
+
+  if (directory_size + 1 > body_size) {
+    return std::unexpected(Error{ErrorCode::kInvalidMessage, 4});
+  }
+
+  const std::size_t directory_offset = encoded.size() - directory_size - 1;
+  const auto bytes = encoded.subspan(directory_offset, directory_size);
+
+  switch (kind) {
+    case DirectoryKind::kEmpty:
+      break;
+    case DirectoryKind::kTiny1:
+    case DirectoryKind::kTiny2:
+    case DirectoryKind::kTiny3: {
+      std::uint8_t previous = 0;
+      for (std::size_t index = 0; index < field_count; ++index) {
+        const auto tag = std::to_integer<std::uint8_t>(bytes[index]);
+        if (tag <= previous) {
+          return std::unexpected(
+              Error{ErrorCode::kInvalidMessage, directory_offset + index});
+        }
+        previous = tag;
+      }
+      break;
+    }
+    case DirectoryKind::kMask8:
+    case DirectoryKind::kMask16:
+    case DirectoryKind::kMask32: {
+      const auto width = static_cast<std::uint8_t>(directory_size);
+      const std::uint32_t mask = LoadOffset(bytes.data(), width);
+      field_count = static_cast<std::size_t>(std::popcount(mask));
+      break;
+    }
+    case DirectoryKind::kBlocks: {
+      const auto block_mask = std::to_integer<std::uint8_t>(bytes.back());
+      if (block_mask == 0) {
+        return std::unexpected(
+            Error{ErrorCode::kInvalidMessage, directory_offset});
+      }
+
+      std::size_t entry_offset = 0;
+      for (unsigned block = 0; block < 8; ++block) {
+        if ((block_mask & (1u << block)) == 0) {
+          continue;
+        }
+
+        const auto rank = std::to_integer<std::uint8_t>(bytes[entry_offset]);
+        const std::uint32_t mask =
+            LoadOffset(bytes.data() + entry_offset + 1, 4);
+        const bool invalid_last_block = block == 7 && (mask & 0x80000000u) != 0;
+        if (rank != field_count || mask == 0 || invalid_last_block) {
+          return std::unexpected(Error{
+              ErrorCode::kInvalidMessage, directory_offset + entry_offset});
+        }
+
+        field_count += static_cast<std::size_t>(std::popcount(mask));
+        entry_offset += kBlockEntrySize;
+      }
+      break;
+    }
+  }
+
+  if (kind != DirectoryKind::kEmpty && field_count == 0) {
+    return std::unexpected(Error{ErrorCode::kInvalidMessage, directory_offset});
+  }
+
+  return MessageDirectory{bytes, static_cast<std::uint8_t>(field_count)};
 }
 
-inline Result<BoundaryTable> ReadColumn(Reader& reader,
-    std::size_t count,
-    std::size_t stride,
-    bool validate = true) noexcept {
-  const auto base = reader.absolute_position();
-  if (count == 0 || stride != kVariableWireSize) {
-    if (stride != 0 && count > reader.remaining() / stride) {
-      return std::unexpected(Error{ErrorCode::kTruncated, base});
-    }
-    auto payload = reader.ReadBytes(count * stride);
-    if (!payload) {
-      return std::unexpected(payload.error());
-    }
-    return BoundaryTable{*payload, {}, count, stride, base};
-  }
-  auto size = reader.Read<std::uint32_t>();
-  if (!size) {
-    return std::unexpected(size.error());
-  }
-  return ReadBoundaries(reader, count, *size, validate);
-}
-
-struct BoundaryWriter {
-  std::size_t size_position = 0;
-  std::size_t payload = 0;
-  std::size_t count = 0;
-
-  Result<void> Mark(Writer& writer, std::size_t completed) const noexcept {
-    const auto end = writer.position() - payload;
-    if (end > kMaxWireSize) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    if (completed == 0 || completed == count) {
-      return {};
-    }
-    return writer.Patch(
-        payload - BoundaryBytes(count) + BoundaryBytes(completed),
-        static_cast<std::uint32_t>(end));
-  }
-
-  Result<void> Finish(Writer& writer) const noexcept {
-    const auto size = writer.position() - payload;
-    if (writer.position() - size_position > kMaxWireSize) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    return writer.Patch(size_position, static_cast<std::uint32_t>(size));
-  }
-};
-
-inline Result<BoundaryWriter> ReserveBoundaries(
-    Writer& writer, std::size_t count, std::size_t size_position) noexcept {
-  auto reserved = writer.Reserve(BoundaryBytes(count));
-  if (!reserved) {
-    return std::unexpected(reserved.error());
-  }
-  return BoundaryWriter{size_position, writer.position(), count};
-}
-
-inline Result<BoundaryWriter> BeginBoundaries(
-    Writer& writer, std::size_t count) noexcept {
-  const auto position = writer.position();
-  auto size = writer.Write(std::uint32_t{0});
-  if (!size) {
-    return std::unexpected(size.error());
-  }
-  return ReserveBoundaries(writer, count, position);
-}
-
-struct MessageMasks {
+struct MessageLayout {
   std::array<std::uint32_t, 8> masks{};
-  std::uint8_t blocks = 0;
+  std::uint32_t body_size = 0;
+  DirectoryKind kind = DirectoryKind::kEmpty;
+  std::uint8_t block_mask = 0;
+  std::uint8_t width = 1;
+  std::uint8_t directory_size = 0;
 };
 
-inline Result<MessageMasks> MessagePresence(
-    std::span<const std::uint8_t> tags) noexcept {
-  MessageMasks presence;
-  unsigned previous = 0;
-  for (unsigned tag : tags) {
+[[nodiscard]] inline Result<MessageLayout> PlanMessage(
+    std::size_t payload_size, std::span<const std::uint8_t> tags) noexcept {
+  if (payload_size > std::numeric_limits<std::uint32_t>::max() ||
+      tags.size() > kMaxMessageFields) {
+    return std::unexpected(Error{ErrorCode::kOverflow});
+  }
+
+  MessageLayout layout;
+  if (payload_size > 65535) {
+    layout.width = 4;
+  } else if (payload_size > 255) {
+    layout.width = 2;
+  }
+
+  std::uint8_t previous = 0;
+  for (std::uint8_t tag : tags) {
     if (tag <= previous) {
       return std::unexpected(Error{ErrorCode::kInvalidMessage});
     }
-    const auto block = (tag - 1) / 32;
-    presence.blocks |= static_cast<std::uint8_t>(1u << block);
-    presence.masks[block] |= std::uint32_t{1} << ((tag - 1) % 32);
     previous = tag;
+
+    const unsigned block = (static_cast<unsigned>(tag) - 1) / 32;
+    const unsigned bit = (static_cast<unsigned>(tag) - 1) % 32;
+    layout.masks[block] |= std::uint32_t{1} << bit;
+    layout.block_mask |= static_cast<std::uint8_t>(1u << block);
   }
-  return presence;
+
+  if (tags.empty()) {
+    if (payload_size != 0) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage});
+    }
+  } else {
+    layout.kind = DirectoryKind::kBlocks;
+    const auto block_count =
+        static_cast<std::size_t>(std::popcount(layout.block_mask));
+    layout.directory_size =
+        static_cast<std::uint8_t>(1 + kBlockEntrySize * block_count);
+
+    if (tags.back() <= 8) {
+      layout.kind = DirectoryKind::kMask8;
+      layout.directory_size = 1;
+    } else if (tags.back() <= 16) {
+      layout.kind = DirectoryKind::kMask16;
+      layout.directory_size = 2;
+    } else if (tags.back() <= 32) {
+      layout.kind = DirectoryKind::kMask32;
+      layout.directory_size = 4;
+    }
+
+    if (tags.size() <= 3 && tags.size() < layout.directory_size) {
+      layout.kind = static_cast<DirectoryKind>(tags.size());
+      layout.directory_size = static_cast<std::uint8_t>(tags.size());
+    }
+  }
+
+  std::size_t boundary_size = 0;
+  if (!tags.empty()) {
+    boundary_size = (tags.size() - 1) * layout.width;
+  }
+
+  const std::size_t suffix_size = boundary_size + layout.directory_size + 1;
+  if (suffix_size > std::numeric_limits<std::uint32_t>::max() - payload_size) {
+    return std::unexpected(Error{ErrorCode::kOverflow});
+  }
+
+  layout.body_size = static_cast<std::uint32_t>(payload_size + suffix_size);
+  return layout;
 }
 
-inline Result<BoundaryWriter> BeginMessage(
-    Writer& writer, std::span<const std::uint8_t> tags) noexcept {
-  auto presence = MessagePresence(tags);
-  if (!presence) {
-    return std::unexpected(presence.error());
-  }
-  const auto start = writer.position();
-  auto size = writer.Write(std::uint32_t{0});
-  if (!size) {
-    return std::unexpected(size.error());
-  }
-  auto count = writer.Write(static_cast<std::uint8_t>(tags.size()));
-  if (!count) {
-    return std::unexpected(count.error());
-  }
-  auto top_mask = writer.Write(presence->blocks);
-  if (!top_mask) {
-    return std::unexpected(top_mask.error());
-  }
-  std::uint8_t rank = 0;
-  for (const auto mask : presence->masks) {
-    if (mask == 0) {
-      continue;
+[[nodiscard]] inline Result<void> WriteMessageDirectory(Writer& writer,
+    const MessageLayout& layout,
+    std::span<const std::uint8_t> tags) noexcept {
+  switch (layout.kind) {
+    case DirectoryKind::kEmpty:
+      return {};
+    case DirectoryKind::kTiny1:
+    case DirectoryKind::kTiny2:
+    case DirectoryKind::kTiny3:
+      return writer.WriteBytes(std::as_bytes(tags));
+    case DirectoryKind::kMask8:
+    case DirectoryKind::kMask16:
+    case DirectoryKind::kMask32:
+      return WriteOffset(writer, layout.masks[0], layout.directory_size);
+    case DirectoryKind::kBlocks: {
+      unsigned rank = 0;
+      for (std::uint32_t mask : layout.masks) {
+        if (mask == 0) {
+          continue;
+        }
+
+        auto rank_result = writer.Write(static_cast<std::uint8_t>(rank));
+        if (!rank_result) {
+          return rank_result;
+        }
+
+        auto mask_result = writer.Write(mask);
+        if (!mask_result) {
+          return mask_result;
+        }
+        rank += static_cast<unsigned>(std::popcount(mask));
+      }
+      return writer.Write(layout.block_mask);
     }
-    auto preceding = writer.Write(rank);
-    if (!preceding) {
-      return std::unexpected(preceding.error());
-    }
-    auto block = writer.Write(mask);
-    if (!block) {
-      return std::unexpected(block.error());
-    }
-    rank += static_cast<std::uint8_t>(std::popcount(mask));
   }
-  return ReserveBoundaries(writer, tags.size(), start);
+
+  return std::unexpected(Error{ErrorCode::kInvalidMessage, writer.position()});
 }
 
 }  // namespace bebop::internal
 
 namespace bebop {
 
-//! Borrow fields from an encoded message by tag or by ascending rank.
+//! Locate fields in a validated message index without allocating
+//! The encoded buffer must remain alive and unchanged.
 class MessageIndex {
  public:
-  [[nodiscard]] static Result<MessageIndex> Read(
-      Reader& reader, bool validate = true) noexcept {
-    const auto start = reader.absolute_position();
-    const auto encoded = reader.remaining_bytes();
-    auto size = reader.Read<std::uint32_t>();
-    if (!size) {
-      return std::unexpected(size.error());
-    }
-    auto count = reader.Read<std::uint8_t>();
-    if (!count) {
-      return std::unexpected(count.error());
-    }
-    auto blocks = reader.Read<std::uint8_t>();
-    if (!blocks) {
-      return std::unexpected(blocks.error());
-    }
-    auto entries =
-        reader.ReadBytes(internal::kBlockEntrySize *
-                         static_cast<std::size_t>(std::popcount(*blocks)));
-    if (!entries) {
-      return std::unexpected(entries.error());
-    }
-    if (validate) {
-      unsigned rank = 0;
-      std::size_t entry = 0;
-      for (unsigned block = 0; block < 8; ++block) {
-        if ((*blocks & (1u << block)) == 0) {
-          continue;
-        }
-        const auto mask = internal::LoadOffset(entries->data() + entry + 1);
-        if (std::to_integer<unsigned>((*entries)[entry]) != rank || mask == 0 ||
-            (block == 7 && (mask & 0x80000000u) != 0)) {
-          return std::unexpected(
-              Error{ErrorCode::kInvalidMessage, start + 6 + entry});
-        }
-        rank += static_cast<unsigned>(std::popcount(mask));
-        entry += internal::kBlockEntrySize;
-      }
-      if (rank != *count) {
-        return std::unexpected(Error{ErrorCode::kInvalidMessage, start});
-      }
-    }
-    auto fields = internal::ReadBoundaries(reader, *count, *size, validate);
-    if (!fields) {
-      return std::unexpected(fields.error());
-    }
-    const auto length = reader.absolute_position() - start;
-    if (length > internal::kMaxWireSize) {
-      return std::unexpected(Error{ErrorCode::kOverflow, start});
-    }
-    return MessageIndex{encoded.first(length), *fields, *entries, *blocks};
-  }
-
+  //! Validate the index of one complete encoded message
   [[nodiscard]] static Result<MessageIndex> Parse(
       std::span<const std::byte> encoded) noexcept {
-    Reader reader(encoded);
-    auto index = Read(reader);
-    if (index && reader.remaining() != 0) {
-      return std::unexpected(
-          Error{ErrorCode::kTrailingData, reader.position()});
+    if (encoded.size() < internal::kMessagePrefixSize + 1) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage});
     }
-    return index;
+
+    const std::uint32_t body_size = internal::LoadOffset(encoded.data(), 4);
+    if (body_size != encoded.size() - internal::kMessagePrefixSize ||
+        body_size == 0) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage});
+    }
+
+    const auto control = std::to_integer<std::uint8_t>(encoded.back());
+    const auto width_code = control & 3u;
+    if ((control & 0xe0u) != 0 || width_code == 3) {
+      return std::unexpected(
+          Error{ErrorCode::kInvalidMessage, encoded.size() - 1});
+    }
+
+    const auto width = static_cast<std::uint8_t>(1u << width_code);
+    const auto kind = static_cast<internal::DirectoryKind>((control >> 2) & 7u);
+    auto directory = internal::ReadMessageDirectory(encoded, kind);
+    if (!directory) {
+      return std::unexpected(directory.error());
+    }
+
+    std::size_t boundary_size = 0;
+    if (directory->field_count != 0) {
+      boundary_size =
+          (static_cast<std::size_t>(directory->field_count) - 1) * width;
+    }
+
+    const std::size_t suffix_size = boundary_size + directory->bytes.size() + 1;
+    if (suffix_size > body_size) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage, 4});
+    }
+
+    const std::size_t payload_size = body_size - suffix_size;
+    if (directory->field_count == 0 && payload_size != 0) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage, 4});
+    }
+
+    std::uint32_t previous = 0;
+    for (std::size_t index = 0; index + 1 < directory->field_count; ++index) {
+      const std::size_t offset = 4 + payload_size + index * width;
+      const std::uint32_t boundary =
+          internal::LoadOffset(encoded.data() + offset, width);
+      if (boundary < previous || boundary > payload_size) {
+        return std::unexpected(Error{ErrorCode::kInvalidMessage, offset});
+      }
+      previous = boundary;
+    }
+
+    MessageIndex result;
+    result.encoded_ = encoded;
+    result.payload_size_ = static_cast<std::uint32_t>(payload_size);
+    result.directory_size_ = static_cast<std::uint8_t>(directory->bytes.size());
+    result.field_count_ = directory->field_count;
+    result.width_ = width;
+    result.kind_ = kind;
+    return result;
   }
 
   std::size_t field_count() const noexcept {
-    return fields_.count;
+    return field_count_;
   }
 
   std::span<const std::byte> encoded() const noexcept {
     return encoded_;
   }
 
+  //! Borrow a field by tag, returning no value when it is absent
   std::optional<std::span<const std::byte>> Field(
       std::uint8_t tag) const noexcept {
     auto rank = FindRank(tag);
     if (!rank) {
       return std::nullopt;
     }
-    return fields_.Slot(*rank);
+    return FieldAt(*rank);
   }
 
-  std::optional<Reader> FieldReader(std::uint8_t tag) const noexcept {
-    auto rank = FindRank(tag);
-    if (!rank) {
-      return std::nullopt;
-    }
-    return fields_.SlotReader(*rank);
-  }
-
+  //! Borrow a field by its rank in ascending tag order
   std::optional<std::span<const std::byte>> FieldAt(
       std::size_t rank) const noexcept {
-    if (rank >= fields_.count) {
+    if (rank >= field_count_) {
       return std::nullopt;
     }
-    return fields_.Slot(rank);
+
+    const auto* boundaries = encoded_.data() + 4 + payload_size_;
+    std::size_t start = 0;
+    if (rank != 0) {
+      start = internal::LoadOffset(boundaries + (rank - 1) * width_, width_);
+    }
+
+    std::size_t end = payload_size_;
+    if (rank + 1 != field_count_) {
+      end = internal::LoadOffset(boundaries + rank * width_, width_);
+    }
+    return encoded_.subspan(4 + start, end - start);
   }
 
  private:
   std::optional<std::size_t> FindRank(std::uint8_t tag) const noexcept {
-    if (tag == 0) {
+    if (tag == 0 || field_count_ == 0) {
       return std::nullopt;
     }
-    const auto block_bit = 1u << ((tag - 1) / 32);
-    if ((blocks_ & block_bit) == 0) {
-      return std::nullopt;
-    }
-    const auto* entry =
-        entries_.data() +
-        internal::kBlockEntrySize *
-            static_cast<std::size_t>(std::popcount(blocks_ & (block_bit - 1)));
-    const auto mask = internal::LoadOffset(entry + 1);
-    const auto bit = std::uint32_t{1} << ((tag - 1) % 32);
-    if ((mask & bit) == 0) {
-      return std::nullopt;
-    }
-    return std::to_integer<unsigned>(*entry) +
-           static_cast<std::size_t>(std::popcount(mask & (bit - 1)));
-  }
 
-  MessageIndex(std::span<const std::byte> encoded,
-      internal::BoundaryTable fields,
-      std::span<const std::byte> entries,
-      std::uint8_t blocks)
-      : encoded_(encoded), fields_(fields), entries_(entries), blocks_(blocks) {
+    const auto* directory =
+        encoded_.data() + encoded_.size() - 1 - directory_size_;
+
+    switch (kind_) {
+      case internal::DirectoryKind::kEmpty:
+        return std::nullopt;
+      case internal::DirectoryKind::kTiny1:
+      case internal::DirectoryKind::kTiny2:
+      case internal::DirectoryKind::kTiny3:
+        for (std::size_t rank = 0; rank < field_count_; ++rank) {
+          if (std::to_integer<std::uint8_t>(directory[rank]) == tag) {
+            return rank;
+          }
+        }
+        return std::nullopt;
+      case internal::DirectoryKind::kMask8:
+      case internal::DirectoryKind::kMask16:
+      case internal::DirectoryKind::kMask32: {
+        if (tag > 8u * directory_size_) {
+          return std::nullopt;
+        }
+
+        const std::uint32_t mask =
+            internal::LoadOffset(directory, directory_size_);
+        const std::uint32_t bit = std::uint32_t{1} << (tag - 1);
+        if ((mask & bit) == 0) {
+          return std::nullopt;
+        }
+        return static_cast<std::size_t>(std::popcount(mask & (bit - 1)));
+      }
+      case internal::DirectoryKind::kBlocks: {
+        const unsigned block = (static_cast<unsigned>(tag) - 1) / 32;
+        const unsigned block_bit = 1u << block;
+        const auto block_mask =
+            std::to_integer<std::uint8_t>(directory[directory_size_ - 1]);
+        if ((block_mask & block_bit) == 0) {
+          return std::nullopt;
+        }
+
+        const auto preceding_blocks = static_cast<std::size_t>(
+            std::popcount(block_mask & (block_bit - 1)));
+        const auto* entry =
+            directory + internal::kBlockEntrySize * preceding_blocks;
+        const std::uint32_t mask = internal::LoadOffset(entry + 1, 4);
+        const std::uint32_t bit = std::uint32_t{1}
+                                  << ((static_cast<unsigned>(tag) - 1) % 32);
+        if ((mask & bit) == 0) {
+          return std::nullopt;
+        }
+
+        const auto preceding_fields = std::to_integer<std::uint8_t>(entry[0]);
+        return preceding_fields +
+               static_cast<std::size_t>(std::popcount(mask & (bit - 1)));
+      }
+    }
+
+    return std::nullopt;
   }
 
   std::span<const std::byte> encoded_;
-  internal::BoundaryTable fields_;
-  std::span<const std::byte> entries_;
-  std::uint8_t blocks_;
+  std::uint32_t payload_size_ = 0;
+  std::uint8_t directory_size_ = 0;
+  std::uint8_t field_count_ = 0;
+  std::uint8_t width_ = 1;
+  internal::DirectoryKind kind_ = internal::DirectoryKind::kEmpty;
 };
 
-[[nodiscard]] inline Result<std::size_t> MessageSize(
-    std::size_t payload_size, std::span<const std::uint8_t> tags) noexcept {
-  auto presence = internal::MessagePresence(tags);
-  if (!presence || (tags.empty() && payload_size != 0)) {
-    return std::unexpected(Error{ErrorCode::kInvalidMessage});
+//! Get the encoded size of a message from its payload size and sorted tags
+[[nodiscard]] inline Result<std::size_t> MessageSize(std::size_t payload_size,
+    std::span<const std::uint8_t> sorted_tags) noexcept {
+  auto layout = internal::PlanMessage(payload_size, sorted_tags);
+  if (!layout) {
+    return std::unexpected(layout.error());
   }
-  const auto header =
-      6 +
-      internal::kBlockEntrySize *
-          static_cast<std::size_t>(std::popcount(presence->blocks)) +
-      internal::BoundaryBytes(tags.size());
-  if (payload_size > internal::kMaxWireSize - header) {
+
+  const std::size_t body_size = layout->body_size;
+  if (internal::kMessagePrefixSize >
+      std::numeric_limits<std::size_t>::max() - body_size) {
     return std::unexpected(Error{ErrorCode::kOverflow});
   }
-  return header + payload_size;
+  return internal::kMessagePrefixSize + body_size;
+}
+
+//! Append an index and patch the message length reserved at start
+//! Offsets are relative to the payload; the first field starts at zero.
+[[nodiscard]] inline Result<void> FinishMessage(Writer& writer,
+    std::size_t start,
+    std::span<const std::uint8_t> sorted_tags,
+    std::span<const std::uint32_t> offsets) noexcept {
+  if (start > writer.position() ||
+      writer.position() - start < internal::kMessagePrefixSize ||
+      offsets.size() != sorted_tags.size()) {
+    return std::unexpected(Error{ErrorCode::kInvalidMessage, start});
+  }
+
+  const std::size_t payload_size =
+      writer.position() - start - internal::kMessagePrefixSize;
+  auto layout = internal::PlanMessage(payload_size, sorted_tags);
+  if (!layout) {
+    Error error = layout.error();
+    error.offset += start;
+    return std::unexpected(error);
+  }
+
+  std::uint32_t previous = 0;
+  for (std::size_t index = 0; index < offsets.size(); ++index) {
+    const std::uint32_t offset = offsets[index];
+    const bool invalid_start = index == 0 && offset != 0;
+    if (invalid_start || offset < previous || offset > payload_size) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage, start});
+    }
+    previous = offset;
+  }
+
+  const std::size_t suffix_size = layout->body_size - payload_size;
+  if (suffix_size > writer.remaining()) {
+    return std::unexpected(
+        Error{ErrorCode::kBufferTooSmall, writer.position()});
+  }
+
+  for (std::size_t index = 1; index < offsets.size(); ++index) {
+    auto boundary_result =
+        internal::WriteOffset(writer, offsets[index], layout->width);
+    if (!boundary_result) {
+      return boundary_result;
+    }
+  }
+
+  auto directory_result =
+      internal::WriteMessageDirectory(writer, *layout, sorted_tags);
+  if (!directory_result) {
+    return directory_result;
+  }
+
+  std::uint8_t width_code = 0;
+  if (layout->width == 2) {
+    width_code = 1;
+  } else if (layout->width == 4) {
+    width_code = 2;
+  }
+
+  const auto kind_code = static_cast<std::uint8_t>(layout->kind);
+  const auto control = static_cast<std::uint8_t>((kind_code << 2) | width_code);
+  auto control_result = writer.Write(control);
+  if (!control_result) {
+    return control_result;
+  }
+
+  return writer.Patch(start, layout->body_size);
 }
 
 }  // namespace bebop
@@ -1172,8 +1304,9 @@ class Traversal {
   };
 
   explicit Traversal(DecodeOptions options = {},
+      std::span<std::size_t> scratch = {},
       std::pmr::memory_resource* resource = nullptr) noexcept
-      : options_(options), resource_(resource) {
+      : options_(options), scratch_(scratch), resource_(resource) {
   }
 
   std::pmr::memory_resource* resource() const noexcept {
@@ -1181,6 +1314,10 @@ class Traversal {
       return std::pmr::get_default_resource();
     }
     return resource_;
+  }
+
+  std::span<std::size_t> scratch() const noexcept {
+    return scratch_;
   }
 
   std::span<std::byte> traversal_scratch() const noexcept {
@@ -1224,6 +1361,7 @@ class Traversal {
 
  private:
   DecodeOptions options_;
+  std::span<std::size_t> scratch_;
   std::pmr::memory_resource* resource_;
   std::optional<std::span<std::byte>> active_scratch_;
   std::size_t depth_ = 0;
@@ -1538,7 +1676,7 @@ enum class SequenceKind {
 
 [[nodiscard]] inline Result<std::size_t> AddSize(
     std::size_t size, std::size_t amount) noexcept {
-  if (size > kMaxWireSize || amount > kMaxWireSize - size) {
+  if (amount > std::numeric_limits<std::size_t>::max() - size) {
     return std::unexpected(Error{ErrorCode::kOverflow});
   }
   return size + amount;
@@ -1810,154 +1948,6 @@ struct Codec<std::basic_string<char, Traits, Allocator>> {
 namespace bebop::internal {
 
 template <typename T>
-inline constexpr std::size_t WireStride = [] {
-  if constexpr (requires { Codec<T>::kWireStride; }) {
-    return Codec<T>::kWireStride;
-  } else if constexpr (WireScalar<T> || std::is_enum_v<T> ||
-                       std::same_as<T, Uuid> || std::same_as<T, Timestamp> ||
-                       std::same_as<T, Duration>) {
-    return Codec<T>::kMinSize;
-  }
-  return kVariableWireSize;
-}();
-
-template <typename T>
-inline constexpr bool IsByteArray = false;
-
-template <typename Allocator>
-inline constexpr bool IsByteArray<std::vector<std::uint8_t, Allocator>> = true;
-
-template <typename T>
-  requires std::same_as<std::remove_cv_t<T>, std::uint8_t>
-inline constexpr bool IsByteArray<std::span<T>> = true;
-
-template <typename T>
-concept WireString = std::convertible_to<T, std::string_view>;
-
-template <typename T>
-Result<std::size_t> SizeSlot(const T& value, Traversal& context) {
-  if constexpr (WireString<T>) {
-    return AddSize(value.size(), 1);
-  } else if constexpr (IsByteArray<T>) {
-    auto counted = context.Consume(value.size());
-    if (!counted) {
-      return std::unexpected(counted.error());
-    }
-    return AddSize(0, value.size());
-  } else {
-    return Codec<T>::Size(value, context);
-  }
-}
-
-template <typename T>
-Result<void> EncodeSlot(Writer& writer, const T& value, Traversal& context) {
-  if constexpr (WireString<T>) {
-    return writer.WriteStringBody(value);
-  } else if constexpr (IsByteArray<T>) {
-    auto counted = context.Consume(value.size());
-    if (!counted) {
-      return counted;
-    }
-    return writer.WriteBytes(std::as_bytes(std::span(value)));
-  } else {
-    return Codec<T>::Encode(writer, value, context);
-  }
-}
-
-template <typename T>
-Result<void> DecodeSlot(Reader& reader, T& value, Traversal& context) {
-  if constexpr (WireString<T>) {
-    auto text = reader.ReadStringBody();
-    if (!text) {
-      return std::unexpected(text.error());
-    }
-    value.assign(text->data(), text->size());
-    return {};
-  } else if constexpr (IsByteArray<T>) {
-    auto counted = context.Consume(reader.remaining());
-    if (!counted) {
-      return counted;
-    }
-    auto bytes = reader.ReadBytes(reader.remaining());
-    if (!bytes) {
-      return std::unexpected(bytes.error());
-    }
-    value.resize(bytes->size());
-    if (!bytes->empty()) {
-      std::memcpy(value.data(), bytes->data(), bytes->size());
-    }
-    return {};
-  } else {
-    auto result = Codec<T>::Decode(reader, value, context);
-    if (result && reader.remaining() != 0) {
-      return std::unexpected(
-          Error{ErrorCode::kTrailingData, reader.absolute_position()});
-    }
-    return result;
-  }
-}
-
-template <typename T>
-constexpr std::size_t ColumnOverhead(std::size_t count) noexcept {
-  if constexpr (WireStride<T> == kVariableWireSize) {
-    if (count != 0) {
-      return sizeof(std::uint32_t) + BoundaryBytes(count);
-    }
-  }
-  return 0;
-}
-
-inline Result<BoundaryTable> ReadSizedBoundaries(
-    Reader& reader, std::size_t count, bool validate = true) noexcept {
-  auto size = reader.Read<std::uint32_t>();
-  if (!size) {
-    return std::unexpected(size.error());
-  }
-  return ReadBoundaries(reader, count, *size, validate);
-}
-
-struct StructWireSlot {
-  std::size_t segment;
-  std::size_t offset;
-  std::size_t trailing;
-  std::size_t width;
-};
-
-inline Result<Reader> StructReader(const BoundaryTable& table,
-    std::size_t segment,
-    std::size_t offset,
-    std::size_t trailing,
-    std::size_t width) noexcept {
-  Reader reader = table.SlotReader(segment);
-  if (offset == kVariableWireSize) {
-    if (trailing > reader.remaining() ||
-        width > reader.remaining() - trailing) {
-      return std::unexpected(
-          Error{ErrorCode::kTruncated, reader.absolute_position()});
-    }
-    offset = reader.remaining() - trailing - width;
-  }
-  auto skip = reader.ReadBytes(offset);
-  if (!skip) {
-    return std::unexpected(skip.error());
-  }
-  if (width == kVariableWireSize) {
-    if (trailing > reader.remaining()) {
-      return std::unexpected(
-          Error{ErrorCode::kTruncated, reader.absolute_position()});
-    }
-    width = reader.remaining() - trailing;
-  }
-  return reader.ReadRegion(width);
-}
-
-inline Result<Reader> StructReader(
-    const BoundaryTable& table, const StructWireSlot& slot) noexcept {
-  return StructReader(
-      table, slot.segment, slot.offset, slot.trailing, slot.width);
-}
-
-template <typename T>
 concept BulkScalar =
     WireScalar<T> && requires { requires Codec<T>::kDirectCopy; };
 
@@ -1983,19 +1973,15 @@ template <typename T, typename Range>
   }
 
   if constexpr (BulkScalar<T>) {
-    if (value.size() > (kMaxWireSize - size) / sizeof(T)) {
+    if (value.size() >
+        (std::numeric_limits<std::size_t>::max() - size) / sizeof(T)) {
       return std::unexpected(Error{ErrorCode::kOverflow});
     }
     return size + value.size() * sizeof(T);
   }
 
-  auto header = AddSize(size, ColumnOverhead<T>(value.size()));
-  if (!header) {
-    return header;
-  }
-  size = *header;
   for (std::size_t index = 0; index < value.size(); ++index) {
-    auto element_size = SizeSlot<T>(value[index], context);
+    auto element_size = Codec<T>::Size(value[index], context);
     if (!element_size) {
       return std::unexpected(element_size.error());
     }
@@ -2040,32 +2026,13 @@ template <typename T, typename Range>
         std::as_bytes(std::span(value.data(), value.size())));
   }
 
-  BoundaryWriter boundaries;
-  if constexpr (WireStride<T> == kVariableWireSize) {
-    if (value.empty()) {
-      return {};
-    }
-    auto started = BeginBoundaries(writer, value.size());
-    if (!started) {
-      return std::unexpected(started.error());
-    }
-    boundaries = *started;
-  }
   for (std::size_t index = 0; index < value.size(); ++index) {
-    auto element_result = EncodeSlot<T>(writer, value[index], context);
+    auto element_result = Codec<T>::Encode(writer, value[index], context);
     if (!element_result) {
       return element_result;
     }
-    if constexpr (WireStride<T> == kVariableWireSize) {
-      auto marked = boundaries.Mark(writer, index + 1);
-      if (!marked) {
-        return marked;
-      }
-    }
   }
-  if constexpr (WireStride<T> == kVariableWireSize) {
-    return boundaries.Finish(writer);
-  }
+
   return {};
 }
 
@@ -2109,16 +2076,22 @@ struct Codec<std::vector<T, Allocator>> {
       return count_result;
     }
 
-    auto column = internal::ReadColumn(reader, *count, internal::WireStride<T>);
-    if (!column) {
-      return std::unexpected(column.error());
+    if constexpr (Codec<T>::kMinSize != 0) {
+      if (*count > reader.remaining() / Codec<T>::kMinSize) {
+        return std::unexpected(
+            Error{ErrorCode::kTruncated, reader.absolute_position()});
+      }
     }
 
     if constexpr (internal::BulkScalar<T>) {
+      auto bytes =
+          reader.ReadBytes(static_cast<std::size_t>(*count) * sizeof(T));
+      if (!bytes) {
+        return std::unexpected(bytes.error());
+      }
       value.resize(*count);
-      if (!column->payload.empty()) {
-        std::memcpy(
-            value.data(), column->payload.data(), column->payload.size());
+      if (!bytes->empty()) {
+        std::memcpy(value.data(), bytes->data(), bytes->size());
       }
       return {};
     }
@@ -2127,8 +2100,7 @@ struct Codec<std::vector<T, Allocator>> {
     value.reserve(*count);
     for (std::uint32_t index = 0; index < *count; ++index) {
       T element = std::make_obj_using_allocator<T>(value.get_allocator());
-      auto slot = column->SlotReader(index);
-      auto element_result = internal::DecodeSlot(slot, element, context);
+      auto element_result = Codec<T>::Decode(reader, element, context);
       if (!element_result) {
         return element_result;
       }
@@ -2142,21 +2114,7 @@ struct Codec<std::vector<T, Allocator>> {
 template <typename T, std::size_t N>
 struct Codec<std::array<T, N>> {
   static constexpr bool kRecord = false;
-  static constexpr std::size_t kWireStride = [] {
-    if constexpr (N == 0) {
-      return std::size_t{0};
-    } else if constexpr (internal::WireStride<T> ==
-                         internal::kVariableWireSize) {
-      return internal::kVariableWireSize;
-    }
-    return N * internal::WireStride<T>;
-  }();
-  static constexpr std::size_t kMinSize = [] {
-    if constexpr (kWireStride == internal::kVariableWireSize) {
-      return internal::ColumnOverhead<T>(N);
-    }
-    return kWireStride;
-  }();
+  static constexpr std::size_t kMinSize = Codec<T>::kMinSize * N;
 
   [[nodiscard]] static Result<std::size_t> Size(
       const std::array<T, N>& value, internal::Traversal& context) {
@@ -2183,22 +2141,21 @@ struct Codec<std::array<T, N>> {
       return count_result;
     }
 
-    auto column = internal::ReadColumn(reader, N, internal::WireStride<T>);
-    if (!column) {
-      return std::unexpected(column.error());
-    }
     if constexpr (internal::BulkScalar<T>) {
-      if (!column->payload.empty()) {
-        std::memcpy(
-            value.data(), column->payload.data(), column->payload.size());
+      auto bytes = reader.ReadBytes(N * sizeof(T));
+      if (!bytes) {
+        return std::unexpected(bytes.error());
+      }
+      if (!bytes->empty()) {
+        std::memcpy(value.data(), bytes->data(), bytes->size());
       }
       return {};
     }
-    for (std::size_t index = 0; index < N; ++index) {
-      auto slot = column->SlotReader(index);
-      auto result = internal::DecodeSlot(slot, value[index], context);
-      if (!result) {
-        return result;
+
+    for (T& element : value) {
+      auto element_result = Codec<T>::Decode(reader, element, context);
+      if (!element_result) {
+        return element_result;
       }
     }
 
@@ -2216,19 +2173,11 @@ struct Codec<std::span<T, N>> {
     return internal::SequenceKind::kFixed;
   }();
 
-  static constexpr std::size_t kWireStride = [] {
-    if constexpr (N == std::dynamic_extent) {
-      return internal::kVariableWireSize;
-    } else {
-      return Codec<std::array<std::remove_const_t<T>, N>>::kWireStride;
-    }
-  }();
   static constexpr std::size_t kMinSize = [] {
     if constexpr (N == std::dynamic_extent) {
       return std::size_t{4};
-    } else {
-      return Codec<std::array<std::remove_const_t<T>, N>>::kMinSize;
     }
+    return Codec<std::remove_const_t<T>>::kMinSize * N;
   }();
 
   [[nodiscard]] static Result<std::size_t> Size(
@@ -2259,6 +2208,13 @@ template <typename Key, typename Value>
   if (!consumed) {
     return std::unexpected(consumed.error());
   }
+  constexpr auto entry_min_size = Codec<Key>::kMinSize + Codec<Value>::kMinSize;
+  if constexpr (entry_min_size != 0) {
+    if (*count > reader.remaining() / entry_min_size) {
+      return std::unexpected(
+          Error{ErrorCode::kTruncated, reader.absolute_position()});
+    }
+  }
   return count;
 }
 
@@ -2269,130 +2225,6 @@ T MakeElement(const Container& container) {
   } else {
     return T{};
   }
-}
-
-template <typename Key>
-bool WireLess(const Key& left, const Key& right) noexcept {
-  if constexpr (WireString<Key>) {
-    return std::string_view(left) < std::string_view(right);
-  } else {
-    return left < right;
-  }
-}
-
-struct MapColumns {
-  BoundaryTable keys;
-  BoundaryTable values;
-};
-
-template <typename Key, typename Value>
-Result<MapColumns> ReadMapColumns(
-    Reader& reader, Traversal& context, bool validate = true) noexcept {
-  auto count = ReadMapCount<Key, Value>(reader, context);
-  if (!count) {
-    return std::unexpected(count.error());
-  }
-  auto keys = ReadColumn(reader, *count, WireStride<Key>, validate);
-  if (!keys) {
-    return std::unexpected(keys.error());
-  }
-  auto values = ReadColumn(reader, *count, WireStride<Value>, validate);
-  if (!values) {
-    return std::unexpected(values.error());
-  }
-  return MapColumns{*keys, *values};
-}
-
-template <typename T, typename Range, typename Projection>
-Result<void> WriteColumn(Writer& writer,
-    const Range& entries,
-    Traversal& context,
-    Projection project) {
-  BoundaryWriter boundaries;
-  if constexpr (WireStride<T> == kVariableWireSize) {
-    if (entries.size() == 0) {
-      return {};
-    }
-    auto started = BeginBoundaries(writer, entries.size());
-    if (!started) {
-      return std::unexpected(started.error());
-    }
-    boundaries = *started;
-  }
-  std::size_t index = 0;
-  for (const auto& entry : entries) {
-    auto encoded = EncodeSlot<T>(writer, project(entry), context);
-    if (!encoded) {
-      return encoded;
-    }
-    if constexpr (WireStride<T> == kVariableWireSize) {
-      auto marked = boundaries.Mark(writer, ++index);
-      if (!marked) {
-        return marked;
-      }
-    }
-  }
-  if constexpr (WireStride<T> == kVariableWireSize) {
-    return boundaries.Finish(writer);
-  }
-  return {};
-}
-
-template <typename Map>
-class OrderedMapEntries {
- public:
-  using Key = typename Map::key_type;
-  using Value = typename Map::mapped_type;
-  using Entry = std::pair<const Key*, const Value*>;
-
-  OrderedMapEntries(const Map& map, std::pmr::memory_resource* resource)
-      : allocated_(resource) {
-    if (map.size() > inline_entries_.size()) {
-      allocated_.reserve(map.size());
-      for (const auto& [key, value] : map) {
-        allocated_.emplace_back(&key, &value);
-      }
-      entries_ = allocated_;
-    } else {
-      std::size_t index = 0;
-      for (const auto& [key, value] : map) {
-        inline_entries_[index++] = Entry{&key, &value};
-      }
-      entries_ = std::span(inline_entries_).first(index);
-    }
-    auto less = [](const Entry& left, const Entry& right) {
-      return WireLess(*left.first, *right.first);
-    };
-    std::ranges::sort(entries_, less);
-    valid_ = std::ranges::adjacent_find(
-                 entries_, [&](const Entry& left, const Entry& right) {
-                   return !less(left, right);
-                 }) == entries_.end();
-  }
-
-  bool valid() const noexcept {
-    return valid_;
-  }
-
-  std::span<const Entry> entries() const noexcept {
-    return entries_;
-  }
-
- private:
-  std::array<Entry, 8> inline_entries_;
-  std::pmr::vector<Entry> allocated_;
-  std::span<Entry> entries_;
-  bool valid_;
-};
-
-template <typename Key>
-Result<void> CheckMapKey(const std::optional<Key>& previous,
-    const Key& key,
-    std::size_t offset) noexcept {
-  if (previous && !WireLess(*previous, key)) {
-    return std::unexpected(Error{ErrorCode::kDuplicateMapKey, offset});
-  }
-  return {};
 }
 
 template <typename Map>
@@ -2416,19 +2248,13 @@ struct MapCodec {
     if (!count) {
       return std::unexpected(count.error());
     }
-    auto header = AddSize(kMinSize,
-        ColumnOverhead<Key>(value.size()) +
-            ColumnOverhead<Value>(value.size()));
-    if (!header) {
-      return header;
-    }
-    std::size_t size = *header;
+    std::size_t size = kMinSize;
     for (const auto& [key, element] : value) {
-      auto key_size = SizeSlot<Key>(key, context);
+      auto key_size = Codec<Key>::Size(key, context);
       if (!key_size) {
         return std::unexpected(key_size.error());
       }
-      auto element_size = SizeSlot<Value>(element, context);
+      auto element_size = Codec<Value>::Size(element, context);
       if (!element_size) {
         return std::unexpected(element_size.error());
       }
@@ -2462,48 +2288,17 @@ struct MapCodec {
     if (!prefix) {
       return prefix;
     }
-    const Key* previous = nullptr;
-    bool sorted = true;
     for (const auto& [key, element] : value) {
-      if (previous != nullptr && !WireLess(*previous, key)) {
-        sorted = false;
-        break;
+      auto key_result = Codec<Key>::Encode(writer, key, context);
+      if (!key_result) {
+        return key_result;
       }
-      previous = &key;
-    }
-    if (sorted) {
-      auto keys = WriteColumn<Key>(
-          writer, value, context, [](const auto& entry) -> const Key& {
-            return entry.first;
-          });
-      if (!keys) {
-        return keys;
+      auto element_result = Codec<Value>::Encode(writer, element, context);
+      if (!element_result) {
+        return element_result;
       }
-      return WriteColumn<Value>(
-          writer, value, context, [](const auto& entry) -> const Value& {
-            return entry.second;
-          });
     }
-    OrderedMapEntries<Map> ordered(value, context.resource());
-    if (!ordered.valid()) {
-      return std::unexpected(
-          Error{ErrorCode::kDuplicateMapKey, writer.position()});
-    }
-    auto keys = WriteColumn<Key>(writer,
-        ordered.entries(),
-        context,
-        [](const auto& entry) -> const Key& {
-          return *entry.first;
-        });
-    if (!keys) {
-      return keys;
-    }
-    return WriteColumn<Value>(writer,
-        ordered.entries(),
-        context,
-        [](const auto& entry) -> const Value& {
-          return *entry.second;
-        });
+    return {};
   }
 
   [[nodiscard]] static Result<void> Decode(
@@ -2512,38 +2307,31 @@ struct MapCodec {
     if (!scope) {
       return std::unexpected(scope.error());
     }
-    auto columns = ReadMapColumns<Key, Value>(reader, context);
-    if (!columns) {
-      return std::unexpected(columns.error());
+    auto count = ReadMapCount<Key, Value>(reader, context);
+    if (!count) {
+      return std::unexpected(count.error());
     }
-    const auto count = columns->keys.count;
     value.clear();
-    if constexpr (requires { value.reserve(count); }) {
-      value.reserve(count);
+    if constexpr (requires { value.reserve(*count); }) {
+      value.reserve(*count);
     }
-    const Key* previous = nullptr;
-    for (std::size_t index = 0; index < count; ++index) {
+    for (std::uint32_t index = 0; index < *count; ++index) {
       Key key = MakeElement<Key, true>(value);
       Value element = MakeElement<Value, false>(value);
-      auto key_reader = columns->keys.SlotReader(index);
-      const auto offset = key_reader.absolute_position();
-      auto key_result = DecodeSlot(key_reader, key, context);
+      const std::size_t entry_offset = reader.absolute_position();
+      auto key_result = Codec<Key>::Decode(reader, key, context);
       if (!key_result) {
         return key_result;
       }
-      if (previous != nullptr && !WireLess(*previous, key)) {
-        return std::unexpected(Error{ErrorCode::kDuplicateMapKey, offset});
-      }
-      auto value_reader = columns->values.SlotReader(index);
-      auto element_result = DecodeSlot(value_reader, element, context);
+      auto element_result = Codec<Value>::Decode(reader, element, context);
       if (!element_result) {
         return element_result;
       }
       const auto insertion = value.emplace(std::move(key), std::move(element));
       if (!insertion.second) {
-        return std::unexpected(Error{ErrorCode::kDuplicateMapKey, offset});
+        return std::unexpected(
+            Error{ErrorCode::kDuplicateMapKey, entry_offset});
       }
-      previous = std::addressof(insertion.first->first);
     }
     return {};
   }
@@ -2654,37 +2442,29 @@ struct Codec<std::flat_map<Key, Value, Compare, KeyContainer, ValueContainer>>
     if (!scope) {
       return std::unexpected(scope.error());
     }
-    auto columns = internal::ReadMapColumns<Key, Value>(reader, context);
-    if (!columns) {
-      return std::unexpected(columns.error());
+    auto count = internal::ReadMapCount<Key, Value>(reader, context);
+    if (!count) {
+      return std::unexpected(count.error());
     }
-    const auto count = columns->keys.count;
-    const auto entries_start = columns->keys.base;
+    const std::size_t entries_start = reader.absolute_position();
     auto compare = value.key_comp();
     auto storage = std::move(value).extract();
     storage.keys.clear();
     storage.values.clear();
-    if constexpr (requires { storage.keys.reserve(count); }) {
-      storage.keys.reserve(count);
+    if constexpr (requires { storage.keys.reserve(*count); }) {
+      storage.keys.reserve(*count);
     }
-    if constexpr (requires { storage.values.reserve(count); }) {
-      storage.values.reserve(count);
+    if constexpr (requires { storage.values.reserve(*count); }) {
+      storage.values.reserve(*count);
     }
-    for (std::size_t index = 0; index < count; ++index) {
+    for (std::uint32_t index = 0; index < *count; ++index) {
       Key key = internal::MakeElement<Key>(storage.keys);
       Value element = internal::MakeElement<Value>(storage.values);
-      auto key_reader = columns->keys.SlotReader(index);
-      auto key_result = internal::DecodeSlot(key_reader, key, context);
+      auto key_result = Codec<Key>::Decode(reader, key, context);
       if (!key_result) {
         return key_result;
       }
-      if (!storage.keys.empty() &&
-          !internal::WireLess(storage.keys.back(), key)) {
-        return std::unexpected(
-            Error{ErrorCode::kDuplicateMapKey, entries_start});
-      }
-      auto value_reader = columns->values.SlotReader(index);
-      auto value_result = internal::DecodeSlot(value_reader, element, context);
+      auto value_result = Codec<Value>::Decode(reader, element, context);
       if (!value_result) {
         return value_result;
       }
@@ -3276,30 +3056,19 @@ class CodecTraversal {
   }
 
   template <typename T>
-  Result<void> Visit(T& value, Reader* reader = nullptr, bool bounded = false) {
+  Result<void> Visit(T& value, Reader* reader = nullptr) {
     using Value = std::remove_cvref_t<T>;
     if constexpr (RecursiveValue<Value>::value) {
       return stack.template Push<TraversalFrame<Value, Mode>>(value, reader);
     } else if constexpr (Mode == TraversalMode::kSize) {
-      auto value_size = [&] {
-        if (bounded) {
-          return SizeSlot(value, context);
-        }
-        return Codec<Value>::Size(value, context);
-      }();
+      auto value_size = Codec<Value>::Size(value, context);
       if (!value_size) {
         return std::unexpected(value_size.error());
       }
       return Add(*value_size);
     } else if constexpr (Mode == TraversalMode::kEncode) {
-      if (bounded) {
-        return EncodeSlot(*writer, value, context);
-      }
       return Codec<Value>::Encode(*writer, value, context);
     } else {
-      if (bounded) {
-        return DecodeSlot(*reader, value, context);
-      }
       return Codec<Value>::Decode(*reader, value, context);
     }
   }
@@ -3357,15 +3126,12 @@ template <typename T, TraversalMode Mode>
   requires RecursiveMessage<T>
 struct TraversalFrame<T, Mode> {
   static constexpr auto& kFields = MessageTraversal<T>::kFields;
-  static constexpr auto kFieldCount =
+  static constexpr std::size_t kFieldCount =
       std::tuple_size_v<std::remove_cvref_t<decltype(kFields)>>;
 
   explicit TraversalFrame(
       TraversalValue<T, Mode>& value, Reader* reader = nullptr)
-      : value(value) {
-    if constexpr (Mode == TraversalMode::kDecode) {
-      decoding.reader = reader;
-    }
+      : value(value), reader(reader) {
   }
 
   Result<void> Step(CodecTraversal<Mode>& machine,
@@ -3378,17 +3144,16 @@ struct TraversalFrame<T, Mode> {
       }
     }
     if constexpr (Mode == TraversalMode::kDecode) {
-      if (decoding.slot.remaining() != 0) {
+      if (pending && field_reader.remaining() != 0) {
         return std::unexpected(
-            Error{ErrorCode::kTrailingData, decoding.slot.absolute_position()});
+            Error{ErrorCode::kTrailingData, field_reader.absolute_position()});
       }
+      pending = false;
     }
     if (next == kFieldCount) {
-      if constexpr (Mode == TraversalMode::kEncode) {
-        auto result = encoding.table.Finish(*machine.writer);
-        if (!result) {
-          return result;
-        }
+      auto result = Finish(machine);
+      if (!result) {
+        return result;
       }
       stack.Pop();
       return {};
@@ -3398,100 +3163,105 @@ struct TraversalFrame<T, Mode> {
           auto& member = field.Get(value);
           if constexpr (Mode == TraversalMode::kDecode) {
             member.reset();
-            auto slot = decoding.index->FieldReader(field.kTag);
-            if (!slot) {
+            auto bytes = index->Field(field.kTag);
+            if (!bytes) {
               return {};
             }
-            decoding.slot = *slot;
+            field_reader = Reader(*bytes,
+                start +
+                    static_cast<std::size_t>(bytes->data() - encoded.data()));
             auto& payload = EmplaceDecoded(member, machine.context);
-            return machine.Visit(payload, &decoding.slot, true);
+            pending = true;
+            return machine.Visit(payload, &field_reader);
           } else {
             if (!member) {
               return {};
             }
+            tags[count] = field.kTag;
             if constexpr (Mode == TraversalMode::kEncode) {
-              auto marked =
-                  encoding.table.Mark(*machine.writer, encoding.written++);
-              if (!marked) {
-                return marked;
+              const std::size_t offset = machine.writer->position() - start - 4;
+              if (offset > std::numeric_limits<std::uint32_t>::max()) {
+                return std::unexpected(
+                    Error{ErrorCode::kOverflow, machine.writer->position()});
               }
+              offsets[count] = static_cast<std::uint32_t>(offset);
             }
-            return machine.Visit(*member, nullptr, true);
+            ++count;
+            return machine.Visit(*member);
           }
         });
   }
 
   Result<void> Start(CodecTraversal<Mode>& machine) {
-    if constexpr (Mode == TraversalMode::kDecode) {
-      auto index = MessageIndex::Read(*decoding.reader);
-      if (!index) {
-        return std::unexpected(index.error());
+    if constexpr (Mode == TraversalMode::kSize) {
+      start = machine.size;
+      return {};
+    } else if constexpr (Mode == TraversalMode::kEncode) {
+      start = machine.writer->position();
+      return machine.writer->Write(std::uint32_t{0});
+    } else {
+      start = reader->absolute_position();
+      encoded = reader->remaining_bytes();
+      auto length = reader->Read<std::uint32_t>();
+      if (!length) {
+        return std::unexpected(length.error());
       }
-      decoding.index = *index;
+      auto body = reader->ReadBytes(*length);
+      if (!body) {
+        return std::unexpected(body.error());
+      }
+      auto parsed = MessageIndex::Parse(
+          encoded.first(4 + static_cast<std::size_t>(*length)));
+      if (!parsed) {
+        auto error = parsed.error();
+        error.offset += start;
+        return std::unexpected(error);
+      }
       if constexpr (requires {
                       MessageTraversal<T>::ClearDeprecatedFields(value);
                     }) {
         MessageTraversal<T>::ClearDeprecatedFields(value);
       }
-    } else {
-      std::array<std::uint8_t, kFieldCount> tags;
-      std::size_t count = 0;
-      std::apply(
-          [&](auto... field) {
-            auto collect = [&](auto item) {
-              if (item.Get(value)) {
-                tags[count++] = item.kTag;
-              }
-            };
-            (collect(field), ...);
-          },
-          kFields);
-      const auto present = std::span(tags).first(count);
-      if constexpr (Mode == TraversalMode::kSize) {
-        auto size = MessageSize(0, present);
-        if (!size) {
-          return std::unexpected(size.error());
-        }
-        return machine.Add(*size);
-      } else {
-        auto table = BeginMessage(*machine.writer, present);
-        if (!table) {
-          return std::unexpected(table.error());
-        }
-        encoding.table = *table;
-      }
+      index = *parsed;
+      return {};
     }
-    return {};
   }
 
-  struct DecodeState {
-    Reader* reader;
-    Reader slot{{}};
-    std::optional<MessageIndex> index;
-  };
-
-  struct EncodeState {
-    BoundaryWriter table;
-    std::size_t written = 0;
-  };
+  Result<void> Finish(CodecTraversal<Mode>& machine) {
+    if constexpr (Mode == TraversalMode::kSize) {
+      const std::size_t payload = machine.size - start;
+      auto total = MessageSize(payload, std::span(tags).first(count));
+      if (!total) {
+        return std::unexpected(total.error());
+      }
+      return machine.Add(*total - payload);
+    } else if constexpr (Mode == TraversalMode::kEncode) {
+      return FinishMessage(*machine.writer,
+          start,
+          std::span(tags).first(count),
+          std::span(offsets).first(count));
+    } else {
+      return {};
+    }
+  }
 
   TraversalValue<T, Mode>& value;
-  [[no_unique_address]]
-  std::conditional_t<Mode == TraversalMode::kDecode,
-      DecodeState,
-      std::monostate> decoding;
-  [[no_unique_address]]
-  std::conditional_t<Mode == TraversalMode::kEncode,
-      EncodeState,
-      std::monostate> encoding;
+  Reader* reader;
+  Reader field_reader{{}};
+  std::optional<MessageIndex> index;
+  std::span<const std::byte> encoded;
+  std::array<std::uint8_t, kFieldCount> tags;
+  std::array<std::uint32_t, kFieldCount> offsets;
   std::size_t next = 0;
+  std::size_t count = 0;
+  std::size_t start = 0;
   bool started = false;
+  bool pending = false;
 };
 
 template <RecursiveStruct T, TraversalMode Mode>
 struct TraversalFrame<T, Mode> {
   static constexpr auto& kFields = StructTraversal<T>::kFields;
-  static constexpr auto kSegments = StructTraversal<T>::kSegments;
   static constexpr std::size_t kFieldCount =
       std::tuple_size_v<std::remove_cvref_t<decltype(kFields)>>;
 
@@ -3502,74 +3272,17 @@ struct TraversalFrame<T, Mode> {
 
   Result<void> Step(CodecTraversal<Mode>& machine,
       TraversalStack<CodecTraversal<Mode>>& stack) {
-    if constexpr (kSegments != 0) {
-      if (next == 0) {
-        if constexpr (Mode == TraversalMode::kDecode) {
-          auto table = ReadSizedBoundaries(*reader, kSegments);
-          if (!table) {
-            return std::unexpected(table.error());
-          }
-          boundaries = *table;
-        } else if constexpr (Mode == TraversalMode::kEncode) {
-          auto table = BeginBoundaries(*machine.writer, kSegments);
-          if (!table) {
-            return std::unexpected(table.error());
-          }
-          writing = *table;
-        } else {
-          auto size = machine.Add(4 * kSegments);
-          if (!size) {
-            return size;
-          }
-        }
-      } else if constexpr (Mode == TraversalMode::kDecode) {
-        if (slot.remaining() != 0) {
-          return std::unexpected(
-              Error{ErrorCode::kTrailingData, slot.absolute_position()});
-        }
-      } else if constexpr (Mode == TraversalMode::kEncode) {
-        const auto& previous = StructTraversal<T>::kSlots[next - 1];
-        if (previous.width == kVariableWireSize) {
-          auto marked = writing.Mark(*machine.writer, previous.segment + 1);
-          if (!marked) {
-            return marked;
-          }
-        }
-      }
-    }
     if (next == kFieldCount) {
-      if constexpr (kSegments != 0 && Mode == TraversalMode::kEncode) {
-        auto finished = writing.Finish(*machine.writer);
-        if (!finished) {
-          return finished;
-        }
-      }
       stack.Pop();
       return {};
     }
-    const auto field_index = next++;
-    if constexpr (kSegments != 0 && Mode == TraversalMode::kDecode) {
-      auto parsed =
-          StructReader(boundaries, StructTraversal<T>::kSlots[field_index]);
-      if (!parsed) {
-        return std::unexpected(parsed.error());
-      }
-      slot = *parsed;
-    }
-    return VisitTraversalField(kFields, field_index, [&](auto field) {
-      if constexpr (kSegments != 0) {
-        return machine.Visit(field.Get(value), &slot, true);
-      } else {
-        return machine.Visit(field.Get(value), reader);
-      }
+    return VisitTraversalField(kFields, next++, [&](auto field) {
+      return machine.Visit(field.Get(value), reader);
     });
   }
 
   TraversalValue<T, Mode>& value;
   Reader* reader;
-  BoundaryTable boundaries;
-  BoundaryWriter writing;
-  Reader slot{{}};
   std::size_t next = 0;
 };
 
@@ -3632,6 +3345,10 @@ struct TraversalFrame<T, Mode> {
         return std::unexpected(discriminator.error());
       }
       tag = *discriminator;
+      if (tag == 0) {
+        return std::unexpected(
+            Error{ErrorCode::kInvalidUnion, region.absolute_position() - 1});
+      }
       branch = static_cast<std::size_t>(
           std::find(kTags.begin(), kTags.end(), tag) - kTags.begin());
       return {};
@@ -3642,7 +3359,8 @@ struct TraversalFrame<T, Mode> {
       }
       if (branch == kBranches) {
         tag = std::get<kBranches>(value.value).discriminator;
-        if (std::find(kTags.begin(), kTags.end(), tag) != kTags.end()) {
+        if (tag == 0 ||
+            std::find(kTags.begin(), kTags.end(), tag) != kTags.end()) {
           return std::unexpected(Error{ErrorCode::kInvalidUnion});
         }
       } else {
@@ -3751,63 +3469,28 @@ struct SequenceTraversalFrame {
         return consumed;
       }
       if constexpr (Mode == TraversalMode::kDecode) {
-        auto parsed = ReadColumn(*reader, count, WireStride<Element>);
-        if (!parsed) {
-          return std::unexpected(parsed.error());
+        if constexpr (Codec<Element>::kMinSize != 0) {
+          if (count > reader->remaining() / Codec<Element>::kMinSize) {
+            return std::unexpected(
+                Error{ErrorCode::kTruncated, reader->absolute_position()});
+          }
         }
-        column = *parsed;
         if constexpr (Dynamic) {
           value.clear();
           value.resize(count);
         }
-      } else {
-        if (count > kMaxWireSize) {
+      } else if constexpr (Dynamic) {
+        if (count > std::numeric_limits<std::uint32_t>::max()) {
           return std::unexpected(Error{ErrorCode::kOverflow});
         }
         if constexpr (Mode == TraversalMode::kSize) {
-          std::size_t overhead = ColumnOverhead<Element>(count);
-          if constexpr (Dynamic) {
-            overhead += 4;
-          }
-          auto result = machine.Add(overhead);
+          auto result = machine.Add(4);
           if (!result) {
             return result;
           }
         } else {
-          if constexpr (Dynamic) {
-            auto result =
-                machine.writer->Write(static_cast<std::uint32_t>(count));
-            if (!result) {
-              return result;
-            }
-          }
-          if constexpr (WireStride<Element> == kVariableWireSize) {
-            if (count != 0) {
-              auto result = BeginBoundaries(*machine.writer, count);
-              if (!result) {
-                return std::unexpected(result.error());
-              }
-              boundaries = *result;
-            }
-          }
-        }
-      }
-    }
-    if constexpr (Mode == TraversalMode::kDecode) {
-      if (next != 0 && slot.remaining() != 0) {
-        return std::unexpected(
-            Error{ErrorCode::kTrailingData, slot.absolute_position()});
-      }
-    }
-    if constexpr (Mode == TraversalMode::kEncode &&
-                  WireStride<Element> == kVariableWireSize) {
-      if (count != 0) {
-        auto result = boundaries.Mark(*machine.writer, next);
-        if (!result) {
-          return result;
-        }
-        if (next == count) {
-          result = boundaries.Finish(*machine.writer);
+          auto result =
+              machine.writer->Write(static_cast<std::uint32_t>(count));
           if (!result) {
             return result;
           }
@@ -3818,19 +3501,11 @@ struct SequenceTraversalFrame {
       stack.Pop();
       return {};
     }
-    if constexpr (Mode == TraversalMode::kDecode) {
-      slot = column.SlotReader(next);
-      return machine.Visit(value[next++], &slot, true);
-    } else {
-      return machine.Visit(value[next++], nullptr, true);
-    }
+    return machine.Visit(value[next++], reader);
   }
 
   TraversalValue<Sequence, Mode>& value;
   Reader* reader;
-  BoundaryWriter boundaries;
-  BoundaryTable column;
-  Reader slot{{}};
   std::size_t next = 0;
   std::size_t count = 0;
   bool started = false;
@@ -3862,7 +3537,7 @@ template <typename Map, TraversalMode Mode>
 struct MapTraversalFrame {
   using Key = typename Map::key_type;
   using Value = typename Map::mapped_type;
-  using Iterator = decltype(std::declval<const Map&>().begin());
+  using Iterator = decltype(std::declval<TraversalValue<Map, Mode>&>().begin());
 
   explicit MapTraversalFrame(
       TraversalValue<Map, Mode>& value, Reader* reader = nullptr)
@@ -3873,137 +3548,71 @@ struct MapTraversalFrame {
       TraversalStack<CodecTraversal<Mode>>& stack) {
     if (!started) {
       started = true;
-      auto result = Start(machine);
-      if (!result) {
-        return result;
-      }
-    }
-    if constexpr (Mode == TraversalMode::kDecode) {
-      if (next != 0 && slot.remaining() != 0) {
-        return std::unexpected(
-            Error{ErrorCode::kTrailingData, slot.absolute_position()});
-      }
-    } else if constexpr (Mode == TraversalMode::kEncode &&
-                         WireStride<Value> == kVariableWireSize) {
-      if (count != 0) {
-        auto marked = boundaries.Mark(*machine.writer, next);
-        if (!marked) {
-          return marked;
+      if constexpr (Mode == TraversalMode::kDecode) {
+        auto length = ReadMapCount<Key, Value>(*reader, machine.context);
+        if (!length) {
+          return std::unexpected(length.error());
         }
-        if (next == count) {
-          auto finished = boundaries.Finish(*machine.writer);
-          if (!finished) {
-            return finished;
+        count = *length;
+        value.clear();
+        if constexpr (requires { value.reserve(count); }) {
+          value.reserve(count);
+        }
+      } else {
+        count = value.size();
+        if (count > std::numeric_limits<std::uint32_t>::max()) {
+          return std::unexpected(Error{ErrorCode::kOverflow});
+        }
+        auto consumed = machine.context.Consume(count);
+        if (!consumed) {
+          return consumed;
+        }
+        if constexpr (Mode == TraversalMode::kSize) {
+          auto result = machine.Add(4);
+          if (!result) {
+            return result;
+          }
+        } else {
+          auto result =
+              machine.writer->Write(static_cast<std::uint32_t>(count));
+          if (!result) {
+            return result;
           }
         }
+        iterator = value.begin();
       }
     }
     if (next == count) {
       stack.Pop();
       return {};
     }
+    ++next;
     if constexpr (Mode == TraversalMode::kDecode) {
       Key key = MakeElement<Key>(value);
-      auto key_slot = columns.keys.SlotReader(next);
-      const auto offset = key_slot.absolute_position();
-      auto decoded = DecodeSlot(key_slot, key, machine.context);
+      const std::size_t offset = reader->absolute_position();
+      auto decoded = Codec<Key>::Decode(*reader, key, machine.context);
       if (!decoded) {
         return decoded;
-      }
-      if (previous != nullptr && !WireLess(*previous, key)) {
-        return std::unexpected(Error{ErrorCode::kDuplicateMapKey, offset});
       }
       auto [entry, inserted] = value.try_emplace(std::move(key));
       if (!inserted) {
         return std::unexpected(Error{ErrorCode::kDuplicateMapKey, offset});
       }
-      previous = std::addressof(entry->first);
-      slot = columns.values.SlotReader(next++);
-      return machine.Visit(entry->second, &slot, true);
-    } else if constexpr (Mode == TraversalMode::kEncode) {
-      const auto& entry = ordered->entries()[next++];
-      return machine.Visit(*entry.second, nullptr, true);
+      return machine.Visit(entry->second, reader);
     } else {
-      const auto& entry = **iterator;
+      auto entry = *iterator;
       ++*iterator;
-      ++next;
-      auto key = machine.Visit(entry.first, nullptr, true);
+      auto key = machine.Visit(entry->first);
       if (!key) {
         return key;
       }
-      return machine.Visit(entry.second, nullptr, true);
+      return machine.Visit(entry->second);
     }
-  }
-
-  Result<void> Start(CodecTraversal<Mode>& machine) {
-    if constexpr (Mode == TraversalMode::kDecode) {
-      auto parsed = ReadMapColumns<Key, Value>(*reader, machine.context);
-      if (!parsed) {
-        return std::unexpected(parsed.error());
-      }
-      columns = *parsed;
-      count = columns.keys.count;
-      value.clear();
-      if constexpr (requires { value.reserve(count); }) {
-        value.reserve(count);
-      }
-    } else {
-      count = value.size();
-      if (count > kMaxWireSize) {
-        return std::unexpected(Error{ErrorCode::kOverflow});
-      }
-      auto consumed = machine.context.Consume(count);
-      if (!consumed) {
-        return consumed;
-      }
-      if constexpr (Mode == TraversalMode::kSize) {
-        iterator = value.begin();
-        return machine.Add(
-            4 + ColumnOverhead<Key>(count) + ColumnOverhead<Value>(count));
-      } else {
-        auto prefix = machine.writer->Write(static_cast<std::uint32_t>(count));
-        if (!prefix) {
-          return prefix;
-        }
-        if (count != 0) {
-          ordered.emplace(value, machine.context.resource());
-          if (!ordered->valid()) {
-            return std::unexpected(
-                Error{ErrorCode::kDuplicateMapKey, machine.writer->position()});
-          }
-          auto keys = WriteColumn<Key>(*machine.writer,
-              ordered->entries(),
-              machine.context,
-              [](const auto& entry) -> const Key& {
-                return *entry.first;
-              });
-          if (!keys) {
-            return keys;
-          }
-          if constexpr (WireStride<Value> == kVariableWireSize) {
-            auto result = BeginBoundaries(*machine.writer, count);
-            if (!result) {
-              return std::unexpected(result.error());
-            }
-            boundaries = *result;
-          }
-        }
-      }
-    }
-    return {};
   }
 
   TraversalValue<Map, Mode>& value;
   Reader* reader;
   std::optional<Iterator> iterator;
-  std::conditional_t<Mode == TraversalMode::kEncode,
-      std::optional<OrderedMapEntries<Map>>,
-      std::monostate>
-      ordered;
-  MapColumns columns;
-  BoundaryWriter boundaries;
-  Reader slot{{}};
-  const Key* previous = nullptr;
   std::size_t next = 0;
   std::size_t count = 0;
   bool started = false;
@@ -4055,26 +3664,17 @@ struct FlatMapTraversalFrame {
   Result<void> Step(CodecTraversal<TraversalMode::kDecode>& machine,
       TraversalStack<CodecTraversal<TraversalMode::kDecode>>& stack) {
     if (!storage) {
-      auto parsed = ReadMapColumns<Key, Value>(*reader, machine.context);
-      if (!parsed) {
-        return std::unexpected(parsed.error());
+      auto length = ReadMapCount<Key, Value>(*reader, machine.context);
+      if (!length) {
+        return std::unexpected(length.error());
       }
-      columns = *parsed;
-      count = columns.keys.count;
-      start = columns.keys.base;
+      count = *length;
+      start = reader->absolute_position();
       storage = std::move(value).extract();
       storage->keys.clear();
       storage->values.clear();
-      if constexpr (requires { storage->keys.reserve(count); }) {
-        storage->keys.reserve(count);
-      }
-      if constexpr (requires { storage->values.reserve(count); }) {
-        storage->values.reserve(count);
-      }
-    }
-    if (next != 0 && slot.remaining() != 0) {
-      return std::unexpected(
-          Error{ErrorCode::kTrailingData, slot.absolute_position()});
+      storage->keys.reserve(count);
+      storage->values.reserve(count);
     }
     if (next == count) {
       if (!SortMapStorage(storage->keys, storage->values, value.key_comp())) {
@@ -4088,25 +3688,19 @@ struct FlatMapTraversalFrame {
       stack.Pop();
       return {};
     }
+    ++next;
     Key key = MakeElement<Key>(storage->keys);
-    auto key_reader = columns.keys.SlotReader(next);
-    auto result = DecodeSlot(key_reader, key, machine.context);
+    auto result = Codec<Key>::Decode(*reader, key, machine.context);
     if (!result) {
       return result;
     }
-    if (!storage->keys.empty() && !WireLess(storage->keys.back(), key)) {
-      return std::unexpected(Error{ErrorCode::kDuplicateMapKey, start});
-    }
     storage->keys.push_back(std::move(key));
     storage->values.push_back(MakeElement<Value>(storage->values));
-    slot = columns.values.SlotReader(next++);
-    return machine.Visit(storage->values.back(), &slot, true);
+    return machine.Visit(storage->values.back(), reader);
   }
 
   Map& value;
   Reader* reader;
-  Reader slot{{}};
-  MapColumns columns;
   std::optional<typename Map::containers> storage;
   std::size_t start = 0;
   std::size_t count = 0;
@@ -4214,12 +3808,11 @@ Result<T> DecodeRecord(std::span<const std::byte> source,
     DecodeOptions options,
     std::pmr::memory_resource* resource,
     Factory&& factory) {
-  if (source.size() > options.max_bytes ||
-      source.size() > internal::kMaxWireSize) {
+  if (source.size() > options.max_bytes) {
     return std::unexpected(Error{ErrorCode::kOverflow});
   }
   Reader reader(source);
-  Traversal context(options, resource);
+  Traversal context(options, {}, resource);
   T value = std::invoke(std::forward<Factory>(factory));
   auto result = Codec<T>::Decode(reader, value, context);
   if (!result) {
@@ -4260,8 +3853,7 @@ template <Record T>
 [[nodiscard]] Result<std::size_t> EncodeTo(const T& value,
     std::span<std::byte> destination,
     DecodeOptions options = {}) {
-  const std::size_t capacity =
-      std::min({destination.size(), options.max_bytes, internal::kMaxWireSize});
+  const std::size_t capacity = std::min(destination.size(), options.max_bytes);
   Writer writer(destination.first(capacity));
   internal::Traversal context(options);
 
@@ -4342,6 +3934,8 @@ template <Record T>
       source, std::pmr::polymorphic_allocator<std::byte>(&resource), options);
 }
 
+class IndexBuffer;
+
 }  // namespace bebop
 
 namespace bebop::internal {
@@ -4349,11 +3943,65 @@ namespace bebop::internal {
 template <typename T>
 struct ViewTraits;
 
+template <typename T>
+struct IndexTraits;
+
+template <typename T>
+struct IndexRecordFields;
+
+template <typename T>
+struct SequenceIndexFrame;
+
+inline constexpr std::size_t kNoIndex = std::numeric_limits<std::size_t>::max();
+
+struct ViewIndexRef {
+  const std::size_t* node = nullptr;
+
+  explicit operator bool() const noexcept {
+    return node != nullptr;
+  }
+
+  std::span<const std::size_t> Offsets(std::size_t count) const noexcept {
+    return {node + node[0], count};
+  }
+
+  ViewIndexRef Child(std::size_t position) const noexcept {
+    if (node == nullptr || node[1] == kNoIndex) {
+      return {};
+    }
+    const auto offset = node[node[1] + position];
+    if (offset == kNoIndex) {
+      return {};
+    }
+    return {node + offset};
+  }
+
+  std::span<const std::size_t> Order(std::size_t count) const noexcept {
+    return {node + node[2], count};
+  }
+};
+
+template <typename T>
+typename ViewTraits<T>::Type MakeView(
+    std::span<const std::byte> encoded, ViewIndexRef index = {}) noexcept;
+
+class IndexTraversal;
+
+template <typename Callback>
+Result<ViewIndexRef> BuildViewIndex(
+    IndexBuffer& buffer, DecodeOptions options, Callback&& start) noexcept;
+
+template <typename T, std::size_t N>
+struct SequenceIndexTraits;
+
 template <typename T, std::size_t N>
 struct SequenceViewTraits;
 
 template <typename Key, typename Value>
 struct MapViewTraits;
+
+template <typename Key, typename Value>
+struct MapIndexTraits;
 
 inline void AdvanceTrusted(Reader& reader, std::size_t size) noexcept {
   if (!reader.ReadBytes(size)) {
@@ -4440,232 +4088,167 @@ template <>
 struct ViewTraits<Duration>
     : ValueViewTraits<Duration, &Reader::ReadDuration, 12, false> {};
 
-template <typename T>
-typename ViewTraits<T>::Type FromViewSlot(
-    std::span<const std::byte> bytes) noexcept {
-  if constexpr (WireString<T>) {
-    return std::string_view(
-        reinterpret_cast<const char*>(bytes.data()), bytes.size() - 1);
-  } else if constexpr (IsByteArray<T>) {
-    return ViewTraits<T>::FromBody(bytes);
-  } else {
-    return ViewTraits<T>::FromValidated(bytes);
-  }
-}
-
-template <typename T>
-Result<typename ViewTraits<T>::Type> ReadViewSlot(
-    Reader& reader, Traversal& context) noexcept {
-  if constexpr (WireString<T>) {
-    return reader.ReadStringBody();
-  } else {
-    auto value = [&] {
-      if constexpr (IsByteArray<T>) {
-        return ViewTraits<T>::ReadBody(reader, context);
-      } else {
-        return ViewTraits<T>::Read(reader, context);
-      }
-    }();
-    if (value && reader.remaining() != 0) {
-      return std::unexpected(
-          Error{ErrorCode::kTrailingData, reader.absolute_position()});
-    }
-    return value;
-  }
-}
-
-template <typename View, typename Value>
+template <typename Traits>
 class ViewIterator {
  public:
-  using value_type = Value;
+  using value_type = typename Traits::Type;
   using difference_type = std::ptrdiff_t;
   using iterator_concept = std::input_iterator_tag;
 
-  explicit ViewIterator(View view) noexcept : view_(view) {
+  ViewIterator() = default;
+
+  ViewIterator(std::span<const std::byte> bytes,
+      std::size_t count,
+      ViewIndexRef index = {}) noexcept
+      : reader_(bytes), remaining_(count), count_(count), index_(index) {
+    ReadNext();
   }
 
   value_type operator*() const noexcept {
-    return *view_.At(position_);
+    return *current_;
   }
 
   ViewIterator& operator++() noexcept {
-    ++position_;
+    --remaining_;
+    ReadNext();
     return *this;
   }
 
   void operator++(int) noexcept {
-    ++position_;
+    ++*this;
   }
 
-  bool operator==(std::default_sentinel_t) const noexcept {
-    return position_ == view_.size();
+  friend bool operator==(
+      const ViewIterator& iterator, std::default_sentinel_t) noexcept {
+    return iterator.remaining_ == 0;
   }
 
  private:
-  View view_;
-  std::size_t position_ = 0;
+  void ReadNext() noexcept {
+    if (remaining_ != 0) {
+      if (index_) {
+        const auto position = count_ - remaining_;
+        const auto offsets = index_.Offsets(count_ + 1);
+        current_ = Traits::FromIndex(
+            reader_.remaining_bytes().subspan(
+                offsets[position], offsets[position + 1] - offsets[position]),
+            index_.Child(position));
+      } else {
+        current_ = Traits::ReadTrusted(reader_);
+      }
+    } else {
+      current_.reset();
+    }
+  }
+
+  Reader reader_{std::span<const std::byte>{}};
+  std::size_t remaining_ = 0;
+  std::size_t count_ = 0;
+  ViewIndexRef index_;
+  std::optional<value_type> current_;
+};
+
+template <typename T>
+struct ArrayElementViewTraits : ViewTraits<T> {
+  static typename ViewTraits<T>::Type FromIndex(
+      std::span<const std::byte> bytes, ViewIndexRef index) noexcept {
+    return MakeView<T>(bytes, index);
+  }
 };
 
 }  // namespace bebop::internal
 
 namespace bebop {
 
-//! Validated array elements borrowed from encoded bytes.
+//! Validated array elements borrowed from encoded bytes
+//! The bytes must remain alive and unchanged while the view is used.
 template <typename T>
 class ArrayView {
  public:
   using value_type = typename internal::ViewTraits<T>::Type;
-  using Iterator = internal::ViewIterator<ArrayView, value_type>;
+
+  using Iterator = internal::ViewIterator<internal::ArrayElementViewTraits<T>>;
 
   std::size_t size() const noexcept {
-    return column_.count;
+    return count_;
   }
 
   bool empty() const noexcept {
-    return size() == 0;
+    return count_ == 0;
   }
 
   Iterator begin() const noexcept {
-    return Iterator(*this);
+    if (index_) {
+      return Iterator(encoded_, count_, index_);
+    }
+    return Iterator(Elements(), count_);
   }
 
   std::default_sentinel_t end() const noexcept {
     return {};
   }
 
-  std::optional<value_type> At(std::size_t position) const noexcept {
-    if (position >= size()) {
+  //! Read an element, returning no value when the index is out of range
+  //! Fixed-width and indexed access is direct; otherwise preceding elements
+  //! are scanned.
+  std::optional<value_type> At(std::size_t index) const noexcept {
+    if (index >= count_) {
       return std::nullopt;
     }
-    return internal::FromViewSlot<T>(column_.Slot(position));
+    if (index_) {
+      const auto offsets = index_.Offsets(count_ + 1);
+      return internal::MakeView<T>(
+          encoded_.subspan(offsets[index], offsets[index + 1] - offsets[index]),
+          index_.Child(index));
+    }
+    Reader reader(Elements());
+    if constexpr (internal::ViewTraits<T>::kFixedSize != 0) {
+      internal::AdvanceTrusted(
+          reader, index * internal::ViewTraits<T>::kFixedSize);
+    } else {
+      for (std::size_t preceding = 0; preceding < index; ++preceding) {
+        internal::ViewTraits<T>::SkipTrusted(reader);
+      }
+    }
+    return internal::ViewTraits<T>::ReadTrusted(reader);
   }
 
+  //! Index this array and its nested variable-size values in caller-owned
+  //! storage Keep the storage and encoded bytes alive and unchanged with the
+  //! view.
+  [[nodiscard]] Result<ArrayView> Index(
+      IndexBuffer& buffer, DecodeOptions options = {}) const noexcept;
+
+  //! Borrow the complete array encoding, including its count when dynamic
   std::span<const std::byte> encoded() const noexcept {
     return encoded_;
-  }
-
-  std::span<const std::byte> bytes() const noexcept
-    requires std::same_as<T, std::uint8_t>
-  {
-    return column_.payload;
   }
 
  private:
   template <typename, std::size_t>
   friend struct internal::SequenceViewTraits;
 
-  ArrayView(std::span<const std::byte> encoded, internal::BoundaryTable column)
-      : encoded_(encoded), column_(column) {
+  template <typename, std::size_t>
+  friend struct internal::SequenceIndexTraits;
+  friend struct internal::SequenceIndexFrame<T>;
+
+  ArrayView(std::span<const std::byte> encoded,
+      std::size_t count,
+      bool dynamic) noexcept
+      : encoded_(encoded), count_(count), dynamic_(dynamic) {
   }
 
-  std::span<const std::byte> encoded_;
-  internal::BoundaryTable column_;
-};
-
-//! A view over a map's sorted key column and corresponding value column.
-template <typename Key, typename Value>
-class MapView {
- public:
-  using key_type = typename internal::ViewTraits<Key>::Type;
-  using mapped_type = typename internal::ViewTraits<Value>::Type;
-  using value_type = std::pair<key_type, mapped_type>;
-  using Iterator = internal::ViewIterator<MapView, value_type>;
-
-  std::size_t size() const noexcept {
-    return columns_.keys.count;
-  }
-
-  bool empty() const noexcept {
-    return size() == 0;
-  }
-
-  Iterator begin() const noexcept {
-    return Iterator(*this);
-  }
-
-  std::default_sentinel_t end() const noexcept {
-    return {};
-  }
-
-  std::optional<value_type> At(std::size_t position) const noexcept {
-    if (position >= size()) {
-      return std::nullopt;
+  std::span<const std::byte> Elements() const noexcept {
+    if (dynamic_) {
+      return encoded_.subspan(4);
     }
-    return value_type{internal::FromViewSlot<Key>(columns_.keys.Slot(position)),
-        internal::FromViewSlot<Value>(columns_.values.Slot(position))};
-  }
-
-  std::optional<mapped_type> Find(const key_type& key) const noexcept {
-    if constexpr (std::same_as<Key, key_type> && std::integral<Key> &&
-                  !std::same_as<Key, bool> &&
-                  internal::WireStride<Key> == sizeof(Key)) {
-      return FindInteger(key);
-    }
-
-    std::size_t lower = 0;
-    std::size_t upper = size();
-    while (lower < upper) {
-      const auto position = lower + (upper - lower) / 2;
-      const auto candidate =
-          internal::FromViewSlot<Key>(columns_.keys.Slot(position));
-      int order;
-      if constexpr (internal::WireString<key_type>) {
-        order = std::string_view(candidate).compare(std::string_view(key));
-      } else {
-        order = internal::WireLess(key, candidate) -
-                internal::WireLess(candidate, key);
-      }
-      if (order < 0) {
-        lower = position + 1;
-      } else if (order > 0) {
-        upper = position;
-      } else {
-        return internal::FromViewSlot<Value>(columns_.values.Slot(position));
-      }
-    }
-    return std::nullopt;
-  }
-
-  std::span<const std::byte> encoded() const noexcept {
     return encoded_;
   }
 
- private:
-  friend struct internal::MapViewTraits<Key, Value>;
-
-  std::optional<mapped_type> FindInteger(const key_type& key) const noexcept {
-    if (empty()) {
-      return std::nullopt;
-    }
-    const auto* keys = columns_.keys.payload.data();
-    const auto read = [keys](std::size_t index) {
-      key_type value;
-      std::memcpy(&value, keys + index * sizeof(key_type), sizeof(value));
-      return value;
-    };
-
-    std::size_t index = 0;
-    std::size_t length = size();
-    while (length > 1) {
-      const auto half = length / 2;
-      const auto middle = index + half;
-      if (read(middle) <= key) {
-        index = middle;
-      }
-      length -= half;
-    }
-    if (read(index) == key) {
-      return internal::FromViewSlot<Value>(columns_.values.Slot(index));
-    }
-    return std::nullopt;
-  }
-
-  MapView(std::span<const std::byte> encoded, internal::MapColumns columns)
-      : encoded_(encoded), columns_(columns) {
-  }
-
   std::span<const std::byte> encoded_;
-  internal::MapColumns columns_;
+  std::size_t count_;
+  bool dynamic_;
+  internal::ViewIndexRef index_;
 };
 
 }  // namespace bebop
@@ -4676,7 +4259,18 @@ template <typename T, std::size_t N>
 struct SequenceViewTraits {
   using Type = ArrayView<T>;
   static constexpr bool kTrivial = false;
-  static constexpr std::size_t kFixedSize = 0;
+  static constexpr std::size_t kMinSize = [] {
+    if constexpr (N == std::dynamic_extent) {
+      return std::size_t{4};
+    }
+    return ViewTraits<T>::kMinSize * N;
+  }();
+  static constexpr std::size_t kFixedSize = [] {
+    if constexpr (N == std::dynamic_extent) {
+      return std::size_t{0};
+    }
+    return ViewTraits<T>::kFixedSize * N;
+  }();
 
   static Result<Type> Read(Reader& reader, Traversal& context) noexcept {
     auto scope = context.Enter();
@@ -4684,82 +4278,77 @@ struct SequenceViewTraits {
       return std::unexpected(scope.error());
     }
     const auto encoded = reader.remaining_bytes();
-    auto count = ReadCount(reader);
-    if (!count) {
-      return std::unexpected(count.error());
-    }
-    auto consumed = context.Consume(*count);
-    if (!consumed) {
-      return std::unexpected(consumed.error());
-    }
-    auto column = ReadColumn(reader, *count, WireStride<T>);
-    if (!column) {
-      return std::unexpected(column.error());
-    }
-    if constexpr (!ViewTraits<T>::kTrivial) {
-      for (std::size_t index = 0; index < *count; ++index) {
-        auto slot = column->SlotReader(index);
-        auto value = ReadViewSlot<T>(slot, context);
-        if (!value) {
-          return std::unexpected(value.error());
-        }
-      }
-    }
-    return Type(encoded.first(encoded.size() - reader.remaining()), *column);
-  }
-
-  static Result<Type> ReadBody(Reader& reader, Traversal& context) noexcept
-    requires std::same_as<T, std::uint8_t>
-  {
-    auto counted = context.Consume(reader.remaining());
-    if (!counted) {
-      return std::unexpected(counted.error());
-    }
-    auto bytes = reader.ReadBytes(reader.remaining());
-    if (!bytes) {
-      return std::unexpected(bytes.error());
-    }
-    return FromBody(*bytes);
-  }
-
-  static Type FromBody(std::span<const std::byte> bytes) noexcept
-    requires std::same_as<T, std::uint8_t>
-  {
-    return Type(bytes, BoundaryTable{bytes, {}, bytes.size(), 1, 0});
-  }
-
-  static Type ReadTrusted(Reader& reader) noexcept {
-    const auto encoded = reader.remaining_bytes();
-    const auto count = ReadCount(reader);
-    if (!count) {
-      std::unreachable();
-    }
-    const auto column = ReadColumn(reader, *count, WireStride<T>, false);
-    if (!column) {
-      std::unreachable();
-    }
-    return Type(encoded.first(encoded.size() - reader.remaining()), *column);
-  }
-
-  static Type FromValidated(std::span<const std::byte> encoded) noexcept {
-    Reader reader(encoded);
-    return ReadTrusted(reader);
-  }
-
-  static void SkipTrusted(Reader& reader) noexcept {
-    ReadTrusted(reader);
-  }
-
- private:
-  static Result<std::size_t> ReadCount(Reader& reader) noexcept {
+    std::size_t count = N;
     if constexpr (N == std::dynamic_extent) {
       auto length = reader.Read<std::uint32_t>();
       if (!length) {
         return std::unexpected(length.error());
       }
-      return *length;
+      count = *length;
+    }
+    auto consumed = context.Consume(count);
+    if (!consumed) {
+      return std::unexpected(consumed.error());
+    }
+    if constexpr (ViewTraits<T>::kFixedSize != 0) {
+      if (count > reader.remaining() / ViewTraits<T>::kFixedSize) {
+        return std::unexpected(
+            Error{ErrorCode::kTruncated, reader.absolute_position()});
+      }
+    }
+    if constexpr (ViewTraits<T>::kTrivial) {
+      auto bytes = reader.ReadBytes(count * ViewTraits<T>::kFixedSize);
+      if (!bytes) {
+        return std::unexpected(bytes.error());
+      }
     } else {
-      return N;
+      for (std::size_t index = 0; index < count; ++index) {
+        auto value = ViewTraits<T>::Read(reader, context);
+        if (!value) {
+          return std::unexpected(value.error());
+        }
+      }
+    }
+    const std::size_t size = encoded.size() - reader.remaining();
+    return Type(encoded.first(size), count, N == std::dynamic_extent);
+  }
+
+  static Type ReadTrusted(Reader& reader) noexcept {
+    const auto encoded = reader.remaining_bytes();
+    std::size_t count = N;
+    if constexpr (N == std::dynamic_extent) {
+      count = ViewTraits<std::uint32_t>::ReadTrusted(reader);
+    }
+    SkipElements(reader, count);
+    const std::size_t size = encoded.size() - reader.remaining();
+    return Type(encoded.first(size), count, N == std::dynamic_extent);
+  }
+
+  static Type FromValidated(std::span<const std::byte> encoded) noexcept {
+    std::size_t count = N;
+    if constexpr (N == std::dynamic_extent) {
+      Reader reader(encoded);
+      count = ViewTraits<std::uint32_t>::ReadTrusted(reader);
+    }
+    return Type(encoded, count, N == std::dynamic_extent);
+  }
+
+  static void SkipTrusted(Reader& reader) noexcept {
+    std::size_t count = N;
+    if constexpr (N == std::dynamic_extent) {
+      count = ViewTraits<std::uint32_t>::ReadTrusted(reader);
+    }
+    SkipElements(reader, count);
+  }
+
+ private:
+  static void SkipElements(Reader& reader, std::size_t count) noexcept {
+    if constexpr (ViewTraits<T>::kFixedSize != 0) {
+      AdvanceTrusted(reader, count * ViewTraits<T>::kFixedSize);
+    } else {
+      for (std::size_t index = 0; index < count; ++index) {
+        ViewTraits<T>::SkipTrusted(reader);
+      }
     }
   }
 };
@@ -4772,11 +4361,132 @@ template <typename T, std::size_t N>
 struct ViewTraits<std::array<T, N>> : SequenceViewTraits<T, N> {};
 
 template <typename Key, typename Value>
+struct MapEntryViewTraits {
+  using Type = std::pair<typename ViewTraits<Key>::Type,
+      typename ViewTraits<Value>::Type>;
+
+  static Type FromIndex(
+      std::span<const std::byte> bytes, ViewIndexRef index) noexcept {
+    Reader reader(bytes);
+    auto key = ViewTraits<Key>::ReadTrusted(reader);
+    return {key, MakeView<Value>(reader.remaining_bytes(), index)};
+  }
+
+  static Type ReadTrusted(Reader& reader) noexcept {
+    auto key = ViewTraits<Key>::ReadTrusted(reader);
+    auto value = ViewTraits<Value>::ReadTrusted(reader);
+    return {key, value};
+  }
+};
+
+}  // namespace bebop::internal
+
+namespace bebop {
+
+//! Validated map entries borrowed from encoded bytes
+//! The bytes must remain alive and unchanged while the view is used.
+template <typename Key, typename Value>
+class MapView {
+ public:
+  using key_type = typename internal::ViewTraits<Key>::Type;
+  using mapped_type = typename internal::ViewTraits<Value>::Type;
+  using value_type = std::pair<key_type, mapped_type>;
+  using Iterator =
+      internal::ViewIterator<internal::MapEntryViewTraits<Key, Value>>;
+
+  std::size_t size() const noexcept {
+    return count_;
+  }
+
+  bool empty() const noexcept {
+    return count_ == 0;
+  }
+
+  Iterator begin() const noexcept {
+    if (index_) {
+      return Iterator(encoded_, count_, index_);
+    }
+    return Iterator(encoded_.subspan(4), count_);
+  }
+
+  std::default_sentinel_t end() const noexcept {
+    return {};
+  }
+
+  //! Find a key using binary search when indexed, or a sequential scan
+  //! otherwise
+  std::optional<mapped_type> Find(const key_type& key) const noexcept {
+    if (index_) {
+      const auto order = index_.Order(count_);
+      const auto found =
+          std::ranges::lower_bound(order, key, {}, [&](std::size_t position) {
+            Reader reader(Entry(position));
+            return internal::ViewTraits<Key>::ReadTrusted(reader);
+          });
+      if (found == order.end()) {
+        return std::nullopt;
+      }
+      Reader reader(Entry(*found));
+      if (internal::ViewTraits<Key>::ReadTrusted(reader) != key) {
+        return std::nullopt;
+      }
+      return internal::MakeView<Value>(
+          reader.remaining_bytes(), index_.Child(*found));
+    }
+    Reader reader(encoded_.subspan(4));
+    for (std::size_t index = 0; index < count_; ++index) {
+      const auto candidate = internal::ViewTraits<Key>::ReadTrusted(reader);
+      if (candidate == key) {
+        return internal::ViewTraits<Value>::ReadTrusted(reader);
+      }
+      internal::ViewTraits<Value>::SkipTrusted(reader);
+    }
+    return std::nullopt;
+  }
+
+  //! Index this map and its nested variable-size values in caller-owned storage
+  //! Keep the storage and encoded bytes alive and unchanged with the view.
+  [[nodiscard]] Result<MapView> Index(
+      IndexBuffer& buffer, DecodeOptions options = {}) const noexcept;
+
+  //! Borrow the complete map encoding, including its entry count
+  std::span<const std::byte> encoded() const noexcept {
+    return encoded_;
+  }
+
+ private:
+  template <typename, typename>
+  friend struct internal::MapViewTraits;
+
+  template <typename, typename>
+  friend struct internal::MapIndexTraits;
+
+  MapView(std::span<const std::byte> encoded, std::size_t count) noexcept
+      : encoded_(encoded), count_(count) {
+  }
+
+  std::span<const std::byte> Entry(std::size_t position) const noexcept {
+    const auto offsets = index_.Offsets(count_ + 1);
+    return encoded_.subspan(
+        offsets[position], offsets[position + 1] - offsets[position]);
+  }
+
+  std::span<const std::byte> encoded_;
+  std::size_t count_;
+  internal::ViewIndexRef index_;
+};
+
+}  // namespace bebop
+
+namespace bebop::internal {
+
+template <typename Key, typename Value>
 struct MapViewTraits {
   using Type = MapView<Key, Value>;
   using KeyView = typename ViewTraits<Key>::Type;
-  static constexpr std::size_t kFixedSize = 0;
   static constexpr bool kTrivial = false;
+  static constexpr std::size_t kFixedSize = 0;
+  static constexpr std::size_t kMinSize = 4;
 
   static Result<Type> Read(Reader& reader, Traversal& context) noexcept {
     auto scope = context.Enter();
@@ -4784,53 +4494,123 @@ struct MapViewTraits {
       return std::unexpected(scope.error());
     }
     const auto encoded = reader.remaining_bytes();
-    auto columns = ReadMapColumns<Key, Value>(reader, context);
-    if (!columns) {
-      return std::unexpected(columns.error());
+    auto count = reader.Read<std::uint32_t>();
+    if (!count) {
+      return std::unexpected(count.error());
     }
+    auto consumed = context.Consume(*count);
+    if (!consumed) {
+      return std::unexpected(consumed.error());
+    }
+    constexpr auto entry_min_size =
+        ViewTraits<Key>::kMinSize + ViewTraits<Value>::kMinSize;
+    if constexpr (entry_min_size != 0) {
+      if (*count > reader.remaining() / entry_min_size) {
+        return std::unexpected(
+            Error{ErrorCode::kTruncated, reader.absolute_position()});
+      }
+    }
+    const std::size_t entries_start = reader.absolute_position();
     std::optional<KeyView> previous;
-    for (std::size_t index = 0; index < columns->keys.count; ++index) {
-      auto key_slot = columns->keys.SlotReader(index);
-      const auto offset = key_slot.absolute_position();
-      auto key = ReadViewSlot<Key>(key_slot, context);
+    bool sorted = true;
+    for (std::uint32_t index = 0; index < *count; ++index) {
+      const std::size_t offset = reader.absolute_position();
+      auto key = ViewTraits<Key>::Read(reader, context);
       if (!key) {
         return std::unexpected(key.error());
       }
-      auto order = CheckMapKey(previous, *key, offset);
-      if (!order) {
-        return std::unexpected(order.error());
-      }
-      previous = *key;
-      if constexpr (!ViewTraits<Value>::kTrivial) {
-        auto value_slot = columns->values.SlotReader(index);
-        auto value = ReadViewSlot<Value>(value_slot, context);
-        if (!value) {
-          return std::unexpected(value.error());
+      if (previous) {
+        if (*previous == *key) {
+          return std::unexpected(Error{ErrorCode::kDuplicateMapKey, offset});
+        }
+        if (*key < *previous) {
+          sorted = false;
         }
       }
+      previous = *key;
+      auto value = ViewTraits<Value>::Read(reader, context);
+      if (!value) {
+        return std::unexpected(value.error());
+      }
     }
-    return Type(encoded.first(encoded.size() - reader.remaining()), *columns);
+    const std::size_t size = encoded.size() - reader.remaining();
+    if (!sorted) {
+      auto unique = ValidateUniqueKeys(encoded.first(size).subspan(4),
+          *count,
+          entries_start,
+          context.scratch());
+      if (!unique) {
+        return std::unexpected(unique.error());
+      }
+    }
+    return Type(encoded.first(size), *count);
   }
 
   static Type ReadTrusted(Reader& reader) noexcept {
     const auto encoded = reader.remaining_bytes();
     const auto count = ViewTraits<std::uint32_t>::ReadTrusted(reader);
-    auto keys = ReadColumn(reader, count, WireStride<Key>, false);
-    auto values = ReadColumn(reader, count, WireStride<Value>, false);
-    if (!keys || !values) {
-      std::unreachable();
-    }
-    return Type(
-        encoded.first(encoded.size() - reader.remaining()), {*keys, *values});
+    SkipEntries(reader, count);
+    const auto size = encoded.size() - reader.remaining();
+    return Type(encoded.first(size), count);
   }
 
   static Type FromValidated(std::span<const std::byte> encoded) noexcept {
     Reader reader(encoded);
-    return ReadTrusted(reader);
+    const auto count = ViewTraits<std::uint32_t>::ReadTrusted(reader);
+    return Type(encoded, count);
   }
 
   static void SkipTrusted(Reader& reader) noexcept {
-    ReadTrusted(reader);
+    const auto count = ViewTraits<std::uint32_t>::ReadTrusted(reader);
+    SkipEntries(reader, count);
+  }
+
+ private:
+  static void SkipEntries(Reader& reader, std::size_t count) noexcept {
+    if constexpr (ViewTraits<Key>::kFixedSize != 0 &&
+                  ViewTraits<Value>::kFixedSize != 0) {
+      constexpr auto entry_size =
+          ViewTraits<Key>::kFixedSize + ViewTraits<Value>::kFixedSize;
+      AdvanceTrusted(reader, count * entry_size);
+    } else {
+      for (std::size_t index = 0; index < count; ++index) {
+        ViewTraits<Key>::SkipTrusted(reader);
+        ViewTraits<Value>::SkipTrusted(reader);
+      }
+    }
+  }
+
+ public:
+  static Result<void> ValidateUniqueKeys(std::span<const std::byte> entries,
+      std::size_t count,
+      std::size_t base_offset,
+      std::span<std::size_t> scratch) noexcept {
+    if (count > scratch.size()) {
+      return std::unexpected(Error{ErrorCode::kScratchTooSmall, base_offset});
+    }
+    auto offsets = scratch.first(count);
+    Reader reader(entries);
+    for (auto& offset : offsets) {
+      offset = reader.position();
+      ViewTraits<Key>::SkipTrusted(reader);
+      ViewTraits<Value>::SkipTrusted(reader);
+    }
+    auto key_at = [entries](std::size_t offset) {
+      Reader key_reader(entries.subspan(offset));
+      return ViewTraits<Key>::ReadTrusted(key_reader);
+    };
+    auto compare = [&key_at](std::size_t left, std::size_t right) {
+      return key_at(left) < key_at(right);
+    };
+    std::make_heap(offsets.begin(), offsets.end(), compare);
+    std::sort_heap(offsets.begin(), offsets.end(), compare);
+    for (std::size_t index = 1; index < offsets.size(); ++index) {
+      if (key_at(offsets[index - 1]) == key_at(offsets[index])) {
+        return std::unexpected(
+            Error{ErrorCode::kDuplicateMapKey, base_offset + offsets[index]});
+      }
+    }
+    return {};
   }
 };
 
@@ -4850,9 +4630,10 @@ struct ViewTraits<std::unordered_map<Key, Value, Hasher, Equal, Allocator>>
 template <typename Key,
     typename Value,
     typename Compare,
-    typename Keys,
-    typename Values>
-struct ViewTraits<std::flat_map<Key, Value, Compare, Keys, Values>>
+    typename KeyContainer,
+    typename ValueContainer>
+struct ViewTraits<
+    std::flat_map<Key, Value, Compare, KeyContainer, ValueContainer>>
     : MapViewTraits<Key, Value> {};
 #endif
 
@@ -4879,16 +4660,11 @@ class ValidationTraversal {
   }
 
   template <typename T>
-  Result<void> Visit(Reader& reader, bool bounded = false) {
+  Result<void> Visit(Reader& reader) {
     if constexpr (RecursiveValue<T>::value) {
       return stack.Push<ValidationFrame<T>>(reader);
     } else {
-      auto value = [&] {
-        if (bounded) {
-          return ReadViewSlot<T>(reader, context);
-        }
-        return ViewTraits<T>::Read(reader, context);
-      }();
+      auto value = ViewTraits<T>::Read(reader, context);
       if (!value) {
         return std::unexpected(value.error());
       }
@@ -4914,34 +4690,50 @@ struct ValidationFrame<T> {
   Result<void> Step(ValidationTraversal& machine,
       TraversalStack<ValidationTraversal>& stack) {
     if (!index) {
-      auto parsed = MessageIndex::Read(reader);
+      start = reader.absolute_position();
+      encoded = reader.remaining_bytes();
+      auto length = reader.Read<std::uint32_t>();
+      if (!length) {
+        return std::unexpected(length.error());
+      }
+      auto body = reader.ReadBytes(*length);
+      if (!body) {
+        return std::unexpected(body.error());
+      }
+      auto parsed = MessageIndex::Parse(
+          encoded.first(4 + static_cast<std::size_t>(*length)));
       if (!parsed) {
-        return std::unexpected(parsed.error());
+        auto error = parsed.error();
+        error.offset += start;
+        return std::unexpected(error);
       }
       index = *parsed;
       if (result != nullptr) {
         *result = *parsed;
       }
     }
-    if (field_reader.remaining() != 0) {
+    if (pending && field_reader.remaining() != 0) {
       return std::unexpected(
           Error{ErrorCode::kTrailingData, field_reader.absolute_position()});
     }
+    pending = false;
     if (next == kFieldCount) {
       stack.Pop();
       return {};
     }
     return VisitTraversalField(
         kFields, next++, [&](auto field) -> Result<void> {
-          auto slot = index->FieldReader(field.kTag);
-          if (!slot) {
+          auto bytes = index->Field(field.kTag);
+          if (!bytes) {
             return {};
           }
-          field_reader = *slot;
+          field_reader = Reader(*bytes,
+              start + static_cast<std::size_t>(bytes->data() - encoded.data()));
           using Storage =
               std::remove_cvref_t<decltype(field.Get(std::declval<T&>()))>;
           using Value = typename TraversalPayload<Storage>::Type;
-          return machine.Visit<Value>(field_reader, true);
+          pending = true;
+          return machine.Visit<Value>(field_reader);
         });
   }
 
@@ -4949,13 +4741,15 @@ struct ValidationFrame<T> {
   std::optional<MessageIndex>* result;
   Reader field_reader{{}};
   std::optional<MessageIndex> index;
+  std::span<const std::byte> encoded;
   std::size_t next = 0;
+  std::size_t start = 0;
+  bool pending = false;
 };
 
 template <RecursiveStruct T>
 struct ValidationFrame<T> {
   static constexpr auto& kFields = StructTraversal<T>::kFields;
-  static constexpr auto kSegments = StructTraversal<T>::kSegments;
   static constexpr std::size_t kFieldCount =
       std::tuple_size_v<std::remove_cvref_t<decltype(kFields)>>;
 
@@ -4964,44 +4758,18 @@ struct ValidationFrame<T> {
 
   Result<void> Step(ValidationTraversal& machine,
       TraversalStack<ValidationTraversal>& stack) {
-    if constexpr (kSegments != 0) {
-      if (next == 0) {
-        auto table = ReadSizedBoundaries(reader, kSegments);
-        if (!table) {
-          return std::unexpected(table.error());
-        }
-        boundaries = *table;
-      } else if (slot.remaining() != 0) {
-        return std::unexpected(
-            Error{ErrorCode::kTrailingData, slot.absolute_position()});
-      }
-    }
     if (next == kFieldCount) {
       stack.Pop();
       return {};
     }
-    const auto index = next++;
-    if constexpr (kSegments != 0) {
-      auto parsed = StructReader(boundaries, StructTraversal<T>::kSlots[index]);
-      if (!parsed) {
-        return std::unexpected(parsed.error());
-      }
-      slot = *parsed;
-    }
-    return VisitTraversalField(kFields, index, [&](auto field) {
+    return VisitTraversalField(kFields, next++, [&](auto field) {
       using Value =
           std::remove_cvref_t<decltype(field.Get(std::declval<T&>()))>;
-      if constexpr (kSegments != 0) {
-        return machine.Visit<Value>(slot, true);
-      } else {
-        return machine.Visit<Value>(reader);
-      }
+      return machine.Visit<Value>(reader);
     });
   }
 
   Reader& reader;
-  BoundaryTable boundaries;
-  Reader slot{{}};
   std::size_t next = 0;
 };
 
@@ -5040,6 +4808,10 @@ struct ValidationFrame<T> {
     auto tag = region.Read<std::uint8_t>();
     if (!tag) {
       return std::unexpected(tag.error());
+    }
+    if (*tag == 0) {
+      return std::unexpected(
+          Error{ErrorCode::kInvalidUnion, region.absolute_position() - 1});
     }
     const auto branch = static_cast<std::size_t>(
         std::find(kTags.begin(), kTags.end(), *tag) - kTags.begin());
@@ -5088,27 +4860,22 @@ struct SequenceValidationFrame {
       if (!consumed) {
         return consumed;
       }
-      auto parsed = ReadColumn(reader, count, WireStride<T>);
-      if (!parsed) {
-        return std::unexpected(parsed.error());
+      if constexpr (ViewTraits<T>::kMinSize != 0) {
+        if (count > reader.remaining() / ViewTraits<T>::kMinSize) {
+          return std::unexpected(
+              Error{ErrorCode::kTruncated, reader.absolute_position()});
+        }
       }
-      column = *parsed;
-    }
-    if (next != 0 && slot.remaining() != 0) {
-      return std::unexpected(
-          Error{ErrorCode::kTrailingData, slot.absolute_position()});
     }
     if (next == count) {
       stack.Pop();
       return {};
     }
-    slot = column.SlotReader(next++);
-    return machine.Visit<T>(slot, true);
+    ++next;
+    return machine.Visit<T>(reader);
   }
 
   Reader& reader;
-  Reader slot{{}};
-  BoundaryTable column;
   std::size_t count = 0;
   std::size_t next = 0;
   bool started = false;
@@ -5137,40 +4904,63 @@ struct MapValidationFrame {
       TraversalStack<ValidationTraversal>& stack) {
     if (!started) {
       started = true;
-      auto parsed = ReadMapColumns<Key, Value>(reader, machine.context);
-      if (!parsed) {
-        return std::unexpected(parsed.error());
+      auto length = reader.Read<std::uint32_t>();
+      if (!length) {
+        return std::unexpected(length.error());
       }
-      columns = *parsed;
+      count = *length;
+      auto consumed = machine.context.Consume(count);
+      if (!consumed) {
+        return consumed;
+      }
+      constexpr auto entry_min_size =
+          ViewTraits<Key>::kMinSize + ViewTraits<Value>::kMinSize;
+      if constexpr (entry_min_size != 0) {
+        if (count > reader.remaining() / entry_min_size) {
+          return std::unexpected(
+              Error{ErrorCode::kTruncated, reader.absolute_position()});
+        }
+      }
+      start = reader.absolute_position();
+      entries = reader.remaining_bytes();
     }
-    if (next != 0 && slot.remaining() != 0) {
-      return std::unexpected(
-          Error{ErrorCode::kTrailingData, slot.absolute_position()});
-    }
-    if (next == columns.keys.count) {
+    if (next == count) {
+      if (!sorted) {
+        const auto size = entries.size() - reader.remaining();
+        auto unique = MapViewTraits<Key, Value>::ValidateUniqueKeys(
+            entries.first(size), count, start, machine.context.scratch());
+        if (!unique) {
+          return unique;
+        }
+      }
       stack.Pop();
       return {};
     }
-    auto key_slot = columns.keys.SlotReader(next);
-    const auto offset = key_slot.absolute_position();
-    auto key = ReadViewSlot<Key>(key_slot, machine.context);
+    ++next;
+    const auto offset = reader.absolute_position();
+    auto key = ViewTraits<Key>::Read(reader, machine.context);
     if (!key) {
       return std::unexpected(key.error());
     }
-    auto order = CheckMapKey(previous, *key, offset);
-    if (!order) {
-      return order;
+    if (previous) {
+      if (*previous == *key) {
+        return std::unexpected(Error{ErrorCode::kDuplicateMapKey, offset});
+      }
+      if (*key < *previous) {
+        sorted = false;
+      }
     }
     previous = *key;
-    slot = columns.values.SlotReader(next++);
-    return machine.Visit<Value>(slot, true);
+    return machine.Visit<Value>(reader);
   }
 
   Reader& reader;
-  Reader slot{{}};
-  MapColumns columns;
+  std::span<const std::byte> entries;
   std::optional<KeyView> previous;
+  std::size_t start = 0;
+  std::size_t count = 0;
   std::size_t next = 0;
+  bool sorted = true;
   bool started = false;
 };
 
@@ -5240,16 +5030,25 @@ Result<MessageIndex> ValidateRecursiveMessage(
 
 namespace bebop {
 
-//! Validate a complete value and borrow its contents without allocating.
+//! Validate a complete value and borrow its contents without allocating
+//! The source must remain alive and unchanged while the returned view is used.
+//! Scratch holds temporary key offsets for maps with unsorted keys. An empty
+//! span uses 256 stack slots. Scratch can be reused as soon as this function
+//! returns.
 template <typename T>
 [[nodiscard]] Result<typename internal::ViewTraits<T>::Type> ParseView(
-    std::span<const std::byte> source, DecodeOptions options = {}) noexcept {
-  if (source.size() > options.max_bytes ||
-      source.size() > internal::kMaxWireSize) {
+    std::span<const std::byte> source,
+    DecodeOptions options = {},
+    std::span<std::size_t> scratch = {}) noexcept {
+  if (source.size() > options.max_bytes) {
     return std::unexpected(Error{ErrorCode::kOverflow});
   }
   Reader reader(source);
-  internal::Traversal context(options);
+  std::array<std::size_t, 256> local_scratch;
+  if (scratch.empty()) {
+    scratch = local_scratch;
+  }
+  internal::Traversal context(options, scratch);
   auto value = internal::ViewTraits<T>::Read(reader, context);
   if (!value) {
     return std::unexpected(value.error());
@@ -5259,6 +5058,534 @@ template <typename T>
         Error{ErrorCode::kTrailingData, reader.absolute_position()});
   }
   return value;
+}
+
+//! Storage for a packet's nested view indexes
+//! Reset invalidates all indexes built in this storage.
+class IndexBuffer {
+ public:
+  explicit IndexBuffer(std::span<std::size_t> storage) noexcept
+      : storage_(storage) {
+  }
+
+  std::size_t used() const noexcept {
+    return used_;
+  }
+
+  void Reset() noexcept {
+    used_ = 0;
+  }
+
+ private:
+  friend class internal::IndexTraversal;
+
+  template <typename Callback>
+  friend Result<internal::ViewIndexRef> internal::BuildViewIndex(
+      IndexBuffer& buffer, DecodeOptions options, Callback&& start) noexcept;
+
+  std::span<std::size_t> storage() const noexcept {
+    return storage_;
+  }
+
+  Result<std::size_t> Allocate(std::size_t count) noexcept {
+    if (count > storage_.size() - used_) {
+      return std::unexpected(Error{ErrorCode::kBufferTooSmall});
+    }
+    const auto position = used_;
+    used_ += count;
+    return position;
+  }
+
+  void Rewind(std::size_t position) noexcept {
+    used_ = position;
+  }
+
+  std::span<std::size_t> storage_;
+  std::size_t used_ = 0;
+};
+
+}  // namespace bebop
+
+namespace bebop::internal {
+
+template <typename T>
+struct IndexTraits {
+  static constexpr bool kEnabled = false;
+};
+
+template <typename T>
+typename ViewTraits<T>::Type MakeView(
+    std::span<const std::byte> encoded, ViewIndexRef index) noexcept {
+  if constexpr (IndexTraits<T>::kEnabled) {
+    return IndexTraits<T>::Make(encoded, index);
+  } else {
+    return ViewTraits<T>::FromValidated(encoded);
+  }
+}
+
+class IndexTraversal {
+ public:
+  IndexTraversal(IndexBuffer& buffer,
+      Traversal& context,
+      std::span<std::byte> scratch) noexcept
+      : buffer(buffer), context(context), stack(scratch, context) {
+  }
+
+  Result<std::size_t> Header() noexcept {
+    auto node = buffer.Allocate(3);
+    if (node) {
+      std::ranges::fill(buffer.storage().subspan(*node, 3), kNoIndex);
+    }
+    return node;
+  }
+
+  Result<std::span<std::size_t>> AllocateSlots(
+      std::size_t node, std::size_t member, std::size_t count) noexcept {
+    auto position = buffer.Allocate(count);
+    if (!position) {
+      return std::unexpected(position.error());
+    }
+    buffer.storage()[node + member] = *position - node;
+    auto slots = buffer.storage().subspan(*position, count);
+    if (member == 1) {
+      std::ranges::fill(slots, kNoIndex);
+    }
+    return slots;
+  }
+
+  std::span<std::size_t> Slots(
+      std::size_t node, std::size_t member, std::size_t count) noexcept {
+    return buffer.storage().subspan(
+        node + buffer.storage()[node + member], count);
+  }
+
+  template <typename T>
+  Result<std::size_t> Visit(std::span<const std::byte> encoded) {
+    if constexpr (!IndexTraits<T>::kEnabled) {
+      return kNoIndex;
+    } else {
+      auto node = Header();
+      if (!node) {
+        return node;
+      }
+      auto pushed = IndexTraits<T>::Push(*this, encoded, *node);
+      if (!pushed) {
+        return std::unexpected(pushed.error());
+      }
+      return *node;
+    }
+  }
+
+  IndexBuffer& buffer;
+  Traversal& context;
+  TraversalStack<IndexTraversal> stack;
+};
+
+template <typename Callback>
+Result<ViewIndexRef> BuildViewIndex(
+    IndexBuffer& buffer, DecodeOptions options, Callback&& start) noexcept {
+  const auto mark = buffer.used();
+  Traversal context(options);
+  auto result = WithTraversalStorage(
+      context, [&](std::span<std::byte> scratch) -> Result<ViewIndexRef> {
+        IndexTraversal machine(buffer, context, scratch);
+        auto node = start(machine);
+        if (!node) {
+          return std::unexpected(node.error());
+        }
+        auto indexed = machine.stack.Run(machine);
+        if (!indexed) {
+          return std::unexpected(indexed.error());
+        }
+        return ViewIndexRef{buffer.storage().data() + *node};
+      });
+  if (!result) {
+    buffer.Rewind(mark);
+  }
+  return result;
+}
+
+template <typename T>
+struct SequenceIndexFrame {
+  SequenceIndexFrame(ArrayView<T> array, std::size_t node) noexcept
+      : array(array),
+        node(node),
+        reader(array.Elements()),
+        prefix(array.encoded().size() - array.Elements().size()) {
+  }
+
+  Result<void> Step(
+      IndexTraversal& machine, TraversalStack<IndexTraversal>& stack) {
+    if (!initialized) {
+      if (array.size() == std::numeric_limits<std::size_t>::max()) {
+        return std::unexpected(Error{ErrorCode::kBufferTooSmall});
+      }
+      auto consumed = machine.context.Consume(array.size());
+      if (!consumed) {
+        return consumed;
+      }
+      auto offsets = machine.AllocateSlots(node, 0, array.size() + 1);
+      if (!offsets) {
+        return std::unexpected(offsets.error());
+      }
+      if constexpr (IndexTraits<T>::kEnabled) {
+        auto children = machine.AllocateSlots(node, 1, array.size());
+        if (!children) {
+          return std::unexpected(children.error());
+        }
+      }
+      (*offsets)[0] = prefix;
+      initialized = true;
+    }
+    auto offsets = machine.Slots(node, 0, array.size() + 1);
+    while (next < array.size()) {
+      const auto position = next++;
+      const auto start = reader.position();
+      ViewTraits<T>::SkipTrusted(reader);
+      offsets[position + 1] = prefix + reader.position();
+      if constexpr (IndexTraits<T>::kEnabled) {
+        auto child = machine.Visit<T>(
+            array.encoded().subspan(prefix + start, reader.position() - start));
+        if (!child) {
+          return std::unexpected(child.error());
+        }
+        machine.Slots(node, 1, array.size())[position] = *child - node;
+        return {};
+      }
+    }
+    stack.Pop();
+    return {};
+  }
+
+  ArrayView<T> array;
+  std::size_t node;
+  Reader reader;
+  std::size_t prefix;
+  std::size_t next = 0;
+  bool initialized = false;
+};
+
+template <typename T, std::size_t N>
+struct SequenceIndexTraits {
+  static constexpr bool kEnabled = N != 0 && ViewTraits<T>::kFixedSize == 0;
+  using Type = ArrayView<T>;
+
+  static Type Make(
+      std::span<const std::byte> encoded, ViewIndexRef index) noexcept {
+    if constexpr (N == std::dynamic_extent) {
+      auto view = ViewTraits<std::vector<T>>::FromValidated(encoded);
+      view.index_ = index;
+      return view;
+    } else {
+      auto view = ViewTraits<std::array<T, N>>::FromValidated(encoded);
+      view.index_ = index;
+      return view;
+    }
+  }
+
+  static Result<void> Push(IndexTraversal& machine,
+      std::span<const std::byte> encoded,
+      std::size_t node) {
+    if constexpr (N == std::dynamic_extent) {
+      return machine.stack.template Push<SequenceIndexFrame<T>>(
+          ViewTraits<std::vector<T>>::FromValidated(encoded), node);
+    } else {
+      return machine.stack.template Push<SequenceIndexFrame<T>>(
+          ViewTraits<std::array<T, N>>::FromValidated(encoded), node);
+    }
+  }
+};
+
+template <typename T, typename A>
+struct IndexTraits<std::vector<T, A>>
+    : SequenceIndexTraits<T, std::dynamic_extent> {};
+
+template <typename T, std::size_t N>
+struct IndexTraits<std::array<T, N>> : SequenceIndexTraits<T, N> {};
+
+template <typename Key, typename Value>
+struct MapIndexFrame {
+  MapIndexFrame(MapView<Key, Value> map, std::size_t node) noexcept
+      : map(map), node(node), reader(map.encoded()) {
+    AdvanceTrusted(reader, 4);
+  }
+
+  Result<void> Step(
+      IndexTraversal& machine, TraversalStack<IndexTraversal>& stack) {
+    if (!initialized) {
+      if (map.size() == std::numeric_limits<std::size_t>::max()) {
+        return std::unexpected(Error{ErrorCode::kBufferTooSmall});
+      }
+      auto consumed = machine.context.Consume(map.size());
+      if (!consumed) {
+        return consumed;
+      }
+      for (const auto& [member, count] :
+          {std::pair{std::size_t{0}, map.size() + 1},
+              std::pair{std::size_t{2}, map.size()}}) {
+        auto slots = machine.AllocateSlots(node, member, count);
+        if (!slots) {
+          return std::unexpected(slots.error());
+        }
+      }
+      if constexpr (IndexTraits<Value>::kEnabled) {
+        auto children = machine.AllocateSlots(node, 1, map.size());
+        if (!children) {
+          return std::unexpected(children.error());
+        }
+      }
+      machine.Slots(node, 0, map.size() + 1)[0] = 4;
+      initialized = true;
+    }
+    auto offsets = machine.Slots(node, 0, map.size() + 1);
+    while (next < map.size()) {
+      const auto position = next++;
+      ViewTraits<Key>::SkipTrusted(reader);
+      const auto start = reader.position();
+      ViewTraits<Value>::SkipTrusted(reader);
+      offsets[position + 1] = reader.position();
+      machine.Slots(node, 2, map.size())[position] = position;
+      if constexpr (IndexTraits<Value>::kEnabled) {
+        auto child = machine.Visit<Value>(
+            map.encoded().subspan(start, reader.position() - start));
+        if (!child) {
+          return std::unexpected(child.error());
+        }
+        machine.Slots(node, 1, map.size())[position] = *child - node;
+        return {};
+      }
+    }
+    std::ranges::sort(
+        machine.Slots(node, 2, map.size()), {}, [&](std::size_t position) {
+          Reader key(map.encoded().subspan(
+              offsets[position], offsets[position + 1] - offsets[position]));
+          return ViewTraits<Key>::ReadTrusted(key);
+        });
+    stack.Pop();
+    return {};
+  }
+
+  MapView<Key, Value> map;
+  std::size_t node;
+  Reader reader;
+  std::size_t next = 0;
+  bool initialized = false;
+};
+
+template <typename Key, typename Value>
+struct MapIndexTraits {
+  static constexpr bool kEnabled = true;
+  using Type = MapView<Key, Value>;
+
+  static Type Make(
+      std::span<const std::byte> encoded, ViewIndexRef index) noexcept {
+    auto view = ViewTraits<std::map<Key, Value>>::FromValidated(encoded);
+    view.index_ = index;
+    return view;
+  }
+
+  static Result<void> Push(IndexTraversal& machine,
+      std::span<const std::byte> encoded,
+      std::size_t node) {
+    return machine.stack.template Push<MapIndexFrame<Key, Value>>(
+        ViewTraits<std::map<Key, Value>>::FromValidated(encoded), node);
+  }
+};
+
+template <typename K, typename V, typename C, typename A>
+struct IndexTraits<std::map<K, V, C, A>> : MapIndexTraits<K, V> {};
+
+template <typename K, typename V, typename H, typename E, typename A>
+struct IndexTraits<std::unordered_map<K, V, H, E, A>> : MapIndexTraits<K, V> {};
+
+#if defined(__cpp_lib_flat_map) && __cpp_lib_flat_map >= 202207L
+template <typename K, typename V, typename C, typename Keys, typename Values>
+struct IndexTraits<std::flat_map<K, V, C, Keys, Values>>
+    : MapIndexTraits<K, V> {};
+#endif
+
+template <std::uint8_t Tag, typename T, bool Deprecated = false>
+struct IndexField {
+  using Value = T;
+  static constexpr auto kTag = Tag;
+  static constexpr bool kDeprecated = Deprecated;
+  static constexpr bool kHasIndex = !Deprecated && IndexTraits<T>::kEnabled;
+};
+
+template <typename Tuple, std::size_t... N>
+constexpr std::size_t IndexChildCount(std::index_sequence<N...>) {
+  return (std::size_t{0} + ... + std::tuple_element_t<N, Tuple>::kHasIndex);
+}
+
+template <typename T>
+struct RecordIndexFrame {
+  using Fields = std::remove_cvref_t<decltype(IndexRecordFields<T>::kFields)>;
+  static constexpr auto kCount = std::tuple_size_v<Fields>;
+  static constexpr auto kChildren =
+      IndexChildCount<Fields>(std::make_index_sequence<kCount>{});
+
+  RecordIndexFrame(
+      std::span<const std::byte> encoded, std::size_t node) noexcept
+      : encoded(encoded), node(node), reader(encoded) {
+  }
+
+  Result<void> Step(
+      IndexTraversal& machine, TraversalStack<IndexTraversal>& stack) {
+    if (!initialized) {
+      if constexpr (IndexRecordFields<T>::kMessage) {
+        auto parsed = MessageIndex::Parse(encoded);
+        if (!parsed) {
+          return std::unexpected(parsed.error());
+        }
+        message = *parsed;
+      } else if constexpr (!IndexRecordFields<T>::kUnion) {
+        auto offsets = machine.AllocateSlots(node, 0, kCount + 1);
+        if (!offsets) {
+          return std::unexpected(offsets.error());
+        }
+        (*offsets)[0] = 0;
+      }
+      auto children = machine.AllocateSlots(node, 1, kChildren);
+      if (!children) {
+        return std::unexpected(children.error());
+      }
+      initialized = true;
+    }
+    while (next < kCount) {
+      const auto position = next++;
+      bool pushed = false;
+      auto result = DispatchTraversalIndex<kCount>(
+          position, [&](auto index) -> Result<void> {
+            constexpr auto field_index = decltype(index)::value;
+            using Field = std::tuple_element_t<field_index, Fields>;
+            using Value = typename Field::Value;
+            std::optional<std::span<const std::byte>> bytes;
+            if constexpr (IndexRecordFields<T>::kMessage) {
+              if constexpr (!Field::kDeprecated) {
+                bytes = message->Field(Field::kTag);
+              }
+            } else if constexpr (IndexRecordFields<T>::kUnion) {
+              if (std::to_integer<std::uint8_t>(encoded[4]) == Field::kTag) {
+                bytes = encoded.subspan(5);
+              }
+            } else {
+              const auto start = reader.position();
+              ViewTraits<Value>::SkipTrusted(reader);
+              bytes = encoded.subspan(start, reader.position() - start);
+              auto offsets = machine.Slots(node, 0, kCount + 1);
+              offsets[position + 1] = reader.position();
+            }
+            if constexpr (Field::kHasIndex) {
+              constexpr auto slot = IndexChildCount<Fields>(
+                  std::make_index_sequence<field_index>{});
+              if (bytes) {
+                auto child = machine.Visit<Value>(*bytes);
+                if (!child) {
+                  return std::unexpected(child.error());
+                }
+                machine.Slots(node, 1, kChildren)[slot] = *child - node;
+                pushed = true;
+              }
+            }
+            return {};
+          });
+      if (!result) {
+        return result;
+      }
+      if (pushed) {
+        return {};
+      }
+    }
+    stack.Pop();
+    return {};
+  }
+
+  std::span<const std::byte> encoded;
+  std::size_t node;
+  Reader reader;
+  std::optional<MessageIndex> message;
+  std::size_t next = 0;
+  bool initialized = false;
+};
+
+template <typename T, std::size_t Position>
+auto ReadViewField(
+    std::span<const std::byte> encoded, ViewIndexRef index) noexcept {
+  using Fields = std::remove_cvref_t<decltype(IndexRecordFields<T>::kFields)>;
+  using Field = std::tuple_element_t<Position, Fields>;
+  constexpr auto slot =
+      IndexChildCount<Fields>(std::make_index_sequence<Position>{});
+  const auto offsets = index.Offsets(std::tuple_size_v<Fields> + 1);
+  const auto bytes = encoded.subspan(
+      offsets[Position], offsets[Position + 1] - offsets[Position]);
+  if constexpr (Field::kHasIndex) {
+    return MakeView<typename Field::Value>(bytes, index.Child(slot));
+  } else {
+    return MakeView<typename Field::Value>(bytes);
+  }
+}
+
+template <typename T>
+Result<typename ViewTraits<T>::Type> IndexView(
+    typename ViewTraits<T>::Type view,
+    IndexBuffer& buffer,
+    DecodeOptions options = {}) noexcept {
+  if (view.encoded().size() > options.max_bytes) {
+    return std::unexpected(Error{ErrorCode::kOverflow});
+  }
+  if constexpr (!IndexTraits<T>::kEnabled) {
+    return view;
+  } else {
+    auto index = BuildViewIndex(buffer, options, [&](IndexTraversal& machine) {
+      return machine.template Visit<T>(view.encoded());
+    });
+    if (!index) {
+      return std::unexpected(index.error());
+    }
+    return MakeView<T>(view.encoded(), *index);
+  }
+}
+
+}  // namespace bebop::internal
+
+namespace bebop {
+
+template <typename T>
+Result<ArrayView<T>> ArrayView<T>::Index(
+    IndexBuffer& buffer, DecodeOptions options) const noexcept {
+  if (encoded_.size() > options.max_bytes) {
+    return std::unexpected(Error{ErrorCode::kOverflow});
+  }
+  if constexpr (internal::ViewTraits<T>::kFixedSize != 0) {
+    return *this;
+  }
+  auto index = internal::BuildViewIndex(buffer,
+      options,
+      [&](internal::IndexTraversal& machine) -> Result<std::size_t> {
+        auto node = machine.Header();
+        if (!node) {
+          return node;
+        }
+        auto pushed =
+            machine.stack.template Push<internal::SequenceIndexFrame<T>>(
+                *this, *node);
+        if (!pushed) {
+          return std::unexpected(pushed.error());
+        }
+        return *node;
+      });
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  auto view = *this;
+  view.index_ = *index;
+  return view;
+}
+
+template <typename Key, typename Value>
+Result<MapView<Key, Value>> MapView<Key, Value>::Index(
+    IndexBuffer& buffer, DecodeOptions options) const noexcept {
+  return internal::IndexView<std::map<Key, Value>>(*this, buffer, options);
 }
 
 }  // namespace bebop

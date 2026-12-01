@@ -282,31 +282,41 @@ void RunStringLookup() {
   constexpr std::size_t count = 4096;
   constexpr std::array<std::string_view, 4> strings{
       "a", "short", "an entity with a variable length name", ""};
-  std::vector<std::string_view> values(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    values[i] = strings[i % strings.size()];
-  }
   std::vector<std::byte> storage(4 + count * 64);
   bebop::Writer writer(storage);
-  bebop::internal::Traversal context;
-  Check(bebop::Codec<decltype(values)>::Encode(writer, values, context)
-          .has_value());
-  using ViewType = std::vector<std::string>;
-  auto view = bebop::ParseView<ViewType>(writer.written());
+  Check(writer.Write(static_cast<std::uint32_t>(count)).has_value());
+  for (std::size_t index = 0; index < count; ++index) {
+    Check(writer.WriteString(strings[index % strings.size()]).has_value());
+  }
+  auto view = bebop::ParseView<std::vector<std::string>>(writer.written());
   Check(view.has_value());
+  std::vector<std::size_t> words(count + 4);
+  bebop::IndexBuffer buffer(words);
   std::printf("\n%zu variable-length strings\n", count);
-  Measure(
-      "cpp string array validate", writer.position(), 2048, [&](std::size_t) {
-        auto parsed = bebop::ParseView<ViewType>(writer.written());
-        Check(parsed.has_value());
-        KeepAlive(parsed->encoded().data());
-        return parsed->size();
-      });
-
+  Measure("cpp string index build", 0, 2048, [&](std::size_t) {
+    buffer.Reset();
+    auto indexed = view->Index(buffer);
+    Check(indexed.has_value());
+    KeepAlive(words.data());
+    return indexed->size();
+  });
+  buffer.Reset();
+  auto indexed = view->Index(buffer);
+  Check(indexed.has_value());
+  constexpr std::size_t iterations = 65536;
   std::size_t position = 0;
-  Measure("cpp string array lookup", 0, 65536, [&](std::size_t index) {
+  Measure("cpp string scan lookup", 0, iterations, [&](std::size_t index) {
     position = (position * 2654435761u + index) % count;
     auto value = view->At(position);
+    Check(value.has_value());
+    KeepAlive(value->data());
+    position += value->size();
+    return value->size();
+  });
+  position = 0;
+  Measure("cpp string index lookup", 0, iterations, [&](std::size_t index) {
+    position = (position * 2654435761u + index) % count;
+    auto value = indexed->At(position);
     Check(value.has_value());
     KeepAlive(value->data());
     position += value->size();
@@ -316,34 +326,44 @@ void RunStringLookup() {
 
 void RunMapLookup() {
   constexpr std::size_t count = 4096;
-  using Map = std::map<std::uint32_t, std::string>;
-  Map entries;
-  for (std::uint32_t key = 1; key <= count; ++key) {
-    entries.emplace(key, "entity name");
-  }
   std::vector<std::byte> storage(4 + count * 32);
   bebop::Writer writer(storage);
-  bebop::internal::Traversal context;
-  Check(bebop::Codec<Map>::Encode(writer, entries, context).has_value());
-  auto view = bebop::ParseView<Map>(writer.written());
+  Check(writer.Write(static_cast<std::uint32_t>(count)).has_value());
+  for (std::uint32_t index = 0; index < count; ++index) {
+    Check(writer.Write(static_cast<std::uint32_t>(count) - index).has_value());
+    Check(writer.WriteString("entity name").has_value());
+  }
+  std::vector<std::size_t> scratch(count);
+  auto view = bebop::ParseView<std::map<std::uint32_t, std::string>>(
+      writer.written(), {}, scratch);
   Check(view.has_value());
+  std::vector<std::size_t> words(count * 2 + 4);
+  bebop::IndexBuffer buffer(words);
   std::printf("\n%zu variable-length map entries\n", count);
-  Measure("cpp map validate", writer.position(), 2048, [&](std::size_t) {
-    auto parsed = bebop::ParseView<Map>(writer.written());
-    Check(parsed.has_value());
-    KeepAlive(parsed->encoded().data());
-    return parsed->size();
+  Measure("cpp map index build", 0, 256, [&](std::size_t) {
+    buffer.Reset();
+    auto cached = view->Index(buffer);
+    Check(cached.has_value());
+    KeepAlive(words.data());
+    return cached->size();
   });
-
+  buffer.Reset();
+  auto cached = view->Index(buffer);
+  Check(cached.has_value());
   std::size_t position = 0;
-  Measure("cpp map lookup", 0, 65536, [&](std::size_t index) {
-    position = (position * 2654435761u + index) % count;
-    auto value = view->Find(static_cast<std::uint32_t>(position + 1));
-    Check(value.has_value());
-    KeepAlive(value->data());
-    position += value->size();
-    return value->size();
-  });
+  auto measure = [&](const char* name, const auto& map) {
+    position = 0;
+    Measure(name, 0, 65536, [&](std::size_t index) {
+      position = (position * 2654435761u + index) % count;
+      auto value = map.Find(static_cast<std::uint32_t>(position + 1));
+      Check(value.has_value());
+      KeepAlive(value->data());
+      position += value->size();
+      return value->size();
+    });
+  };
+  measure("cpp map scan lookup", *view);
+  measure("cpp map index lookup", *cached);
 }
 
 void RunStructLookup() {
@@ -354,11 +374,19 @@ void RunStructLookup() {
   Check(encoded.has_value());
   auto view = bench::StringTableView::Parse(*encoded);
   Check(view.has_value());
+  std::vector<std::size_t> words(table.names.size() + 64);
+  bebop::IndexBuffer buffer(words);
+  auto cached = view->Index(buffer);
+  Check(cached.has_value());
   std::printf("\nStruct field after %zu strings\n", table.names.size());
-  Measure("cpp struct field lookup", 0, 65536, [&](std::size_t) {
-    KeepAlive(encoded->data());
-    return view->revision();
-  });
+  auto measure = [&](const char* name, const auto& record) {
+    Measure(name, 0, 65536, [&](std::size_t) {
+      KeepAlive(encoded->data());
+      return record.revision();
+    });
+  };
+  measure("cpp struct scan field", *view);
+  measure("cpp struct index field", *cached);
 }
 
 }  // namespace

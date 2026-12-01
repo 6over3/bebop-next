@@ -1,4 +1,3 @@
-#include <bebop_wire_codegen.h>
 #include <string.h>
 
 #include "map_decode.bb.h"
@@ -13,7 +12,7 @@ void test_map_allocation_failure(void);
 void test_nested_map_keys(void);
 
 static const uint8_t unique[] = {
-    20, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 11, 0, 0, 0, 22, 0, 0, 0,
+    2, 0, 0, 0, 1, 0, 0, 0, 11, 0, 0, 0, 2, 0, 0, 0, 22, 0, 0, 0,
 };
 
 void test_map_keys_must_be_unique(void)
@@ -69,7 +68,7 @@ void test_map_allocation_failure(void)
       BEBOP_RESULT_OOM,
       Map_decode_Immutable_decode(context, bebop_view(unique, sizeof(unique)), &immutable_value)
   );
-  const uint8_t empty[] = {4, 0, 0, 0, 0, 0, 0, 0};
+  const uint8_t empty[] = {0, 0, 0, 0};
   TEST_ASSERT_EQUAL(
       BEBOP_RESULT_OK,
       Map_decode_Mutable_decode(context, bebop_view(empty, sizeof(empty)), &mutable_value)
@@ -86,31 +85,17 @@ void test_nested_map_keys(void)
   TEST_ASSERT_NOT_NULL(writer);
   for (unsigned duplicate = 0; duplicate < 2; ++duplicate) {
     bebop_writer_reset(writer);
-    Bebop_BoundaryWriter record;
-    Bebop_BoundaryWriter outer_values;
-    Bebop_BoundaryWriter keys;
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_boundaries(writer, 1, &record));
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 1));
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 9));
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_boundaries(writer, 1, &outer_values));
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 2));
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_boundaries(writer, 2, &keys));
-    TEST_ASSERT_EQUAL(
-        BEBOP_RESULT_OK, bebop_writer_write_string_body(writer, bebop_string("first"))
-    );
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_mark_boundary(writer, &keys, 0));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_string(writer, bebop_string("first")));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 11));
     const char* second = "second";
     if (duplicate) {
       second = "first";
     }
-    TEST_ASSERT_EQUAL(
-        BEBOP_RESULT_OK, bebop_writer_write_string_body(writer, bebop_string(second))
-    );
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &keys));
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 11));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_string(writer, bebop_string(second)));
     TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(writer, 22));
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &outer_values));
-    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &record));
     Map_decode_Nested value = {0};
     const Bebop_Result result =
         Map_decode_Nested_decode(context, bebop_writer_view(writer), &value);

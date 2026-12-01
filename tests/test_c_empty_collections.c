@@ -10,7 +10,7 @@ void test_empty_record_views(void);
 
 void test_empty_records_round_trip(void)
 {
-  const uint8_t bytes[] = {8, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0};
+  const uint8_t bytes[] = {3, 0, 0, 0, 2, 0, 0, 0};
   const Bebop_View wire = bebop_view(bytes, sizeof(bytes));
   Bebop_Context* context = bebop_context_new(NULL);
   TEST_ASSERT_NOT_NULL(context);
@@ -32,7 +32,7 @@ void test_empty_records_round_trip(void)
 
 void test_empty_record_views(void)
 {
-  const uint8_t bytes[] = {8, 0, 0, 0, 4, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255};
+  const uint8_t bytes[] = {255, 255, 255, 255, 255, 255, 255, 255};
   const Bebop_View wire = bebop_view(bytes, sizeof(bytes));
   Empty_collections_Batch_View view;
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, Empty_collections_Batch_view(wire, &view));

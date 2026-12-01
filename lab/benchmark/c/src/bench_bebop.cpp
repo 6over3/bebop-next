@@ -1406,15 +1406,19 @@ static void init_view_samples()
   );
 
   const uint8_t unknown_tags[] = {1, 6};
-  Bebop_BoundaryWriter message;
+  const uint32_t unknown_offsets[] = {0, 8};
+  size_t length_position;
   bebop_writer_reset(g_writer);
-  BEBOP_CHECK(
-      bebop_writer_begin_message(g_writer, unknown_tags, 2, &message), "unknown message directory"
-  );
+  BEBOP_CHECK(bebop_writer_begin_length(g_writer, &length_position), "bebop_writer_begin_length");
+  const size_t unknown_payload_start = bebop_writer_length(g_writer);
   BEBOP_CHECK(bebop_writer_write_u64(g_writer, UINT64_C(0x1122334455667788)), "unknown id");
-  BEBOP_CHECK(bebop_writer_mark_boundary(g_writer, &message, 0), "unknown message boundary");
   BEBOP_CHECK(bebop_writer_write_byte(g_writer, 0xa5), "unknown field");
-  BEBOP_CHECK(bebop_writer_end_boundaries(g_writer, &message), "unknown message size");
+  BEBOP_CHECK(
+      bebop_writer_end_indexed_message(
+          g_writer, length_position, unknown_payload_start, unknown_tags, unknown_offsets, 2
+      ),
+      "unknown message index"
+  );
   output = bebop_writer_view(g_writer);
   buffer = output.data;
   length = output.length;

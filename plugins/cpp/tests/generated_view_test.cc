@@ -30,7 +30,8 @@ void WithoutAllocations(Body&& body) {
 static_assert(!std::is_default_constructible_v<game::EntityStateView>);
 static_assert(
     sizeof(game::EntityStateView) == sizeof(std::span<const std::byte>));
-static_assert(sizeof(game::WorldSnapshotView) == sizeof(bebop::MessageIndex));
+static_assert(sizeof(game::WorldSnapshotView) ==
+              sizeof(bebop::MessageIndex) + sizeof(const std::size_t*));
 
 void CheckSnapshot() {
   game::WorldSnapshot snapshot;
@@ -70,15 +71,36 @@ void CheckSnapshot() {
     Check(events && events->size() == 2);
     Check(std::get<0>(events->At(0)->value()).id() == 19);
     Check(std::get<4>(events->At(1)->value()).text() == "ready");
-    const auto grids = view->grids();
+    std::array<std::size_t, 512> event_offsets;
+    bebop::IndexBuffer event_offsets_buffer(event_offsets);
+    auto indexed_events = events->Index(event_offsets_buffer);
+    Check(indexed_events.has_value());
+    Check(std::get<4>(indexed_events->At(1)->value()).text() == "ready");
+    Check(std::get<0>(indexed_events->At(0)->value()).id() == 19);
+    std::array<std::size_t, 512> grid_offsets;
+    bebop::IndexBuffer grid_offsets_buffer(grid_offsets);
+    auto indexed_grids = view->grids()->Index(grid_offsets_buffer);
+    Check(indexed_grids && indexed_grids->At(0)->Find(19)->id() == 19);
+    std::array<std::size_t, 512> words;
+    bebop::IndexBuffer buffer(words);
+    auto cached = view->Index(buffer);
+    static_assert(std::same_as<decltype(view), decltype(cached)>);
+    Check(cached && cached->tick() == snapshot.tick);
+    Check(cached->metadata()->label() == snapshot.metadata->label());
+    Check(cached->tables()->Find("living")->Find(19)->id() == 19);
+    Check(cached->grids()->At(0)->Find(19)->position().At(2) == 3.0f);
+    Check(cached->names()->Find("two") == std::string_view("\x80\xff", 2));
+    Check(std::get<4>(cached->events()->At(1)->value()).text() == "ready");
+    const auto grids = cached->grids();
     Check(grids.has_value());
     for (auto grid : *grids) {
       Check(grid.Find(19)->id() == 19);
     }
-    Check(!view->class_id());
-    auto limited =
-        game::WorldSnapshotView::Parse(*encoded, {.max_elements = 1});
+    Check(!cached->class_id());
+    const auto used = buffer.used();
+    auto limited = view->Index(buffer, {.max_elements = 1});
     Check(!limited && limited.error().code == bebop::ErrorCode::kElementLimit);
+    Check(buffer.used() == used && cached->names()->Find("one") == "value");
   });
   for (std::size_t size = 0; size < encoded->size(); ++size) {
     Check(!game::WorldSnapshotView::Parse(std::span(*encoded).first(size)));
@@ -99,14 +121,19 @@ void CheckVariableStruct() {
   WithoutAllocations([&] {
     auto view = game::InventoryView::Parse(*encoded);
     Check(view && view->revision() == 91);
+    std::array<std::size_t, 256> words;
+    bebop::IndexBuffer buffer(words);
+    auto cached = view->Index(buffer);
+    static_assert(std::same_as<decltype(view), decltype(cached)>);
+    Check(cached.has_value());
     for (int repeat = 0; repeat < 100; ++repeat) {
-      Check(view->description() == "equipment");
-      Check(view->tags().At(1) == "rare");
-      Check(view->slots().At(0)->Find(42)->At(1) == "shield");
-      Check(view->slots().At(1)->Find(7)->At(0) == "potion");
-      Check(view->revision() == 91);
+      Check(cached->description() == "equipment");
+      Check(cached->tags().At(1) == "rare");
+      Check(cached->slots().At(0)->Find(42)->At(1) == "shield");
+      Check(cached->slots().At(1)->Find(7)->At(0) == "potion");
+      Check(cached->revision() == 91);
     }
-    for (auto slots : view->slots()) {
+    for (auto slots : cached->slots()) {
       for (auto [key, names] : slots) {
         Check(key == 42 || key == 7);
         Check(!names.At(0)->empty());
@@ -132,11 +159,15 @@ void CheckNestedAndEmpty() {
   WithoutAllocations([&] {
     Check(game::EmptyView::Parse({}).has_value());
     auto view = game::EmptyMessageView::Parse(*empty_message);
-    Check(view && view->encoded().size() == 6);
+    Check(view && view->encoded().size() == 5);
     auto empty_records = bebop::ParseView<std::array<game::Empty, 3>>({});
     Check(empty_records.has_value());
-    Check(empty_records->size() == 3);
-    Check(empty_records->At(2)->encoded().empty());
+    std::array<std::size_t, 8> words;
+    bebop::IndexBuffer buffer(words);
+    auto indexed = empty_records->Index(buffer);
+    Check(indexed && indexed->size() == 3);
+    Check(indexed->At(2)->encoded().empty());
+    Check(buffer.used() == 7);
   });
 }
 
@@ -173,22 +204,22 @@ void CheckUnions() {
 void CheckFieldValidation() {
   std::array<std::byte, 128> storage;
   const std::array<std::uint8_t, 1> tags{1};
+  const std::array<std::uint32_t, 1> offsets{0};
   bebop::Writer writer(storage);
-  auto message = bebop::internal::BeginMessage(writer, tags);
-  Check(message.has_value());
+  Check(writer.Write(std::uint32_t{0}).has_value());
   Check(writer.Write(std::uint8_t{7}).has_value());
-  Check(message->Finish(writer).has_value());
+  Check(bebop::FinishMessage(writer, 0, tags, offsets).has_value());
   auto bad_field = game::WorldSnapshotView::Parse(writer.written());
   Check(!bad_field && bad_field.error().code == bebop::ErrorCode::kTruncated);
 
   bebop::Writer unknown(storage);
-  const std::array<std::uint8_t, 2> unknown_tags{1, 250};
-  auto unknown_message = bebop::internal::BeginMessage(unknown, unknown_tags);
-  Check(unknown_message.has_value());
+  Check(unknown.Write(std::uint32_t{0}).has_value());
   Check(unknown.Write(std::uint32_t{42}).has_value());
-  Check(unknown_message->Mark(unknown, 1).has_value());
   Check(unknown.Write(std::uint8_t{0xff}).has_value());
-  Check(unknown_message->Finish(unknown).has_value());
+  const std::array<std::uint8_t, 2> unknown_tags{1, 250};
+  const std::array<std::uint32_t, 2> unknown_offsets{0, 4};
+  Check(bebop::FinishMessage(unknown, 0, unknown_tags, unknown_offsets)
+          .has_value());
   auto valid = game::WorldSnapshotView::Parse(unknown.written());
   Check(valid && valid->tick() == 42u);
 }

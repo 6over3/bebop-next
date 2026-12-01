@@ -53,7 +53,9 @@ void test_writer_buffer_management(void);
 void test_message_length(void);
 void test_length_prefix(void);
 void test_indexed_message_views(void);
-void test_boundary_table(void);
+void test_indexed_message_directory_layouts(void);
+void test_indexed_message_boundaries(void);
+void test_indexed_message_rejects_invalid_writes(void);
 void test_indexed_message_rejects_malformed_indexes(void);
 void test_utility_functions(void);
 void test_array_views(void);
@@ -813,137 +815,427 @@ void test_length_prefix(void)
   bebop_context_free(ctx);
 }
 
+static Bebop_Result _test_write_indexed_message(
+    Bebop_Writer* writer,
+    const uint8_t* tags,
+    const uint32_t* field_lengths,
+    uint8_t field_count,
+    Bebop_View* encoded
+)
+{
+  uint32_t offsets[UINT8_MAX];
+  size_t length_position;
+  bebop_writer_reset(writer);
+  Bebop_Result result = bebop_writer_begin_length(writer, &length_position);
+  if (result != BEBOP_RESULT_OK) {
+    return result;
+  }
+  const size_t payload_start = bebop_writer_length(writer);
+  for (uint16_t i = 0; i < field_count; i++) {
+    offsets[i] = (uint32_t)(bebop_writer_length(writer) - payload_start);
+    for (uint32_t j = 0; j < field_lengths[i]; j++) {
+      result = bebop_writer_write_byte(writer, (uint8_t)(tags[i] + j));
+      if (result != BEBOP_RESULT_OK) {
+        return result;
+      }
+    }
+  }
+  result = bebop_writer_end_indexed_message(
+      writer, length_position, payload_start, tags, offsets, field_count
+  );
+  if (result != BEBOP_RESULT_OK) {
+    return result;
+  }
+  *encoded = bebop_writer_view(writer);
+  return BEBOP_RESULT_OK;
+}
+
 void test_indexed_message_views(void)
 {
-  const uint8_t expected[] = {
-      5, 0, 0, 0, 2, 1, 0, 0x81, 0, 0, 0, 4, 0, 0, 0, 'A', 'd', 'a', 0, 0,
-  };
-  const uint8_t tags[] = {1, 8};
   Bebop_Context* ctx = _test_ctx_new();
-  Bebop_Writer* writer = bebop_context_writer(ctx, 0);
+  Bebop_Writer* writer;
+  writer = bebop_context_writer(ctx, 0);
   TEST_ASSERT_NOT_NULL(writer);
-  Bebop_BoundaryWriter table;
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_message(writer, tags, 2, &table));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_string_body(writer, bebop_string("Ada")));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_mark_boundary(writer, &table, 0));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_bool(writer, false));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &table));
-  Bebop_View encoded = bebop_writer_view(writer);
-  TEST_ASSERT_EQUAL(sizeof(expected), encoded.length);
-  TEST_ASSERT_EQUAL_MEMORY(expected, encoded.data, sizeof(expected));
+
+  const uint8_t tags[] = {1, 33, 65, 200};
+  const uint32_t lengths[] = {300, 0, 3, 1};
+  uint32_t offsets[4];
+  size_t length_position;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_length(writer, &length_position));
+  const size_t payload_start = bebop_writer_length(writer);
+  for (uint8_t i = 0; i < 4; i++) {
+    offsets[i] = (uint32_t)(bebop_writer_length(writer) - payload_start);
+    for (uint32_t j = 0; j < lengths[i]; j++) {
+      TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(writer, (uint8_t)(tags[i] + j)));
+    }
+  }
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK,
+      bebop_writer_end_indexed_message(writer, length_position, payload_start, tags, offsets, 4)
+  );
+
+  const Bebop_View buffer_view = bebop_writer_view(writer);
+  const uint8_t* buffer = buffer_view.data;
+  size_t encoded_length = buffer_view.length;
+  TEST_ASSERT_EQUAL(encoded_length, bebop_indexed_message_size(304, tags, 4));
 
   Bebop_MessageIndex index;
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
-  TEST_ASSERT_EQUAL_UINT32(2, index.fields.count);
-  Bebop_View slot;
-  bool present;
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_field(&index, 1, &slot, &present));
-  TEST_ASSERT_TRUE(present);
-  TEST_ASSERT_EQUAL_PTR(encoded.data + 15, slot.data);
-  TEST_ASSERT_EQUAL(4, slot.length);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_field(&index, 8, &slot, &present));
-  TEST_ASSERT_TRUE(present);
-  TEST_ASSERT_EQUAL(1, slot.length);
-  TEST_ASSERT_EQUAL_UINT8(0, slot.data[0]);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_field(&index, 2, &slot, &present));
-  TEST_ASSERT_FALSE(present);
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_message_index_init(&index, (Bebop_View) {buffer, encoded_length})
+  );
+  TEST_ASSERT_EQUAL(4, index.field_count);
+  TEST_ASSERT_EQUAL(2, index.offset_width);
 
-  bebop_writer_reset(writer);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_message(writer, NULL, 0, &table));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &table));
-  encoded = bebop_writer_view(writer);
-  TEST_ASSERT_EQUAL(6, encoded.length);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
-  TEST_ASSERT_EQUAL_UINT32(0, index.fields.count);
-
-  const uint8_t sparse[] = {32, 33, 255};
-  bebop_writer_reset(writer);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_message(writer, sparse, 3, &table));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_mark_boundary(writer, &table, 0));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_mark_boundary(writer, &table, 1));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &table));
-  encoded = bebop_writer_view(writer);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
-  TEST_ASSERT_EQUAL_UINT8(0x83, index.block_mask);
-  Bebop_MessageFieldIterator iterator;
-  bebop_message_field_iterator_init(&iterator, &index);
-  for (size_t i = 0; i < sizeof(sparse); ++i) {
-    uint8_t tag;
+  for (uint8_t i = 0; i < 4; i++) {
+    Bebop_View field;
+    bool present;
     TEST_ASSERT_EQUAL(
-        BEBOP_RESULT_OK, bebop_message_field_iterator_next(&iterator, &tag, &slot, &present)
+        BEBOP_RESULT_OK, bebop_message_index_field(&index, tags[i], &field, &present)
     );
     TEST_ASSERT_TRUE(present);
-    TEST_ASSERT_EQUAL_UINT8(sparse[i], tag);
-    TEST_ASSERT_EQUAL(0, slot.length);
+    TEST_ASSERT_EQUAL(lengths[i], field.length);
+    if (field.length != 0) {
+      TEST_ASSERT_EQUAL_UINT8(tags[i], field.data[0]);
+    }
   }
-  uint8_t tag;
-  TEST_ASSERT_EQUAL(
-      BEBOP_RESULT_OK, bebop_message_field_iterator_next(&iterator, &tag, &slot, &present)
-  );
+
+  Bebop_MessageFieldIterator fields;
+  bebop_message_field_iterator_init(&fields, &index);
+  for (uint8_t i = 0; i < 4; i++) {
+    uint8_t tag;
+    Bebop_View field;
+    bool has_field;
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, bebop_message_field_iterator_next(&fields, &tag, &field, &has_field)
+    );
+    TEST_ASSERT_TRUE(has_field);
+    TEST_ASSERT_EQUAL_UINT8(tags[i], tag);
+    TEST_ASSERT_EQUAL(lengths[i], field.length);
+  }
+  {
+    uint8_t tag;
+    Bebop_View field;
+    bool has_field;
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, bebop_message_field_iterator_next(&fields, &tag, &field, &has_field)
+    );
+    TEST_ASSERT_FALSE(has_field);
+  }
+
+  Bebop_View missing;
+  bool present;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_field(&index, 2, &missing, &present));
   TEST_ASSERT_FALSE(present);
+  TEST_ASSERT_EQUAL(0, missing.length);
+
+  Bebop_Reader reader;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_reader_init(&reader, ctx, bebop_view(buffer, encoded_length))
+  );
+  Bebop_MessageIndex reader_index;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_read_message_index(&reader, &reader_index));
+  TEST_ASSERT_EQUAL(0, bebop_reader_remaining(&reader));
+
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_reader_init(&reader, ctx, bebop_view(buffer, encoded_length - 1))
+  );
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED, bebop_reader_begin_message_index(&reader, &reader_index)
+  );
+  TEST_ASSERT_EQUAL(encoded_length - 1, bebop_reader_remaining(&reader));
+
+  uint8_t* malformed = bebop_context_alloc(ctx, encoded_length);
+  TEST_ASSERT_NOT_NULL(malformed);
+  memcpy(malformed, buffer, encoded_length);
+  malformed[encoded_length - 1] |= 0x80;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED,
+      bebop_message_index_init(&index, bebop_view(malformed, encoded_length))
+  );
+
+  bebop_writer_reset(writer);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_length(writer, &length_position));
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK,
+      bebop_writer_end_indexed_message(
+          writer, length_position, bebop_writer_length(writer), NULL, NULL, 0
+      )
+  );
+  const Bebop_View empty = bebop_writer_view(writer);
+  buffer = empty.data;
+  encoded_length = empty.length;
+  TEST_ASSERT_EQUAL(5, encoded_length);
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_message_index_init(&index, (Bebop_View) {buffer, encoded_length})
+  );
+  TEST_ASSERT_EQUAL(0, index.field_count);
+
   bebop_context_free(ctx);
 }
 
-void test_boundary_table(void)
+void test_indexed_message_directory_layouts(void)
 {
-  const uint8_t expected[] = {4, 0, 0, 0, 4, 0, 0, 0, 'a', 0, 'b', 0};
-  Bebop_Context* ctx = _test_ctx_new();
-  Bebop_Writer* writer = bebop_context_writer(ctx, 1);
-  TEST_ASSERT_NOT_NULL(writer);
-  Bebop_BoundaryWriter write;
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_boundaries(writer, 2, &write));
-  TEST_ASSERT_EQUAL(
-      BEBOP_RESULT_OK, bebop_writer_write_string_body(writer, (Bebop_String) {"a\0b", 3})
-  );
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_mark_boundary(writer, &write, 0));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_end_boundaries(writer, &write));
-  const Bebop_View bytes = bebop_writer_view(writer);
-  TEST_ASSERT_EQUAL(sizeof(expected), bytes.length);
-  TEST_ASSERT_EQUAL_MEMORY(expected, bytes.data, sizeof(expected));
+  typedef struct {
+    uint8_t tags[4];
+    uint8_t count;
+    uint8_t kind;
+  } LayoutCase;
 
-  Bebop_Reader reader;
-  Bebop_BoundaryTable table;
-  Bebop_View slot;
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_init(&reader, ctx, bytes));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_read_boundaries(&reader, 2, &table));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_boundary_table_validate(&table));
-  TEST_ASSERT_EQUAL(0, bebop_reader_remaining(&reader));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_boundary_table_at(&table, 0, &slot));
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_init(&reader, ctx, slot));
-  Bebop_String decoded;
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_read_string_body(&reader, &decoded));
-  TEST_ASSERT_EQUAL(3, decoded.length);
-  TEST_ASSERT_EQUAL_PTR(bytes.data + 8, decoded.data);
-  TEST_ASSERT_EQUAL_MEMORY("a\0b", decoded.data, 3);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_boundary_table_at(&table, 1, &slot));
-  TEST_ASSERT_EQUAL(0, slot.length);
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_INVALID, bebop_boundary_table_at(&table, 2, &slot));
+  static const LayoutCase cases[] = {
+      {{0}, 0, BEBOP_MESSAGE_DIRECTORY_EMPTY},
+      {{200}, 1, BEBOP_MESSAGE_DIRECTORY_TINY1},
+      {{9, 200}, 2, BEBOP_MESSAGE_DIRECTORY_TINY2},
+      {{9, 17, 200}, 3, BEBOP_MESSAGE_DIRECTORY_TINY3},
+      {{1, 8}, 2, BEBOP_MESSAGE_DIRECTORY_MASK8},
+      {{1, 9}, 2, BEBOP_MESSAGE_DIRECTORY_MASK16},
+      {{1, 9, 17, 32}, 4, BEBOP_MESSAGE_DIRECTORY_MASK32},
+      {{1, 33, 65, 200}, 4, BEBOP_MESSAGE_DIRECTORY_BLOCKS},
+  };
+
+  Bebop_Context* ctx = _test_ctx_new();
+  Bebop_Writer* writer;
+  writer = bebop_context_writer(ctx, 0);
+  TEST_ASSERT_NOT_NULL(writer);
+
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    uint32_t lengths[4] = {1, 1, 1, 1};
+    Bebop_View encoded;
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK,
+        _test_write_indexed_message(
+            writer, cases[i].count == 0 ? NULL : cases[i].tags, lengths, cases[i].count, &encoded
+        )
+    );
+
+    Bebop_MessageIndex index;
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
+    TEST_ASSERT_EQUAL_UINT8(cases[i].kind, index.directory_kind);
+    TEST_ASSERT_EQUAL_UINT8(cases[i].count, index.field_count);
+    TEST_ASSERT_EQUAL(
+        encoded.length, bebop_indexed_message_size(cases[i].count, cases[i].tags, cases[i].count)
+    );
+
+    Bebop_MessageFieldIterator fields;
+    bebop_message_field_iterator_init(&fields, &index);
+    for (uint8_t field_index = 0; field_index < cases[i].count; field_index++) {
+      uint8_t tag;
+      Bebop_View field;
+      bool present;
+      TEST_ASSERT_EQUAL(
+          BEBOP_RESULT_OK, bebop_message_field_iterator_next(&fields, &tag, &field, &present)
+      );
+      TEST_ASSERT_TRUE(present);
+      TEST_ASSERT_EQUAL_UINT8(cases[i].tags[field_index], tag);
+      TEST_ASSERT_EQUAL(1, field.length);
+
+      Bebop_View selected;
+      TEST_ASSERT_EQUAL(
+          BEBOP_RESULT_OK, bebop_message_index_field_at(&index, field_index, &selected)
+      );
+      TEST_ASSERT_EQUAL_PTR(field.data, selected.data);
+      TEST_ASSERT_EQUAL(field.length, selected.length);
+    }
+    uint8_t tag;
+    Bebop_View field;
+    bool present;
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, bebop_message_field_iterator_next(&fields, &tag, &field, &present)
+    );
+    TEST_ASSERT_FALSE(present);
+  }
+
+  bebop_context_free(ctx);
+}
+
+void test_indexed_message_boundaries(void)
+{
+  static const struct {
+    uint32_t payload_size;
+    uint8_t width;
+  } width_cases[] = {
+      {255, 1},
+      {256, 2},
+      {65535, 2},
+      {65536, 4},
+  };
+
+  const uint8_t tag[] = {1};
+
+  Bebop_Context* ctx = _test_ctx_new();
+  Bebop_Writer* writer;
+  writer = bebop_context_writer(ctx, 0);
+  TEST_ASSERT_NOT_NULL(writer);
+
+  for (size_t i = 0; i < sizeof(width_cases) / sizeof(width_cases[0]); i++) {
+    const uint32_t lengths[] = {width_cases[i].payload_size};
+    Bebop_View encoded;
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, _test_write_indexed_message(writer, tag, lengths, 1, &encoded)
+    );
+    Bebop_MessageIndex index;
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
+    TEST_ASSERT_EQUAL_UINT8(width_cases[i].width, index.offset_width);
+    Bebop_View field;
+    bool present;
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_field(&index, 1, &field, &present));
+    TEST_ASSERT_TRUE(present);
+    TEST_ASSERT_EQUAL(width_cases[i].payload_size, field.length);
+  }
+
+  const uint8_t zero_tags[] = {1, 2, 3};
+  const uint32_t zero_lengths[] = {0, 0, 1};
+  Bebop_View encoded;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, _test_write_indexed_message(writer, zero_tags, zero_lengths, 3, &encoded)
+  );
+  Bebop_MessageIndex index;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
+  for (uint8_t i = 0; i < 3; i++) {
+    Bebop_View field;
+    bool present;
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, bebop_message_index_field(&index, zero_tags[i], &field, &present)
+    );
+    TEST_ASSERT_TRUE(present);
+    TEST_ASSERT_EQUAL(zero_lengths[i], field.length);
+  }
+
+  bebop_context_free(ctx);
+}
+
+void test_indexed_message_rejects_invalid_writes(void)
+{
+  const uint8_t valid_tags[] = {1, 2, 3};
+  const uint8_t zero_tag[] = {0};
+  const uint8_t duplicate_tags[] = {1, 1};
+  const uint8_t descending_tags[] = {2, 1};
+  TEST_ASSERT_EQUAL(SIZE_MAX, bebop_indexed_message_size(0, NULL, 1));
+  TEST_ASSERT_EQUAL(SIZE_MAX, bebop_indexed_message_size(0, zero_tag, 1));
+  TEST_ASSERT_EQUAL(SIZE_MAX, bebop_indexed_message_size(0, duplicate_tags, 2));
+  TEST_ASSERT_EQUAL(SIZE_MAX, bebop_indexed_message_size(0, descending_tags, 2));
+
+  Bebop_Context* ctx = _test_ctx_new();
+  Bebop_Writer* writer;
+  writer = bebop_context_writer(ctx, 0);
+  TEST_ASSERT_NOT_NULL(writer);
+  size_t length_position;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_begin_length(writer, &length_position));
+  const size_t payload_start = bebop_writer_length(writer);
+  for (uint8_t i = 0; i < 4; i++) {
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(writer, i));
+  }
+
+  const uint32_t nonzero_first[] = {1, 2, 3};
+  const uint32_t descending_offsets[] = {0, 3, 2};
+  const uint32_t past_payload[] = {0, 2, 5};
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_INVALID,
+      bebop_writer_end_indexed_message(
+          writer, length_position, payload_start, valid_tags, nonzero_first, 3
+      )
+  );
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_INVALID,
+      bebop_writer_end_indexed_message(
+          writer, length_position, payload_start, valid_tags, descending_offsets, 3
+      )
+  );
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_INVALID,
+      bebop_writer_end_indexed_message(
+          writer, length_position, payload_start, valid_tags, past_payload, 3
+      )
+  );
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_INVALID,
+      bebop_writer_end_indexed_message(
+          writer, length_position, payload_start, duplicate_tags, descending_offsets, 2
+      )
+  );
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_INVALID,
+      bebop_writer_end_indexed_message(writer, length_position, payload_start, NULL, NULL, 0)
+  );
+
   bebop_context_free(ctx);
 }
 
 void test_indexed_message_rejects_malformed_indexes(void)
 {
-  uint8_t bytes[] = {
-      5, 0, 0, 0, 2, 1, 0, 0x81, 0, 0, 0, 4, 0, 0, 0, 'A', 'd', 'a', 0, 0,
-  };
+  Bebop_Context* ctx = _test_ctx_new();
+  Bebop_Writer* writer;
+  writer = bebop_context_writer(ctx, 0);
+  TEST_ASSERT_NOT_NULL(writer);
+
+  const uint8_t tiny_tags[] = {9, 200};
+  const uint32_t tiny_lengths[] = {1, 1};
+  Bebop_View encoded;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, _test_write_indexed_message(writer, tiny_tags, tiny_lengths, 2, &encoded)
+  );
   Bebop_MessageIndex index;
-  for (size_t length = 0; length < sizeof(bytes); ++length) {
-    TEST_ASSERT_EQUAL(
-        BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, bebop_view(bytes, length))
-    );
-  }
-  const Bebop_View encoded = bebop_view(bytes, sizeof(bytes));
-  bytes[6] = 1;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
+  const size_t directory_offset = (size_t)(index.directory - encoded.data);
+  const size_t boundary_offset = (size_t)(index.boundaries - encoded.data);
+  uint8_t* bytes = bebop_context_alloc(ctx, encoded.length);
+  TEST_ASSERT_NOT_NULL(bytes);
+  memcpy(bytes, encoded.data, encoded.length);
+  encoded = bebop_view(bytes, encoded.length);
+  size_t bytes_length = encoded.length;
+  TEST_ASSERT_EQUAL(encoded.length, bytes_length);
+
+  bytes[encoded.length - 1] |= 0x80;
   TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
-  bytes[6] = 0;
-  bytes[7] = 0;
+  bytes[encoded.length - 1] &= 0x7f;
+  bytes[encoded.length - 1] |= 0x03;
   TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
-  bytes[7] = 0x81;
-  bytes[11] = 6;
+  bytes[encoded.length - 1] &= 0xfc;
+
+  const uint8_t first_tag = bytes[directory_offset];
+  bytes[directory_offset] = 0;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
+  bytes[directory_offset] = first_tag;
+  const uint8_t second_tag = bytes[directory_offset + 1];
+  bytes[directory_offset + 1] = first_tag;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
+  bytes[directory_offset + 1] = second_tag;
+
+  bytes[boundary_offset] = 0xff;
   TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_begin(&index, encoded));
-  Bebop_View slot;
-  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_field_at(&index, 0, &slot));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_validate(&index));
+  Bebop_View field;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_field_at(&index, 0, &field));
+
+  const uint8_t block_tags[] = {1, 33, 65, 255};
+  const uint32_t block_lengths[] = {1, 1, 1, 1};
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, _test_write_indexed_message(writer, block_tags, block_lengths, 4, &encoded)
+  );
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_message_index_init(&index, encoded));
+  const size_t block_directory_offset = (size_t)(index.directory - encoded.data);
+  const size_t top_mask_offset = encoded.length - 2;
+  bytes = bebop_context_alloc(ctx, encoded.length);
+  TEST_ASSERT_NOT_NULL(bytes);
+  memcpy(bytes, encoded.data, encoded.length);
+  encoded = bebop_view(bytes, encoded.length);
+  bytes_length = encoded.length;
+  TEST_ASSERT_EQUAL(encoded.length, bytes_length);
+
+  const uint8_t top_mask = bytes[top_mask_offset];
+  bytes[top_mask_offset] = 0;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
+  bytes[top_mask_offset] = top_mask;
+  bytes[block_directory_offset] = 1;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
+  bytes[block_directory_offset] = 0;
+  bytes[block_directory_offset + 1] = 0;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
+  bytes[block_directory_offset + 1] = 1;
+  bytes[block_directory_offset + 19] |= 0x80;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_message_index_init(&index, encoded));
+
+  bebop_context_free(ctx);
 }
 
 void test_utility_functions(void)
@@ -1904,7 +2196,9 @@ int main(void)
   RUN_TEST(test_message_length);
   RUN_TEST(test_length_prefix);
   RUN_TEST(test_indexed_message_views);
-  RUN_TEST(test_boundary_table);
+  RUN_TEST(test_indexed_message_directory_layouts);
+  RUN_TEST(test_indexed_message_boundaries);
+  RUN_TEST(test_indexed_message_rejects_invalid_writes);
   RUN_TEST(test_indexed_message_rejects_malformed_indexes);
   RUN_TEST(test_utility_functions);
   RUN_TEST(test_array_views);

@@ -248,8 +248,7 @@ void CheckUnions() {
   auto rejected = bebop::Encode(invalid);
   Check(!rejected && rejected.error().code == bebop::ErrorCode::kInvalidUnion);
   const std::array<std::byte, 5> zero_tag{std::byte{1}};
-  auto zero = bebop::Decode<game::Event>(zero_tag);
-  Check(zero && !zero->kind() && std::get<5>(zero->value).discriminator == 0);
+  Check(!bebop::Decode<game::Event>(zero_tag));
 }
 
 void CheckEmpty() {
@@ -257,7 +256,7 @@ void CheckEmpty() {
   Check(encoded && encoded->empty());
   Check(bebop::Decode<game::Empty>(*encoded).has_value());
   auto message = bebop::Encode(game::EmptyMessage{});
-  Check(message && message->size() == 6);
+  Check(message && message->size() == 5);
   Check(bebop::Decode<game::EmptyMessage>(*message).has_value());
 }
 
