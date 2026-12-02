@@ -84,6 +84,31 @@ void CheckCppToC() {
   const auto encoded = bebop_writer_view(writer);
   Check(encoded.length == bytes->size());
   Check(std::memcmp(encoded.data, bytes->data(), encoded.length) == 0);
+
+  std::array<std::byte, 4096> payload;
+  std::array<std::byte, 4096> index;
+  const auto written =
+      bebop::EncodeTo(root, payload, bebop::ViewIndexOutput(index));
+  Check(written.has_value());
+  const auto body = std::span(payload).first(written->payload);
+  const auto metadata = std::span(index).first(written->index);
+  const auto indexed =
+      recursive_wire::NodeView::Parse(body, bebop::ViewIndexInput(metadata));
+  Check(indexed.has_value());
+  Check(indexed->next()->value() == 99u);
+  Check(indexed->lookup()->Find(7)->At(1)->At(0)->value() == 35u);
+
+  bebop_writer_reset(writer);
+  Bebop_Writer* c_index = bebop_context_writer(context, 16);
+  Check(c_index != nullptr);
+  Check(Recursive_wire_Node_encode_to(writer, &decoded, c_index) ==
+        BEBOP_RESULT_OK);
+  const auto c_body = bebop_writer_view(writer);
+  const auto c_metadata = bebop_writer_view(c_index);
+  Check(c_body.length == body.size());
+  Check(c_metadata.length == metadata.size());
+  Check(std::memcmp(c_body.data, body.data(), body.size()) == 0);
+  Check(std::memcmp(c_metadata.data, metadata.data(), metadata.size()) == 0);
   bebop_context_free(context);
 }
 

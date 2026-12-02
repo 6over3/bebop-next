@@ -20,7 +20,7 @@ import SwiftBebop
 /// Compiler version.
 /// Follows semantic versioning. The `suffix` field distinguishes pre-release
 /// versions (`alpha.1`, `beta.2`, `rc.1`). Empty suffix is a stable release.
-public struct Version: BebopRecord, BebopFieldVisitable {
+public struct Version: BebopIndexedRecord, BebopFieldVisitable {
     public let major: Int32
 
     public let minor: Int32
@@ -63,6 +63,42 @@ public struct Version: BebopRecord, BebopFieldVisitable {
         // @@bebop_insertion_point(encode_end:Version)
     }
 
+    public static var viewIndexID: UInt128 { 0x891468e43a18e41330860a96618097f }
+
+    public func _encode(
+        to writer: inout BebopWriter,
+        index: inout BebopWriter,
+        state: inout BebopIndexEncoding
+    ) throws -> UInt32 {
+        let record = try state.reserve(.records, count: 5, in: &index)
+        do {
+            let offset = try state.position(writer.position)
+            writer.writeInt32(self.major)
+            let link = BebopIndexEncoding.none
+            state.record(record, row: 0, offset: offset, child: link, in: &index)
+        }
+        do {
+            let offset = try state.position(writer.position)
+            writer.writeInt32(self.minor)
+            let link = BebopIndexEncoding.none
+            state.record(record, row: 1, offset: offset, child: link, in: &index)
+        }
+        do {
+            let offset = try state.position(writer.position)
+            writer.writeInt32(self.patch)
+            let link = BebopIndexEncoding.none
+            state.record(record, row: 2, offset: offset, child: link, in: &index)
+        }
+        do {
+            let offset = try state.position(writer.position)
+            writer.writeString(self.suffix)
+            let link = BebopIndexEncoding.none
+            state.record(record, row: 3, offset: offset, child: link, in: &index)
+        }
+        state.record(record, row: 4, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+        return record.offset
+    }
+
     public var encodedSize: Int {
         var size = 0
         size += 4
@@ -94,6 +130,20 @@ public struct Version: BebopRecord, BebopFieldVisitable {
             try reader.finish()
         }
 
+        public init(
+            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            try self.init(BebopView(bytes), index: index, limits: limits)
+        }
+
+        public init(
+            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            var reader = try BebopViewReader(encoded, index: index, schemaID: Version.viewIndexID, limits: limits)
+            self = try Version.readView(from: &reader)
+            try reader.finish()
+        }
+
         fileprivate init(validated encoded: BebopView, limits: BebopDecodeLimits, major: Int32, minor: Int32, patch: Int32, suffix: BebopStringView) {
             self.encoded = encoded
             self._decodeLimits = limits
@@ -113,10 +163,19 @@ public struct Version: BebopRecord, BebopFieldVisitable {
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let _bebopRecordStart = reader.position
-        let major = try reader.readInt32()
-        let minor = try reader.readInt32()
-        let patch = try reader.readInt32()
-        let suffix = try reader.readStringView()
+        let _bebopFieldOffsets = try reader.recordIndex(fields: 4)
+        let major = try reader.readIndexedField(0, offsets: _bebopFieldOffsets) { _field in
+            try _field.readInt32()
+        }
+        let minor = try reader.readIndexedField(1, offsets: _bebopFieldOffsets) { _field in
+            try _field.readInt32()
+        }
+        let patch = try reader.readIndexedField(2, offsets: _bebopFieldOffsets) { _field in
+            try _field.readInt32()
+        }
+        let suffix = try reader.readIndexedField(3, offsets: _bebopFieldOffsets) { _field in
+            try _field.readStringView()
+        }
         return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, major: major, minor: minor, patch: patch, suffix: suffix)
     }
 
@@ -182,7 +241,7 @@ public struct Version: BebopRecord, BebopFieldVisitable {
 /// The compiler writes an encoded CodeGeneratorRequest to the plugin's stdin.
 /// Generate code only for files in `files_to_generate`, using the full
 /// `schemas` array for type resolution.
-public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
+public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var filesToGenerate: [String]?
         var parameter: String?
@@ -356,6 +415,116 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         // @@bebop_insertion_point(encode_end:CodeGeneratorRequest)
     }
 
+    public static var viewIndexID: UInt128 { 0x38bc41a369d88104421d6d61bac1354b }
+
+    public func _encode(
+        to writer: inout BebopWriter,
+        index: inout BebopWriter,
+        state: inout BebopIndexEncoding
+    ) throws -> UInt32 {
+        let payloadStart = writer.beginMessage()
+        let record = try state.reserve(.records, count: 6, in: &index)
+        var tags = InlineArray<5, UInt8> { _ in 0 }
+        var offsets = InlineArray<5, UInt32> { _ in 0 }
+        var fieldCount = 0
+        if let _value = self.filesToGenerate {
+            tags[fieldCount] = 1
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                let link: UInt32
+                do {
+                    let count = _value.count
+                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    writer.writeArrayLength(UInt32(count))
+                    let block = try state.reserve(.offsets, count: count + 1, in: &index)
+                    for _bebopRow0 in 0..<count {
+                        let _bebopItem0 = _value[_bebopRow0]
+                        let start = try state.position(writer.position)
+                        writer.writeString(_bebopItem0)
+                        let child = BebopIndexEncoding.none
+                        state.record(block, row: _bebopRow0, offset: start, child: child, in: &index)
+                    }
+                    state.record(block, row: count, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+                    link = block.offset
+                }
+                state.record(record, row: 0, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.parameter {
+            tags[fieldCount] = 2
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 1, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.compilerVersion {
+            tags[fieldCount] = 3
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                let link = try _value._encode(to: &writer, index: &index, state: &state)
+                state.record(record, row: 2, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.schemas {
+            tags[fieldCount] = 4
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                let link: UInt32
+                do {
+                    let count = _value.count
+                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    writer.writeArrayLength(UInt32(count))
+                    let block = try state.reserve(.records, count: count + 1, in: &index)
+                    for _bebopRow0 in 0..<count {
+                        let _bebopItem0 = _value[_bebopRow0]
+                        let start = try state.position(writer.position)
+                        let child = try _bebopItem0._encode(to: &writer, index: &index, state: &state)
+                        state.record(block, row: _bebopRow0, offset: start, child: child, in: &index)
+                    }
+                    state.record(block, row: count, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+                    link = block.offset
+                }
+                state.record(record, row: 3, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.hostOptions {
+            tags[fieldCount] = 5
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                let link: UInt32
+                do {
+                    let count = _value.count
+                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    writer.writeMapLength(UInt32(count))
+                    let block = try state.reserve(.offsets, count: count + 1, in: &index)
+                    for (_bebopRow0, _bebopEntry0) in _value.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }).enumerated() {
+                        state.word(block, row: _bebopRow0, member: 0, value: try state.position(writer.position), in: &index)
+                        writer.writeString(_bebopEntry0.key)
+                        writer.writeString(_bebopEntry0.value)
+                    }
+                    state.word(block, row: count, member: 0, value: try state.position(writer.position), in: &index)
+                    link = block.offset
+                }
+                state.record(record, row: 4, offset: offset, child: link, in: &index)
+            }
+        }
+        state.record(record, row: 5, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        return record.offset
+    }
+
     public var encodedSize: Int {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var fieldCount = 0
@@ -402,7 +571,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         /// Each file's descriptor is included in `schemas`.
         public var filesToGenerate: BebopArrayView<BebopStringView>? {
             get throws {
-                try message.decodeField(1) { fieldReader in
+                try message.decodeField(1, slot: 0, fields: 5) { fieldReader in
                     try fieldReader.readArrayView { _elementReader0 in
                         try _elementReader0.readStringView()
                     }
@@ -414,7 +583,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         /// in the output path. Format is plugin-defined (commonly key=value pairs).
         public var parameter: BebopStringView? {
             get throws {
-                try message.decodeField(2) { fieldReader in
+                try message.decodeField(2, slot: 1, fields: 5) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -424,7 +593,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         /// incompatibilities or enable version-specific behavior.
         public var compilerVersion: Version.View? {
             get throws {
-                try message.decodeField(3) { fieldReader in
+                try message.decodeField(3, slot: 2, fields: 5) { fieldReader in
                     try fieldReader.readNested { _nestedReader0 in try Version.readView(from: &_nestedReader0) }
                 }
             }
@@ -437,7 +606,7 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         /// and generate code only for those files. The rest are for type resolution.
         public var schemas: BebopArrayView<SchemaDescriptor.View>? {
             get throws {
-                try message.decodeField(4) { fieldReader in
+                try message.decodeField(4, slot: 3, fields: 5) { fieldReader in
                     try fieldReader.readArrayView { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try SchemaDescriptor.readView(from: &_nestedReader1) }
                     }
@@ -449,8 +618,10 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
         /// on global settings.
         public var hostOptions: BebopMapView<BebopStringView, BebopStringView>? {
             get throws {
-                try message.decodeField(5) { fieldReader in
+                try message.decodeField(5, slot: 4, fields: 5) { fieldReader in
                     try fieldReader.readMapView(
+                        orderedBy: { $0.rawBytes.lexicographicallyPrecedes($1.rawBytes) },
+                        leafValues: true,
                         key: { _keyReader0 in
                             try _keyReader0.readStringView()
                         },
@@ -470,6 +641,20 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
 
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
 
+        public init(
+            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            try self.init(BebopView(bytes), index: index, limits: limits)
+        }
+
+        public init(
+            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            var reader = try BebopViewReader(encoded, index: index, schemaID: CodeGeneratorRequest.viewIndexID, limits: limits)
+            self = try CodeGeneratorRequest.readView(from: &reader)
+            try reader.finish()
+        }
+
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
         }
@@ -483,7 +668,17 @@ public struct CodeGeneratorRequest: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        let view = View(indexed: message)
+        if message.needsViewIndexValidation {
+            let _: BebopArrayView<BebopStringView>? = try view.filesToGenerate
+            let _: BebopStringView? = try view.parameter
+            let _: Version.View? = try view.compilerVersion
+            let _: BebopArrayView<SchemaDescriptor.View>? = try view.schemas
+            let _: BebopMapView<BebopStringView, BebopStringView>? = try view.hostOptions
+            return View(indexed: message.withValidatedViewIndex())
+        }
+        return view
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -632,7 +827,7 @@ public struct DiagnosticSeverity: RawRepresentable, Sendable, Hashable, BebopRec
 /// Diagnostic message from a plugin.
 /// Report errors, warnings, and info about schemas being processed.
 /// Displayed to the user alongside the plugin's name.
-public struct Diagnostic: BebopRecord, BebopFieldVisitable {
+public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var severity: DiagnosticSeverity?
         var text: String?
@@ -799,6 +994,78 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
         // @@bebop_insertion_point(encode_end:Diagnostic)
     }
 
+    public static var viewIndexID: UInt128 { 0xe57cd104f2185e7c8df4dafc880b55f9 }
+
+    public func _encode(
+        to writer: inout BebopWriter,
+        index: inout BebopWriter,
+        state: inout BebopIndexEncoding
+    ) throws -> UInt32 {
+        let payloadStart = writer.beginMessage()
+        let record = try state.reserve(.records, count: 6, in: &index)
+        var tags = InlineArray<5, UInt8> { _ in 0 }
+        var offsets = InlineArray<5, UInt32> { _ in 0 }
+        var fieldCount = 0
+        if let _value = self.severity {
+            tags[fieldCount] = 1
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                _value.encode(to: &writer)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 0, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.text {
+            tags[fieldCount] = 2
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 1, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.hint {
+            tags[fieldCount] = 3
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 2, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.file {
+            tags[fieldCount] = 4
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 3, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.span {
+            tags[fieldCount] = 5
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeInlineArray(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 4, offset: offset, child: link, in: &index)
+            }
+        }
+        state.record(record, row: 5, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        return record.offset
+    }
+
     public var encodedSize: Int {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var fieldCount = 0
@@ -849,7 +1116,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
 
         public var severity: DiagnosticSeverity.View? {
             get throws {
-                try message.decodeField(1) { fieldReader in
+                try message.decodeField(1, slot: 0, fields: 5) { fieldReader in
                     try fieldReader.readNested { _nestedReader0 in try DiagnosticSeverity.readView(from: &_nestedReader0) }
                 }
             }
@@ -858,7 +1125,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
         /// Human-readable diagnostic text.
         public var text: BebopStringView? {
             get throws {
-                try message.decodeField(2) { fieldReader in
+                try message.decodeField(2, slot: 1, fields: 5) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -867,7 +1134,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
         /// Optional hint for fixing the issue.
         public var hint: BebopStringView? {
             get throws {
-                try message.decodeField(3) { fieldReader in
+                try message.decodeField(3, slot: 2, fields: 5) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -876,7 +1143,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
         /// Source file path this diagnostic relates to.
         public var file: BebopStringView? {
             get throws {
-                try message.decodeField(4) { fieldReader in
+                try message.decodeField(4, slot: 3, fields: 5) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -886,7 +1153,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
         /// 1-based. Absent if not applicable.
         public var span: BebopArrayView<Int32>? {
             get throws {
-                try message.decodeField(5) { fieldReader in
+                try message.decodeField(5, slot: 4, fields: 5) { fieldReader in
                     try fieldReader.readContiguousFixedArrayView(
                         count: 4,
                         elementSize: 4
@@ -905,6 +1172,20 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
 
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
 
+        public init(
+            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            try self.init(BebopView(bytes), index: index, limits: limits)
+        }
+
+        public init(
+            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            var reader = try BebopViewReader(encoded, index: index, schemaID: Diagnostic.viewIndexID, limits: limits)
+            self = try Diagnostic.readView(from: &reader)
+            try reader.finish()
+        }
+
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
         }
@@ -918,7 +1199,17 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        let view = View(indexed: message)
+        if message.needsViewIndexValidation {
+            let _: DiagnosticSeverity.View? = try view.severity
+            let _: BebopStringView? = try view.text
+            let _: BebopStringView? = try view.hint
+            let _: BebopStringView? = try view.file
+            let _: BebopArrayView<Int32>? = try view.span
+            return View(indexed: message.withValidatedViewIndex())
+        }
+        return view
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -1002,7 +1293,7 @@ public struct Diagnostic: BebopRecord, BebopFieldVisitable {
 /// A generated file.
 /// Either a complete new file or an insertion into an existing file at a
 /// marked insertion point.
-public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
+public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var name: String?
         var insertionPoint: String?
@@ -1144,6 +1435,66 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
         // @@bebop_insertion_point(encode_end:GeneratedFile)
     }
 
+    public static var viewIndexID: UInt128 { 0x4254abc416d171cf8baf2c0f4c1743ac }
+
+    public func _encode(
+        to writer: inout BebopWriter,
+        index: inout BebopWriter,
+        state: inout BebopIndexEncoding
+    ) throws -> UInt32 {
+        let payloadStart = writer.beginMessage()
+        let record = try state.reserve(.records, count: 5, in: &index)
+        var tags = InlineArray<4, UInt8> { _ in 0 }
+        var offsets = InlineArray<4, UInt32> { _ in 0 }
+        var fieldCount = 0
+        if let _value = self.name {
+            tags[fieldCount] = 1
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 0, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.insertionPoint {
+            tags[fieldCount] = 2
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 1, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.content {
+            tags[fieldCount] = 3
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 2, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.generatedCodeInfo {
+            tags[fieldCount] = 4
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                let link = try _value._encode(to: &writer, index: &index, state: &state)
+                state.record(record, row: 3, offset: offset, child: link, in: &index)
+            }
+        }
+        state.record(record, row: 4, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        return record.offset
+    }
+
     public var encodedSize: Int {
         var tags = InlineArray<4, UInt8> { _ in 0 }
         var fieldCount = 0
@@ -1190,7 +1541,7 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
         /// to stream large files in chunks.
         public var name: BebopStringView? {
             get throws {
-                try message.decodeField(1) { fieldReader in
+                try message.decodeField(1, slot: 0, fields: 4) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -1206,7 +1557,7 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
         /// When set, `name` must also be set to identify the target file.
         public var insertionPoint: BebopStringView? {
             get throws {
-                try message.decodeField(2) { fieldReader in
+                try message.decodeField(2, slot: 1, fields: 4) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -1216,7 +1567,7 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
         /// For insertions, typically includes a trailing newline.
         public var content: BebopStringView? {
             get throws {
-                try message.decodeField(3) { fieldReader in
+                try message.decodeField(3, slot: 2, fields: 4) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -1226,7 +1577,7 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
         /// Optional; enables IDE features like go-to-definition.
         public var generatedCodeInfo: SourceCodeInfo.View? {
             get throws {
-                try message.decodeField(4) { fieldReader in
+                try message.decodeField(4, slot: 3, fields: 4) { fieldReader in
                     try fieldReader.readNested { _nestedReader0 in try SourceCodeInfo.readView(from: &_nestedReader0) }
                 }
             }
@@ -1239,6 +1590,20 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
+
+        public init(
+            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            try self.init(BebopView(bytes), index: index, limits: limits)
+        }
+
+        public init(
+            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            var reader = try BebopViewReader(encoded, index: index, schemaID: GeneratedFile.viewIndexID, limits: limits)
+            self = try GeneratedFile.readView(from: &reader)
+            try reader.finish()
+        }
 
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
@@ -1253,7 +1618,16 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        let view = View(indexed: message)
+        if message.needsViewIndexValidation {
+            let _: BebopStringView? = try view.name
+            let _: BebopStringView? = try view.insertionPoint
+            let _: BebopStringView? = try view.content
+            let _: SourceCodeInfo.View? = try view.generatedCodeInfo
+            return View(indexed: message.withValidatedViewIndex())
+        }
+        return view
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -1334,7 +1708,7 @@ public struct GeneratedFile: BebopRecord, BebopFieldVisitable {
 /// The distinction matters: stderr + non-zero indicates a plugin bug or
 /// environment problem. The `error` field indicates problems in .bop files
 /// that prevent correct code generation.
-public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
+public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var error: String?
         var files: [GeneratedFile]?
@@ -1453,6 +1827,82 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
         // @@bebop_insertion_point(encode_end:CodeGeneratorResponse)
     }
 
+    public static var viewIndexID: UInt128 { 0xd39434deb1d705b433f431029f771ca1 }
+
+    public func _encode(
+        to writer: inout BebopWriter,
+        index: inout BebopWriter,
+        state: inout BebopIndexEncoding
+    ) throws -> UInt32 {
+        let payloadStart = writer.beginMessage()
+        let record = try state.reserve(.records, count: 4, in: &index)
+        var tags = InlineArray<3, UInt8> { _ in 0 }
+        var offsets = InlineArray<3, UInt32> { _ in 0 }
+        var fieldCount = 0
+        if let _value = self.error {
+            tags[fieldCount] = 1
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                writer.writeString(_value)
+                let link = BebopIndexEncoding.none
+                state.record(record, row: 0, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.files {
+            tags[fieldCount] = 2
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                let link: UInt32
+                do {
+                    let count = _value.count
+                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    writer.writeArrayLength(UInt32(count))
+                    let block = try state.reserve(.records, count: count + 1, in: &index)
+                    for _bebopRow0 in 0..<count {
+                        let _bebopItem0 = _value[_bebopRow0]
+                        let start = try state.position(writer.position)
+                        let child = try _bebopItem0._encode(to: &writer, index: &index, state: &state)
+                        state.record(block, row: _bebopRow0, offset: start, child: child, in: &index)
+                    }
+                    state.record(block, row: count, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+                    link = block.offset
+                }
+                state.record(record, row: 1, offset: offset, child: link, in: &index)
+            }
+        }
+        if let _value = self.diagnostics {
+            tags[fieldCount] = 3
+            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            fieldCount += 1
+            do {
+                let offset = try state.position(writer.position)
+                let link: UInt32
+                do {
+                    let count = _value.count
+                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    writer.writeArrayLength(UInt32(count))
+                    let block = try state.reserve(.records, count: count + 1, in: &index)
+                    for _bebopRow0 in 0..<count {
+                        let _bebopItem0 = _value[_bebopRow0]
+                        let start = try state.position(writer.position)
+                        let child = try _bebopItem0._encode(to: &writer, index: &index, state: &state)
+                        state.record(block, row: _bebopRow0, offset: start, child: child, in: &index)
+                    }
+                    state.record(block, row: count, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+                    link = block.offset
+                }
+                state.record(record, row: 2, offset: offset, child: link, in: &index)
+            }
+        }
+        state.record(record, row: 3, offset: try state.position(writer.position), child: BebopIndexEncoding.none, in: &index)
+        writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)
+        return record.offset
+    }
+
     public var encodedSize: Int {
         var tags = InlineArray<3, UInt8> { _ in 0 }
         var fieldCount = 0
@@ -1494,7 +1944,7 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
         /// memory), write to stderr and exit non-zero instead.
         public var error: BebopStringView? {
             get throws {
-                try message.decodeField(1) { fieldReader in
+                try message.decodeField(1, slot: 0, fields: 3) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -1505,7 +1955,7 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
         /// extend earlier files in the same response.
         public var files: BebopArrayView<GeneratedFile.View>? {
             get throws {
-                try message.decodeField(2) { fieldReader in
+                try message.decodeField(2, slot: 1, fields: 3) { fieldReader in
                     try fieldReader.readArrayView { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try GeneratedFile.readView(from: &_nestedReader1) }
                     }
@@ -1516,7 +1966,7 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
         /// Diagnostics to report. Displayed even on success (for warnings/info).
         public var diagnostics: BebopArrayView<Diagnostic.View>? {
             get throws {
-                try message.decodeField(3) { fieldReader in
+                try message.decodeField(3, slot: 2, fields: 3) { fieldReader in
                     try fieldReader.readArrayView { _elementReader0 in
                         try _elementReader0.readNested { _nestedReader1 in try Diagnostic.readView(from: &_nestedReader1) }
                     }
@@ -1532,6 +1982,20 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
 
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
 
+        public init(
+            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            try self.init(BebopView(bytes), index: index, limits: limits)
+        }
+
+        public init(
+            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+        ) throws {
+            var reader = try BebopViewReader(encoded, index: index, schemaID: CodeGeneratorResponse.viewIndexID, limits: limits)
+            self = try CodeGeneratorResponse.readView(from: &reader)
+            try reader.finish()
+        }
+
         fileprivate init(indexed message: BebopMessageView) {
             self.message = message
         }
@@ -1545,7 +2009,15 @@ public struct CodeGeneratorResponse: BebopRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+        let message = try reader.readMessageView()
+        let view = View(indexed: message)
+        if message.needsViewIndexValidation {
+            let _: BebopStringView? = try view.error
+            let _: BebopArrayView<GeneratedFile.View>? = try view.files
+            let _: BebopArrayView<Diagnostic.View>? = try view.diagnostics
+            return View(indexed: message.withValidatedViewIndex())
+        }
+        return view
     }
 
     public static let bebopReflection = BebopTypeReflection(

@@ -30,6 +30,37 @@ private func nestedCollections() -> NestedCollections {
     #expect(numbered.count == 2)
 }
 
+@Test func nestedCollectionsViewIndex() throws {
+    let value = nestedCollections()
+    var payload = BebopWriter(capacity: 1)
+    var metadata = BebopWriter(capacity: 1)
+    payload.writeByte(37)
+    metadata.writeByte(38)
+    try value.encode(to: &payload, index: &metadata)
+    let bytes = Array(payload.toBytes().dropFirst())
+    let index = Array(metadata.toBytes().dropFirst())
+    #expect(try NestedCollections.decode(from: bytes) == value)
+    let validations: [BebopViewIndexInput.Validation] = [.checked, .trusted]
+    for validation in validations {
+        let view = try NestedCollections.View(bytes, index: BebopViewIndexInput(index, validation: validation))
+        #expect(view.arrays[1][1] == 2)
+        #expect(view.tables["second"]?[0] == 1)
+        #expect(view.numbered[42]?[0][1].string == "name1")
+        #expect(view.mixed[1]["items"]?[1].label.string == "leaf1")
+        #expect(view.tables["missing"] == nil)
+    }
+    #expect(payload.toBytes().first == 37)
+    #expect(metadata.toBytes().first == 38)
+    payload.reset()
+    metadata.reset()
+    try value.encode(to: &payload, index: &metadata)
+    #expect(payload.toBytes() == bytes)
+    #expect(metadata.toBytes() == index)
+    #expect(throws: BebopIndexError.self) {
+        try NestedCollections.View(bytes, index: BebopViewIndexInput(Array(index.prefix(27))))
+    }
+}
+
 @Test func nestedCollectionHashIgnoresDictionaryOrder() {
     let first = nestedCollections()
     var second = first

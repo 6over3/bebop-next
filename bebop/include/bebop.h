@@ -1108,6 +1108,11 @@ BEBOP_API bool bebop_descriptor_def_is_mutable(const bebop_descriptor_def_t* d);
 
 BEBOP_API uint32_t bebop_descriptor_def_fixed_size(const bebop_descriptor_def_t* d);
 
+//! Get the view index layout ID as two 64-bit words, least significant first.
+BEBOP_API bool bebop_descriptor_def_view_index_id(
+    const bebop_descriptor_def_t* d, uint64_t words[2]
+);
+
 // Enum members
 
 BEBOP_API uint32_t bebop_descriptor_def_member_count(const bebop_descriptor_def_t* d);

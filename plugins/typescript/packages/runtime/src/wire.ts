@@ -660,6 +660,51 @@ export class BebopWriter {
     this.length = 0;
   }
 
+  /** @internal */
+  transaction<T>(write: () => T): T {
+    const length = this.length;
+    const fields = this.messageTags.length;
+    const messages = this.messageTagStarts.length;
+    try {
+      return write();
+    } catch (error) {
+      this.length = length;
+      this.messageTags.length = fields;
+      this.messageOffsets.length = fields;
+      this.messageTagStarts.length = messages;
+      this.messagePayloadStarts.length = messages;
+      throw error;
+    }
+  }
+
+  /** @internal */
+  overlaps(other: BebopWriter): boolean {
+    const a = this.buffer;
+    const b = other.buffer;
+    return a.buffer === b.buffer &&
+      a.byteOffset < b.byteOffset + b.byteLength &&
+      b.byteOffset < a.byteOffset + a.byteLength;
+  }
+
+  /** @internal */
+  writeIndexBlock(kind: number, count: number, width: number): number {
+    requireInteger(count, 0, 0xffff_ffff, "index entry count");
+    const entryBytes = width * count;
+    const bodySize = 5 + entryBytes;
+    requireInteger(bodySize, 0, 0xffff_ffff, "index block size");
+    const start = this.reserve(4 + bodySize);
+    this.view.setUint32(start, bodySize, true);
+    this.buffer[start + 4] = kind;
+    this.view.setUint32(start + 5, count, true);
+    this.buffer.fill(0xff, start + 9, start + 9 + entryBytes);
+    return start;
+  }
+
+  /** @internal */
+  patchIndexWord(position: number, value: number): void {
+    this.view.setUint32(position, value, true);
+  }
+
   writeByte(value: number): void {
     requireInteger(value, 0, 0xff, "byte");
     const index = this.reserve(1);

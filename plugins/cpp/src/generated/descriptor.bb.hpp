@@ -269,6 +269,7 @@ class IntegerValue {
  private:
   Fields fields_{};
   friend struct ::bebop::Codec<::bebop::IntegerValue>;
+  friend struct ::bebop::internal::ViewIndexEncoding<::bebop::IntegerValue>;
 };
 
 // Concrete value.
@@ -323,6 +324,7 @@ class DecoratorArg {
  private:
   Fields fields_{};
   friend struct ::bebop::Codec<::bebop::DecoratorArg>;
+  friend struct ::bebop::internal::ViewIndexEncoding<::bebop::DecoratorArg>;
 };
 
 // Decorator applied to a definition, field, enum member, branch, or method.
@@ -534,6 +536,8 @@ struct DefinitionDescriptor : private
   friend struct
       ::bebop::internal::OwnershipFields<::bebop::DefinitionDescriptor>;
   std::optional<::bebop::ConstDef> const_def{};
+  // Identifies the resolved wire layout of a struct, message, or union.
+  std::optional<::bebop::UInt128> view_index_id{};
   // Simple name as declared in source.
   std::optional<std::string> name{};
   // Fully-qualified name including package and parent scopes.
@@ -731,6 +735,7 @@ struct OwnershipFields<::bebop::DefinitionDescriptor> {
     TraversalField<0, &::bebop::DefinitionDescriptor::service_def>{},
     TraversalField<0, &::bebop::DefinitionDescriptor::const_def>{},
     TraversalField<0, &::bebop::DefinitionDescriptor::decorator_def>{},
+    TraversalField<0, &::bebop::DefinitionDescriptor::view_index_id>{},
   };
 };
 
@@ -784,6 +789,9 @@ template <>
 struct Codec<::bebop::TypeDescriptor> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x4c216407a505bf35), UINT64_C(0x0bd680060c18b4cf));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::TypeDescriptor&
       value, internal::Traversal& context);
@@ -797,6 +805,9 @@ template <>
 struct Codec<::bebop::IntegerValue> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 17;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x1bc3e7a6895f278a), UINT64_C(0xa9d1beb8400fb252));
+  static constexpr bool kViewIndexFixed = true;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::IntegerValue&
       value, internal::Traversal& context);
@@ -810,6 +821,9 @@ template <>
 struct Codec<::bebop::LiteralValue> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xcfb318655caf343f), UINT64_C(0x197d5e1869c3d47d));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::LiteralValue&
       value, internal::Traversal& context);
@@ -823,6 +837,9 @@ template <>
 struct Codec<::bebop::DecoratorArg> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 0;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x71d28aa0ad9151e6), UINT64_C(0x588e7ae265454ee7));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::DecoratorArg&
       value, internal::Traversal& context);
@@ -836,6 +853,9 @@ template <>
 struct Codec<::bebop::DecoratorUsage> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x3480f4c46d2b03c2), UINT64_C(0x2afb46ee534a7dcd));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::DecoratorUsage&
       value, internal::Traversal& context);
@@ -849,6 +869,9 @@ template <>
 struct Codec<::bebop::FieldDescriptor> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x64e0fe453c640c53), UINT64_C(0xddb9f4a156c41731));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::FieldDescriptor&
       value, internal::Traversal& context);
@@ -862,6 +885,9 @@ template <>
 struct Codec<::bebop::EnumMemberDescriptor> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x1a97e5cdc734d0f1), UINT64_C(0x89ad1d214668bfa4));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::EnumMemberDescriptor& value, internal::Traversal& context);
@@ -875,6 +901,9 @@ template <>
 struct Codec<::bebop::UnionBranchDescriptor> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x15e6ff7c78c03138), UINT64_C(0xf9fbde0a62310190));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::UnionBranchDescriptor& value, internal::Traversal& context);
@@ -888,6 +917,9 @@ template <>
 struct Codec<::bebop::MethodDescriptor> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xbe89d320508c44b6), UINT64_C(0x17bbf76634ebb04d));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::MethodDescriptor& value, internal::Traversal& context);
@@ -901,6 +933,9 @@ template <>
 struct Codec<::bebop::EnumDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x8bf286bc0ef01a1a), UINT64_C(0x3830f6cb2cd652ef));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::EnumDef& value,
       internal::Traversal& context);
@@ -914,6 +949,9 @@ template <>
 struct Codec<::bebop::StructDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x8b021336b5ce7a1f), UINT64_C(0xa0b1fb33a9ddddc2));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::StructDef&
       value, internal::Traversal& context);
@@ -927,6 +965,9 @@ template <>
 struct Codec<::bebop::MessageDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xb2b0e6a82d90d703), UINT64_C(0x4cd457e350f36d14));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::MessageDef&
       value, internal::Traversal& context);
@@ -940,6 +981,9 @@ template <>
 struct Codec<::bebop::UnionDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xba35f719c30a6cdf), UINT64_C(0x9838a1a70849e35e));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::UnionDef& value,
       internal::Traversal& context);
@@ -953,6 +997,9 @@ template <>
 struct Codec<::bebop::ServiceDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xa880f90429ef92db), UINT64_C(0xc96d08d8f29558a9));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::ServiceDef&
       value, internal::Traversal& context);
@@ -966,6 +1013,9 @@ template <>
 struct Codec<::bebop::ConstDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xdfbec57f1d81380f), UINT64_C(0x36e93b1587227148));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::ConstDef& value,
       internal::Traversal& context);
@@ -979,6 +1029,9 @@ template <>
 struct Codec<::bebop::DecoratorParamDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x783cf039d2cbdba1), UINT64_C(0x096cc14860d5867c));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::DecoratorParamDef& value, internal::Traversal& context);
@@ -992,6 +1045,9 @@ template <>
 struct Codec<::bebop::DecoratorDef> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xdd7f9c57dac41aa0), UINT64_C(0x8ac371bd6772054d));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::DecoratorDef&
       value, internal::Traversal& context);
@@ -1005,6 +1061,9 @@ template <>
 struct Codec<::bebop::DefinitionDescriptor> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x316a123e3e6219f9), UINT64_C(0xcb1d92b6ec233549));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::DefinitionDescriptor& value, internal::Traversal& context);
@@ -1018,6 +1077,9 @@ template <>
 struct Codec<::bebop::Location> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0xb1db868b3fa55261), UINT64_C(0x0541babfdf4e6545));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::Location& value,
       internal::Traversal& context);
@@ -1031,6 +1093,9 @@ template <>
 struct Codec<::bebop::SourceCodeInfo> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x74f374d2aa9874aa), UINT64_C(0xf3778b9b4f2f215a));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::SourceCodeInfo&
       value, internal::Traversal& context);
@@ -1044,6 +1109,9 @@ template <>
 struct Codec<::bebop::SchemaDescriptor> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x696fb5f025769aa9), UINT64_C(0xfcefb7e934a87e8e));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::SchemaDescriptor& value, internal::Traversal& context);
@@ -1057,6 +1125,9 @@ template <>
 struct Codec<::bebop::DescriptorSet> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x73c99a2f40082ce5), UINT64_C(0x03e55b59964f4859));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::DescriptorSet&
       value, internal::Traversal& context);
@@ -1100,6 +1171,271 @@ struct MessageTraversal<::bebop::DefinitionDescriptor> {
     TraversalField<12, &::bebop::DefinitionDescriptor::service_def>{},
     TraversalField<13, &::bebop::DefinitionDescriptor::const_def>{},
     TraversalField<14, &::bebop::DefinitionDescriptor::decorator_def>{},
+    TraversalField<15, &::bebop::DefinitionDescriptor::view_index_id>{},
+  };
+};
+
+}  // namespace bebop::internal
+
+namespace bebop::internal {
+
+template <>
+struct ViewIndexEncoding<::bebop::TypeDescriptor> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::TypeDescriptor::kind>{},
+    ViewIndexField<2, &::bebop::TypeDescriptor::array_element>{},
+    ViewIndexField<3, &::bebop::TypeDescriptor::fixed_array_element>{},
+    ViewIndexField<4, &::bebop::TypeDescriptor::fixed_array_size>{},
+    ViewIndexField<5, &::bebop::TypeDescriptor::map_key>{},
+    ViewIndexField<6, &::bebop::TypeDescriptor::map_value>{},
+    ViewIndexField<7, &::bebop::TypeDescriptor::defined_fqn>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::IntegerValue> {
+  static constexpr bool kMessage = false;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.magnitude;
+    }>{},
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.negative;
+    }>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::LiteralValue> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::LiteralValue::kind>{},
+    ViewIndexField<2, &::bebop::LiteralValue::bool_value>{},
+    ViewIndexField<3, &::bebop::LiteralValue::int_value>{},
+    ViewIndexField<4, &::bebop::LiteralValue::float_value>{},
+    ViewIndexField<5, &::bebop::LiteralValue::string_value>{},
+    ViewIndexField<6, &::bebop::LiteralValue::uuid_value>{},
+    ViewIndexField<7, &::bebop::LiteralValue::raw_value>{},
+    ViewIndexField<8, &::bebop::LiteralValue::bytes_value>{},
+    ViewIndexField<9, &::bebop::LiteralValue::timestamp_value>{},
+    ViewIndexField<10, &::bebop::LiteralValue::duration_value>{},
+    ViewIndexField<11, &::bebop::LiteralValue::integer_value>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::DecoratorArg> {
+  static constexpr bool kMessage = false;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.name;
+    }>{},
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.value;
+    }>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::DecoratorUsage> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::DecoratorUsage::fqn>{},
+    ViewIndexField<2, &::bebop::DecoratorUsage::args>{},
+    ViewIndexField<3, &::bebop::DecoratorUsage::export_data>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::FieldDescriptor> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::FieldDescriptor::name>{},
+    ViewIndexField<2, &::bebop::FieldDescriptor::documentation>{},
+    ViewIndexField<3, &::bebop::FieldDescriptor::type>{},
+    ViewIndexField<4, &::bebop::FieldDescriptor::index>{},
+    ViewIndexField<5, &::bebop::FieldDescriptor::decorators>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::EnumMemberDescriptor> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::EnumMemberDescriptor::name>{},
+    ViewIndexField<2, &::bebop::EnumMemberDescriptor::documentation>{},
+    ViewIndexField<3, &::bebop::EnumMemberDescriptor::value>{},
+    ViewIndexField<4, &::bebop::EnumMemberDescriptor::decorators>{},
+    ViewIndexField<5, &::bebop::EnumMemberDescriptor::value_expr>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::UnionBranchDescriptor> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::UnionBranchDescriptor::discriminator>{},
+    ViewIndexField<2, &::bebop::UnionBranchDescriptor::documentation>{},
+    ViewIndexField<3, &::bebop::UnionBranchDescriptor::inline_fqn>{},
+    ViewIndexField<4, &::bebop::UnionBranchDescriptor::type_ref_fqn>{},
+    ViewIndexField<5, &::bebop::UnionBranchDescriptor::name>{},
+    ViewIndexField<6, &::bebop::UnionBranchDescriptor::decorators>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::MethodDescriptor> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::MethodDescriptor::name>{},
+    ViewIndexField<2, &::bebop::MethodDescriptor::documentation>{},
+    ViewIndexField<3, &::bebop::MethodDescriptor::request_type>{},
+    ViewIndexField<4, &::bebop::MethodDescriptor::response_type>{},
+    ViewIndexField<5, &::bebop::MethodDescriptor::method_type>{},
+    ViewIndexField<6, &::bebop::MethodDescriptor::id>{},
+    ViewIndexField<7, &::bebop::MethodDescriptor::decorators>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::EnumDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::EnumDef::base_type>{},
+    ViewIndexField<2, &::bebop::EnumDef::members>{},
+    ViewIndexField<3, &::bebop::EnumDef::is_flags>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::StructDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::StructDef::fields>{},
+    ViewIndexField<2, &::bebop::StructDef::is_mutable>{},
+    ViewIndexField<3, &::bebop::StructDef::fixed_size>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::MessageDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::MessageDef::fields>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::UnionDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::UnionDef::branches>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::ServiceDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::ServiceDef::methods>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::ConstDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::ConstDef::type>{},
+    ViewIndexField<2, &::bebop::ConstDef::value>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::DecoratorParamDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::DecoratorParamDef::name>{},
+    ViewIndexField<2, &::bebop::DecoratorParamDef::description>{},
+    ViewIndexField<3, &::bebop::DecoratorParamDef::type>{},
+    ViewIndexField<4, &::bebop::DecoratorParamDef::required>{},
+    ViewIndexField<5, &::bebop::DecoratorParamDef::default_value>{},
+    ViewIndexField<6, &::bebop::DecoratorParamDef::allowed_values>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::DecoratorDef> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::DecoratorDef::targets>{},
+    ViewIndexField<2, &::bebop::DecoratorDef::allow_multiple>{},
+    ViewIndexField<3, &::bebop::DecoratorDef::params>{},
+    ViewIndexField<4, &::bebop::DecoratorDef::validate_source>{},
+    ViewIndexField<5, &::bebop::DecoratorDef::export_source>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::DefinitionDescriptor> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::DefinitionDescriptor::kind>{},
+    ViewIndexField<2, &::bebop::DefinitionDescriptor::name>{},
+    ViewIndexField<3, &::bebop::DefinitionDescriptor::fqn>{},
+    ViewIndexField<4, &::bebop::DefinitionDescriptor::documentation>{},
+    ViewIndexField<5, &::bebop::DefinitionDescriptor::visibility>{},
+    ViewIndexField<6, &::bebop::DefinitionDescriptor::decorators>{},
+    ViewIndexField<7, &::bebop::DefinitionDescriptor::nested>{},
+    ViewIndexField<8, &::bebop::DefinitionDescriptor::enum_def>{},
+    ViewIndexField<9, &::bebop::DefinitionDescriptor::struct_def>{},
+    ViewIndexField<10, &::bebop::DefinitionDescriptor::message_def>{},
+    ViewIndexField<11, &::bebop::DefinitionDescriptor::union_def>{},
+    ViewIndexField<12, &::bebop::DefinitionDescriptor::service_def>{},
+    ViewIndexField<13, &::bebop::DefinitionDescriptor::const_def>{},
+    ViewIndexField<14, &::bebop::DefinitionDescriptor::decorator_def>{},
+    ViewIndexField<15, &::bebop::DefinitionDescriptor::view_index_id>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::Location> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::Location::path>{},
+    ViewIndexField<2, &::bebop::Location::span>{},
+    ViewIndexField<3, &::bebop::Location::leading_comments>{},
+    ViewIndexField<4, &::bebop::Location::trailing_comments>{},
+    ViewIndexField<5, &::bebop::Location::detached_comments>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::SourceCodeInfo> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::SourceCodeInfo::locations>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::SchemaDescriptor> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::SchemaDescriptor::path>{},
+    ViewIndexField<2, &::bebop::SchemaDescriptor::package>{},
+    ViewIndexField<3, &::bebop::SchemaDescriptor::edition>{},
+    ViewIndexField<4, &::bebop::SchemaDescriptor::imports>{},
+    ViewIndexField<5, &::bebop::SchemaDescriptor::definitions>{},
+    ViewIndexField<6, &::bebop::SchemaDescriptor::source_code_info>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::DescriptorSet> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::DescriptorSet::schemas>{},
   };
 };
 

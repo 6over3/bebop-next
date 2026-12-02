@@ -98,6 +98,46 @@ void test_build_message(void)
 
 void test_build_enum(void);
 
+static void layout_id(const char* source, const char* fqn, uint64_t words[2])
+{
+  bebop_descriptor_t* descriptor = NULL;
+  TEST_ASSERT_EQUAL_INT(BEBOP_OK, bebop_descriptor_build(
+      parse_ok(source), BEBOP_DESC_FLAG_NONE, &descriptor
+  ));
+  const bebop_descriptor_schema_t* schema = bebop_descriptor_schema_at(descriptor, 0);
+  bool found = false;
+  for (uint32_t i = 0; i < bebop_descriptor_schema_def_count(schema); ++i) {
+    const bebop_descriptor_def_t* def = bebop_descriptor_schema_def_at(schema, i);
+    if (strcmp(bebop_descriptor_def_fqn(def), fqn) == 0) {
+      found = bebop_descriptor_def_view_index_id(def, words);
+      break;
+    }
+  }
+  bebop_descriptor_free(descriptor);
+  TEST_ASSERT_TRUE(found);
+}
+
+void test_view_index_layout_id(void);
+
+void test_view_index_layout_id(void)
+{
+  uint64_t first[2], reordered[2], changed[2];
+  layout_id(
+      "message Node { children(8): Node[]; item(1): Data; } struct Data { name: string; }",
+      "Node", first
+  );
+  layout_id(
+      "struct Data { name: string; } message Node { item(1): Data; children(8): Node[]; }",
+      "Node", reordered
+  );
+  layout_id(
+      "struct Data { name: uint64; } message Node { item(1): Data; children(8): Node[]; }",
+      "Node", changed
+  );
+  TEST_ASSERT_EQUAL_MEMORY(first, reordered, sizeof(first));
+  TEST_ASSERT_TRUE(memcmp(first, changed, sizeof(first)) != 0);
+}
+
 void test_build_enum(void)
 {
   bebop_parse_result_t* result = parse_ok(
@@ -1008,6 +1048,7 @@ int main(void)
   RUN_TEST(test_build_struct);
   RUN_TEST(test_build_message);
   RUN_TEST(test_build_enum);
+  RUN_TEST(test_view_index_layout_id);
   RUN_TEST(test_build_edition_and_package);
 
   RUN_TEST(test_source_code_info_basic);

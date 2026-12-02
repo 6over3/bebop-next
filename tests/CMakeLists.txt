@@ -106,6 +106,35 @@ add_executable(test_cpp_runtime ../plugins/cpp/tests/runtime_test.cc)
 target_link_libraries(test_cpp_runtime PRIVATE bebop::cpp)
 add_test(NAME cpp_runtime COMMAND test_cpp_runtime)
 
+set(BEBOP_VIEW_INDEX_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/view_index")
+set(BEBOP_VIEW_INDEX_TEST_FILES
+    "${BEBOP_VIEW_INDEX_TEST_DIR}/view_index_test.bb.c"
+    "${BEBOP_VIEW_INDEX_TEST_DIR}/view_index_test.bb.h"
+    "${BEBOP_VIEW_INDEX_TEST_DIR}/view_index_test.bb.hpp"
+    "${BEBOP_VIEW_INDEX_TEST_DIR}/view_index.bb.hpp")
+add_custom_command(
+    OUTPUT ${BEBOP_VIEW_INDEX_TEST_FILES}
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_VIEW_INDEX_TEST_DIR}"
+    COMMAND $<TARGET_FILE:bebopc> build
+            "${CMAKE_CURRENT_SOURCE_DIR}/schemas/view_index_test.bop"
+            -I "${BEBOP_STD_DIR}"
+            --plugin=c=$<TARGET_FILE:bebopc-gen-c>
+            --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
+            --c_out=${BEBOP_VIEW_INDEX_TEST_DIR} --cpp_out=${BEBOP_VIEW_INDEX_TEST_DIR} --quiet
+    COMMAND $<TARGET_FILE:bebopc> build "${BEBOP_STD_DIR}/bebop/view_index.bop"
+            -I "${BEBOP_STD_DIR}"
+            --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
+            --cpp_out=${BEBOP_VIEW_INDEX_TEST_DIR} --quiet
+    DEPENDS bebopc bebopc-gen-c bebopc-gen-cpp
+            "${CMAKE_CURRENT_SOURCE_DIR}/schemas/view_index_test.bop"
+            "${BEBOP_STD_DIR}/bebop/view_index.bop"
+    VERBATIM
+)
+add_executable(test_view_index ../plugins/cpp/tests/view_index_test.cc ${BEBOP_VIEW_INDEX_TEST_FILES})
+target_include_directories(test_view_index PRIVATE "${BEBOP_VIEW_INDEX_TEST_DIR}")
+target_link_libraries(test_view_index PRIVATE bebop::cpp bebop::bebop)
+add_test(NAME view_index COMMAND test_view_index)
+
 add_test(NAME cpp_bootstrap COMMAND ${CMAKE_COMMAND}
     -Dcompiler=$<TARGET_FILE:bebopc>
     -Dplugin=$<TARGET_FILE:bebopc-gen-cpp>

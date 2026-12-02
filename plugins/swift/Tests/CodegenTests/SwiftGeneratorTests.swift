@@ -24,7 +24,7 @@ struct SwiftGeneratorTests {
         let definitionMap = try buildDefinitionMap([schema])
         let generator = SwiftGenerator(options: options, compilerVersion: nil)
         return try NamingPolicy.$fqnMap.withValue(fqnMap) {
-            try GenerateService.$definitionMap.withValue(definitionMap) {
+            try SwiftGenerator.$definitionMap.withValue(definitionMap) {
                 try generator.generate(schema: schema)
             }
         }

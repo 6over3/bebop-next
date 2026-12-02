@@ -46,6 +46,11 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     /// The number of bytes written so far.
     public var count: Int { _count }
 
+    /// Reset the writer for reuse, retaining its allocated capacity.
+    public mutating func reset() {
+        _count = 0
+    }
+
     @usableFromInline
     mutating func grow(to minCapacity: Int) {
         precondition(minCapacity >= 0, "BebopWriter capacity overflow")

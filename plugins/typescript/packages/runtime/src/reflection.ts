@@ -1,6 +1,8 @@
 import type { BebopCodec, BebopInput } from "./codec.js";
 import type { BebopReaderOptions } from "./wire.js";
 import type { BebopViewReader } from "./view.js";
+import type { BebopIndexWriter } from "./view-index.js";
+import type { BebopWriter } from "./wire.js";
 
 export type BebopDefinitionKind = "struct" | "message" | "enum" | "union";
 
@@ -78,8 +80,11 @@ export type BebopReflectableCodec<T, Input = BebopInput<T>> = BebopCodec<T, Inpu
 
 /** The codec surface exposed by generated Bebop types. */
 export type BebopGeneratedCodec<T, View = never> = BebopReflectableCodec<T> & {
+  readonly schemaId?: bigint;
   encode(value: BebopInput<T>): Uint8Array;
   decode(bytes: Uint8Array, options?: BebopReaderOptions): T;
+  /** @internal */
+  writeIndexed?(writer: BebopWriter, index: BebopIndexWriter, value: BebopInput<T>): number;
 } & ([View] extends [never] ? object : {
   view(bytes: Uint8Array, options?: BebopReaderOptions): View;
   readView(reader: BebopViewReader): View;

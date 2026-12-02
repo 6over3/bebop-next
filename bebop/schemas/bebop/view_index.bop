@@ -1,0 +1,51 @@
+// View index for an independently encoded Bebop payload.
+
+edition = "2026"
+package bebop
+
+/// Locates a value and its optional child block.
+struct RecordOffset {
+    payload_offset: uint32;
+    child_offset: uint32;
+}
+
+/// Locates a map key, its value, and the value's optional child block.
+struct MapEntryOffset {
+    key_offset: uint32;
+    value_offset: uint32;
+    child_offset: uint32;
+}
+
+/// Payload offsets in declaration or element order, followed by the end offset.
+struct OffsetRun {
+    offsets: uint32[];
+}
+
+struct RecordOffsets {
+    entries: RecordOffset[];
+}
+
+struct MapOffsets {
+    entries: MapEntryOffset[];
+}
+
+/// First key in each block of eight consecutive 32-bit integer keys.
+/// Signed keys have their sign bit flipped.
+struct IntegerFences {
+    first_keys: uint32[];
+}
+
+union ViewIndexBlock {
+    Offsets(1): OffsetRun;
+    Records(2): RecordOffsets;
+    MapEntries(3): MapOffsets;
+    Fences(4): IntegerFences;
+}
+
+/// Optional metadata stored alongside an ordinary Bebop payload.
+struct ViewIndex {
+    schema_id: uint128;
+    payload_size: uint32;
+    root_block_offset: uint32;
+    blocks: ViewIndexBlock[];
+}

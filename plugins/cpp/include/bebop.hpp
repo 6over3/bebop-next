@@ -662,6 +662,16 @@ class Writer {
     return {};
   }
 
+  //! Append count copies of a byte
+  [[nodiscard]] Result<void> Fill(std::size_t count, std::byte byte) noexcept {
+    if (count > remaining()) {
+      return NoSpace();
+    }
+    std::ranges::fill(destination_.subspan(position_, count), byte);
+    position_ += count;
+    return {};
+  }
+
   //! Write a length-prefixed string and its terminator
   //! Invalid input or insufficient space leaves the writer position unchanged.
   [[nodiscard]] Result<void> WriteString(std::string_view text) noexcept {
@@ -3793,6 +3803,614 @@ Result<void> TraverseDecode(Reader& reader, T& value, Traversal& context) {
 
 }  // namespace bebop::internal
 
+namespace bebop::internal {
+
+inline constexpr std::uint32_t kNoViewIndexBlock = UINT32_MAX;
+inline constexpr std::uint32_t kViewIndexRootPosition = 20;
+inline constexpr std::uint32_t kViewIndexHeaderSize = 28;
+inline constexpr std::uint32_t kViewIndexBlockHeaderSize = 9;
+inline constexpr std::size_t kViewIndexFenceStride = 8;
+
+enum class ViewIndexBlockKind : std::uint8_t {
+  kOffsets = 1,
+  kRecords = 2,
+  kMapEntries = 3,
+  kFences = 4,
+};
+
+struct ViewIndexRows {
+  std::uint32_t block;
+  std::uint32_t width;
+
+  std::uint32_t Word(std::size_t row, std::uint32_t member = 0) const noexcept {
+    return block + kViewIndexBlockHeaderSize +
+           static_cast<std::uint32_t>(row) * width + member * 4;
+  }
+};
+
+class ViewIndexWriter {
+ public:
+  ViewIndexWriter(Writer& payload, std::span<std::byte> destination)
+      : payload_(payload), metadata_(destination) {
+  }
+
+  Result<void> Begin(UInt128 schema_id) {
+    auto result = metadata_.Write(schema_id);
+    if (!result) {
+      return result;
+    }
+    return metadata_.Fill(
+        kViewIndexHeaderSize - sizeof(schema_id), std::byte{0xff});
+  }
+
+  Result<ViewIndexRows> Reserve(
+      ViewIndexBlockKind kind, std::size_t count, std::uint32_t parent_link) {
+    std::uint32_t width = 4;
+    if (kind == ViewIndexBlockKind::kRecords) {
+      width = 8;
+    } else if (kind == ViewIndexBlockKind::kMapEntries) {
+      width = 12;
+    }
+    constexpr auto overhead = kViewIndexBlockHeaderSize;
+    const auto start = metadata_.position();
+    if (start > kNoViewIndexBlock - overhead ||
+        count > (kNoViewIndexBlock - start - overhead) / width) {
+      return std::unexpected(Error{ErrorCode::kOverflow, start});
+    }
+    const auto bytes = static_cast<std::uint32_t>(count) * width;
+    auto result =
+        metadata_.Write(static_cast<std::uint32_t>(overhead - 4 + bytes));
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    result = metadata_.Write(static_cast<std::uint8_t>(kind));
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    result = metadata_.Write(static_cast<std::uint32_t>(count));
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    result = metadata_.Fill(bytes, std::byte{0xff});
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    const auto offset = static_cast<std::uint32_t>(start);
+    std::uint32_t child = offset;
+    if (parent_link != kViewIndexRootPosition) {
+      child -= parent_link;
+    }
+    result = metadata_.Patch(parent_link, child);
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    ++count_;
+    return ViewIndexRows{offset, width};
+  }
+
+  Result<void> Mark(
+      ViewIndexRows rows, std::size_t row, std::uint32_t member = 0) {
+    return metadata_.Patch(rows.Word(row, member),
+        static_cast<std::uint32_t>(payload_.position()));
+  }
+
+  Result<void> WriteFence(
+      ViewIndexRows rows, std::size_t group, std::uint32_t key) {
+    return metadata_.Patch(rows.Word(group), key);
+  }
+
+  Result<std::size_t> Finish() {
+    auto result =
+        metadata_.Patch(16, static_cast<std::uint32_t>(payload_.position()));
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    result = metadata_.Patch(24, count_);
+    if (!result) {
+      return std::unexpected(result.error());
+    }
+    return metadata_.position();
+  }
+
+ private:
+  Writer& payload_;
+  Writer metadata_;
+  std::uint32_t count_ = 0;
+};
+
+template <typename T>
+struct ViewIndexEncoding;
+
+template <typename T>
+struct IndexSequence {
+  static constexpr bool kEnabled = false;
+  static constexpr bool kDynamic = false;
+};
+
+template <typename T, typename Allocator>
+struct IndexSequence<std::vector<T, Allocator>> {
+  static constexpr bool kEnabled = true;
+  static constexpr bool kDynamic = true;
+  using Element = T;
+};
+
+template <typename T, std::size_t N>
+struct IndexSequence<std::array<T, N>> {
+  static constexpr bool kEnabled = true;
+  static constexpr bool kDynamic = false;
+  using Element = T;
+};
+
+template <typename T, std::size_t N>
+struct IndexSequence<std::span<T, N>> {
+  static constexpr bool kEnabled = true;
+  static constexpr bool kDynamic = N == std::dynamic_extent;
+  using Element = std::remove_const_t<T>;
+};
+
+template <typename T>
+concept IndexMap = requires {
+  typename T::key_type;
+  typename T::mapped_type;
+};
+
+template <typename T>
+constexpr bool IndexFixed() {
+  if constexpr (requires { Codec<T>::kViewIndexFixed; }) {
+    return Codec<T>::kViewIndexFixed;
+  } else if constexpr (WireScalar<T> || std::is_enum_v<T> ||
+                       std::same_as<T, Uuid> || std::same_as<T, Duration> ||
+                       std::same_as<T, Timestamp>) {
+    return true;
+  } else if constexpr (IndexSequence<T>::kEnabled &&
+                       !IndexSequence<T>::kDynamic) {
+    return IndexFixed<typename IndexSequence<T>::Element>();
+  }
+  return false;
+}
+
+template <typename T>
+constexpr bool HasViewIndexBlock() {
+  if constexpr (IndexFixed<T>()) {
+    return false;
+  } else if constexpr (IndexSequence<T>::kEnabled) {
+    return !IndexFixed<typename IndexSequence<T>::Element>();
+  } else if constexpr (IndexMap<T>) {
+    return true;
+  }
+  return requires { Codec<T>::kViewIndexId; };
+}
+
+template <typename T>
+constexpr bool UsesIndexFences() {
+  if constexpr (std::is_enum_v<T>) {
+    return UsesIndexFences<std::underlying_type_t<T>>();
+  }
+  return std::same_as<T, std::uint32_t> || std::same_as<T, std::int32_t>;
+}
+
+template <typename T>
+  requires(UsesIndexFences<T>())
+constexpr std::uint32_t FenceKey(T key) {
+  if constexpr (std::is_enum_v<T>) {
+    return FenceKey(static_cast<std::underlying_type_t<T>>(key));
+  } else if constexpr (std::is_signed_v<T>) {
+    return static_cast<std::uint32_t>(key) ^ UINT32_C(0x80000000);
+  }
+  return static_cast<std::uint32_t>(key);
+}
+
+constexpr std::size_t ViewIndexFenceCount(std::size_t count) noexcept {
+  return (count + kViewIndexFenceStride - 1) / kViewIndexFenceStride;
+}
+
+template <typename T>
+struct IndexRecordFrame;
+
+template <typename T>
+struct IndexUnionFrame;
+
+template <typename T>
+struct IndexSequenceFrame;
+
+template <typename T>
+struct IndexMapFrame;
+
+class ViewIndexTraversal {
+ public:
+  ViewIndexTraversal(Writer& payload,
+      ViewIndexWriter& index,
+      Traversal& context,
+      std::span<std::byte> scratch)
+      : payload(payload),
+        index(index),
+        context(context),
+        stack(scratch, context) {
+  }
+
+  template <typename T>
+  Result<void> Visit(const T& value, std::uint32_t link) {
+    if constexpr (!HasViewIndexBlock<T>()) {
+      return Codec<T>::Encode(payload, value, context);
+    } else if constexpr (IndexMap<T>) {
+      return stack.Push<IndexMapFrame<T>>(value, link, context.resource());
+    } else if constexpr (IndexSequence<T>::kEnabled) {
+      return stack.Push<IndexSequenceFrame<T>>(value, link);
+    } else if constexpr (requires { ViewIndexEncoding<T>::kTags; }) {
+      return stack.Push<IndexUnionFrame<T>>(value, link);
+    } else {
+      return stack.Push<IndexRecordFrame<T>>(value, link);
+    }
+  }
+
+  Writer& payload;
+  ViewIndexWriter& index;
+  Traversal& context;
+  TraversalStack<ViewIndexTraversal> stack;
+};
+
+template <typename T>
+struct IndexRecordFrame {
+  static constexpr auto& kFields = ViewIndexEncoding<T>::kFields;
+  static constexpr std::size_t kCount =
+      std::tuple_size_v<std::remove_cvref_t<decltype(kFields)>>;
+  static constexpr bool kMessage = ViewIndexEncoding<T>::kMessage;
+
+  IndexRecordFrame(const T& value, std::uint32_t link)
+      : value(value), link(link) {
+  }
+
+  Result<void> Step(
+      ViewIndexTraversal& machine, TraversalStack<ViewIndexTraversal>& stack) {
+    if (!rows) {
+      if constexpr (kMessage) {
+        start = machine.payload.position();
+        auto prefix = machine.payload.Write(std::uint32_t{0});
+        if (!prefix) {
+          return prefix;
+        }
+      }
+      auto block =
+          machine.index.Reserve(ViewIndexBlockKind::kRecords, kCount + 1, link);
+      if (!block) {
+        return std::unexpected(block.error());
+      }
+      rows = *block;
+    }
+    if (next == kCount) {
+      auto result = machine.index.Mark(*rows, next);
+      if (!result) {
+        return result;
+      }
+      if constexpr (kMessage) {
+        result = FinishMessage(machine.payload,
+            start,
+            std::span(tags).first(present),
+            std::span(offsets).first(present));
+        if (!result) {
+          return result;
+        }
+      }
+      stack.Pop();
+      return {};
+    }
+    const auto row = next++;
+    return VisitTraversalField(kFields, row, [&](auto field) -> Result<void> {
+      if constexpr (decltype(field)::kEnabled) {
+        const auto& member = field.Get(value);
+        if constexpr (kMessage) {
+          if (!member) {
+            return {};
+          }
+          tags[present] = field.kTag;
+          offsets[present++] = static_cast<std::uint32_t>(
+              machine.payload.position() - start - 4);
+        }
+        auto result = machine.index.Mark(*rows, row);
+        if (!result) {
+          return result;
+        }
+        if constexpr (kMessage) {
+          return machine.Visit(*member, rows->Word(row, 1));
+        } else {
+          return machine.Visit(member, rows->Word(row, 1));
+        }
+      }
+      return {};
+    });
+  }
+
+  const T& value;
+  std::uint32_t link;
+  static constexpr auto kMessageFields = [] {
+    if constexpr (kMessage) {
+      return kCount;
+    }
+    return std::size_t{0};
+  }();
+  std::array<std::uint8_t, kMessageFields> tags;
+  std::array<std::uint32_t, kMessageFields> offsets;
+  std::optional<ViewIndexRows> rows;
+  std::size_t start = 0;
+  std::size_t next = 0;
+  std::size_t present = 0;
+};
+
+template <std::uint8_t Tag, auto Member>
+struct ViewIndexField : TraversalField<Tag, Member> {
+  static constexpr bool kEnabled = true;
+};
+
+struct DeprecatedViewIndexField {
+  static constexpr bool kEnabled = false;
+};
+
+template <typename T>
+struct IndexUnionFrame {
+  static constexpr auto& kTags = ViewIndexEncoding<T>::kTags;
+  static constexpr std::size_t kCount = kTags.size();
+
+  IndexUnionFrame(const T& value, std::uint32_t link)
+      : value(value), link(link) {
+  }
+
+  Result<void> Step(
+      ViewIndexTraversal& machine, TraversalStack<ViewIndexTraversal>& stack) {
+    if (rows) {
+      auto result = machine.index.Mark(*rows, 1);
+      if (!result) {
+        return result;
+      }
+      const auto length =
+          static_cast<std::uint32_t>(machine.payload.position() - start - 4);
+      result = machine.payload.Patch(start, length);
+      if (!result) {
+        return result;
+      }
+      stack.Pop();
+      return {};
+    }
+    const auto branch = value.value.index();
+    if (branch > kCount) {
+      return std::unexpected(Error{ErrorCode::kInvalidUnion});
+    }
+    start = machine.payload.position();
+    auto result = machine.payload.Write(std::uint32_t{0});
+    if (!result) {
+      return result;
+    }
+    auto block = machine.index.Reserve(ViewIndexBlockKind::kRecords, 2, link);
+    if (!block) {
+      return std::unexpected(block.error());
+    }
+    rows = *block;
+    if (branch == kCount) {
+      const auto& unknown = std::get<kCount>(value.value);
+      const auto tag = unknown.discriminator;
+      if (tag == 0 || std::ranges::find(kTags, tag) != kTags.end()) {
+        return std::unexpected(Error{ErrorCode::kInvalidUnion});
+      }
+      result = machine.context.Consume(unknown.payload.size());
+      if (!result) {
+        return result;
+      }
+      result = machine.payload.Write(tag);
+      if (!result) {
+        return result;
+      }
+      result = machine.index.Mark(*rows, 0);
+      if (!result) {
+        return result;
+      }
+      return machine.payload.WriteBytes(unknown.payload);
+    }
+    result = machine.payload.Write(kTags[branch]);
+    if (!result) {
+      return result;
+    }
+    result = machine.index.Mark(*rows, 0);
+    if (!result) {
+      return result;
+    }
+    return DispatchTraversalIndex<kCount>(branch, [&](auto position) {
+      return machine.Visit(
+          std::get<decltype(position)::value>(value.value), rows->Word(0, 1));
+    });
+  }
+
+  const T& value;
+  std::uint32_t link;
+  std::optional<ViewIndexRows> rows;
+  std::size_t start = 0;
+};
+
+template <typename T>
+struct IndexSequenceFrame {
+  using Element = typename IndexSequence<T>::Element;
+
+  IndexSequenceFrame(const T& value, std::uint32_t link)
+      : value(value), link(link) {
+  }
+
+  Result<void> Step(
+      ViewIndexTraversal& machine, TraversalStack<ViewIndexTraversal>& stack) {
+    if (!rows) {
+      if (value.size() >= kNoViewIndexBlock) {
+        return std::unexpected(Error{ErrorCode::kOverflow});
+      }
+      auto result = machine.context.Consume(value.size());
+      if (!result) {
+        return result;
+      }
+      if constexpr (IndexSequence<T>::kDynamic) {
+        result =
+            machine.payload.Write(static_cast<std::uint32_t>(value.size()));
+        if (!result) {
+          return result;
+        }
+      }
+      auto kind = ViewIndexBlockKind::kOffsets;
+      if constexpr (HasViewIndexBlock<Element>()) {
+        kind = ViewIndexBlockKind::kRecords;
+      }
+      auto block = machine.index.Reserve(kind, value.size() + 1, link);
+      if (!block) {
+        return std::unexpected(block.error());
+      }
+      rows = *block;
+    }
+    auto result = machine.index.Mark(*rows, next);
+    if (!result) {
+      return result;
+    }
+    if (next == value.size()) {
+      stack.Pop();
+      return {};
+    }
+    const auto row = next++;
+    std::uint32_t child = kNoViewIndexBlock;
+    if constexpr (HasViewIndexBlock<Element>()) {
+      child = rows->Word(row, 1);
+    }
+    return machine.Visit(value[row], child);
+  }
+
+  const T& value;
+  std::uint32_t link;
+  std::optional<ViewIndexRows> rows;
+  std::size_t next = 0;
+};
+
+template <typename T>
+struct IndexMapFrame {
+  using Key = typename T::key_type;
+  using Value = typename T::mapped_type;
+  using SortKey =
+      std::conditional_t<std::is_convertible_v<const Key&, std::string_view>,
+          std::string_view,
+          Key>;
+  static constexpr bool kFences = UsesIndexFences<Key>() && IndexFixed<Value>();
+  static constexpr bool kLeaves = !HasViewIndexBlock<Value>();
+
+  struct Entry {
+    SortKey key;
+    const Value* value;
+  };
+
+  IndexMapFrame(
+      const T& value, std::uint32_t link, std::pmr::memory_resource* resource)
+      : value(value), link(link), sorted(resource) {
+  }
+
+  Result<void> Step(
+      ViewIndexTraversal& machine, TraversalStack<ViewIndexTraversal>& stack) {
+    if (!rows) {
+      const auto count = value.size();
+      if (count >= kNoViewIndexBlock) {
+        return std::unexpected(Error{ErrorCode::kOverflow});
+      }
+      auto result = machine.context.Consume(count);
+      if (!result) {
+        return result;
+      }
+      result = machine.payload.Write(static_cast<std::uint32_t>(count));
+      if (!result) {
+        return result;
+      }
+      auto kind = ViewIndexBlockKind::kMapEntries;
+      auto slots = count + 1;
+      if constexpr (kFences) {
+        kind = ViewIndexBlockKind::kFences;
+        slots = ViewIndexFenceCount(count);
+      } else if constexpr (kLeaves) {
+        kind = ViewIndexBlockKind::kOffsets;
+      }
+      auto block = machine.index.Reserve(kind, slots, link);
+      if (!block) {
+        return std::unexpected(block.error());
+      }
+      rows = *block;
+      if (count <= local.size()) {
+        order = std::span(local).first(count);
+      } else {
+        sorted.resize(count);
+        order = sorted;
+      }
+      auto entry = order.begin();
+      for (const auto& [key, element] : value) {
+        *entry++ = Entry{SortKey(key), std::addressof(element)};
+      }
+      const auto less = [](Entry a, Entry b) {
+        return a.key < b.key;
+      };
+      if (!std::ranges::is_sorted(order, less)) {
+        std::ranges::sort(order, less);
+      }
+      if (std::ranges::adjacent_find(order, [](Entry a, Entry b) {
+            return a.key == b.key;
+          }) != order.end()) {
+        return std::unexpected(Error{ErrorCode::kDuplicateMapKey});
+      }
+    }
+    if constexpr (kFences) {
+      for (std::size_t row = 0; row < order.size(); ++row) {
+        const auto& entry = order[row];
+        if (row % kViewIndexFenceStride == 0) {
+          auto fence = machine.index.WriteFence(
+              *rows, row / kViewIndexFenceStride, FenceKey(entry.key));
+          if (!fence) {
+            return fence;
+          }
+        }
+        auto result =
+            Codec<SortKey>::Encode(machine.payload, entry.key, machine.context);
+        if (!result) {
+          return result;
+        }
+        result = Codec<Value>::Encode(
+            machine.payload, *entry.value, machine.context);
+        if (!result) {
+          return result;
+        }
+      }
+      stack.Pop();
+      return {};
+    }
+    auto result = machine.index.Mark(*rows, next);
+    if (!result) {
+      return result;
+    }
+    if (next == value.size()) {
+      stack.Pop();
+      return {};
+    }
+    const auto row = next++;
+    result = Codec<SortKey>::Encode(
+        machine.payload, order[row].key, machine.context);
+    if (!result) {
+      return result;
+    }
+    if constexpr (kLeaves) {
+      return machine.Visit(*order[row].value, kNoViewIndexBlock);
+    }
+    result = machine.index.Mark(*rows, row, 1);
+    if (!result) {
+      return result;
+    }
+    return machine.Visit(*order[row].value, rows->Word(row, 2));
+  }
+
+  const T& value;
+  std::uint32_t link;
+  std::array<Entry, 8> local;
+  std::pmr::vector<Entry> sorted;
+  std::span<Entry> order;
+  std::optional<ViewIndexRows> rows;
+  std::size_t next = 0;
+};
+
+}  // namespace bebop::internal
+
 namespace bebop {
 
 //! Generated record types supported by the public serialization functions
@@ -3862,6 +4480,83 @@ template <Record T>
     return std::unexpected(result.error());
   }
   return writer.position();
+}
+
+//! Caller-owned storage for the optional view index
+struct ViewIndexOutput {
+  explicit ViewIndexOutput(std::span<std::byte> bytes,
+      std::pmr::memory_resource* scratch = nullptr) noexcept
+      : bytes(bytes), scratch(scratch) {
+  }
+
+  std::span<std::byte> bytes;
+  std::pmr::memory_resource* scratch;
+};
+
+struct IndexedSize {
+  std::size_t payload;
+  std::size_t index;
+};
+
+enum class ViewIndexValidation {
+  kChecked,
+  kTrusted,
+};
+
+//! Index bytes for the exact immutable payload supplied to ParseView
+//! Use kTrusted for pairs produced by EncodeTo and retained unchanged.
+struct ViewIndexInput {
+  explicit ViewIndexInput(std::span<const std::byte> bytes,
+      ViewIndexValidation validation = ViewIndexValidation::kChecked) noexcept
+      : bytes(bytes), validation(validation) {
+  }
+
+  std::span<const std::byte> bytes;
+  ViewIndexValidation validation;
+};
+
+//! Encode a record and its view index in one pass
+//! Both destinations must be disjoint. Failure may leave partial output.
+template <Record T>
+  requires requires { Codec<T>::kViewIndexId; }
+[[nodiscard]] Result<IndexedSize> EncodeTo(const T& value,
+    std::span<std::byte> destination,
+    ViewIndexOutput output,
+    DecodeOptions options = {}) {
+  if (!destination.empty() && !output.bytes.empty()) {
+    const std::less<const std::byte*> less;
+    if (less(destination.data(), output.bytes.data() + output.bytes.size()) &&
+        less(output.bytes.data(), destination.data() + destination.size())) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage});
+    }
+  }
+  const std::size_t capacity = std::min({destination.size(),
+      options.max_bytes,
+      static_cast<std::size_t>(internal::kNoViewIndexBlock) - 1});
+  Writer writer(destination.first(capacity));
+  internal::ViewIndexWriter index(writer, output.bytes);
+  auto begin = index.Begin(Codec<T>::kViewIndexId);
+  if (!begin) {
+    return std::unexpected(begin.error());
+  }
+  internal::Traversal context(options, {}, output.scratch);
+  auto result = internal::WithTraversalStorage(
+      context, [&](std::span<std::byte> scratch) -> Result<void> {
+        internal::ViewIndexTraversal machine(writer, index, context, scratch);
+        auto root = machine.Visit(value, internal::kViewIndexRootPosition);
+        if (!root) {
+          return root;
+        }
+        return machine.stack.Run(machine);
+      });
+  if (!result) {
+    return std::unexpected(result.error());
+  }
+  auto size = index.Finish();
+  if (!size) {
+    return std::unexpected(size.error());
+  }
+  return IndexedSize{writer.position(), *size};
 }
 
 //! Encode a record using the supplied byte allocator
@@ -3953,31 +4648,113 @@ template <typename T>
 struct SequenceIndexFrame;
 
 inline constexpr std::size_t kNoIndex = std::numeric_limits<std::size_t>::max();
+inline constexpr std::size_t kLocalIndexHeaderWords = 3;
 
 struct ViewIndexRef {
-  const std::size_t* node = nullptr;
+  const void* node = nullptr;
 
   explicit operator bool() const noexcept {
     return node != nullptr;
   }
 
-  std::span<const std::size_t> Offsets(std::size_t count) const noexcept {
-    return {node + node[0], count};
+  bool IsPortable() const noexcept {
+    return node != nullptr &&
+           LoadOffset(static_cast<const std::byte*>(node), 4) != 0;
   }
 
-  ViewIndexRef Child(std::size_t position) const noexcept {
-    if (node == nullptr || node[1] == kNoIndex) {
+  ViewIndexBlockKind Kind() const noexcept {
+    const auto* bytes = static_cast<const std::byte*>(node);
+    return static_cast<ViewIndexBlockKind>(
+        std::to_integer<std::uint8_t>(bytes[4]));
+  }
+
+  std::size_t Width() const noexcept {
+    if (Kind() == ViewIndexBlockKind::kRecords) {
+      return 8;
+    }
+    if (Kind() == ViewIndexBlockKind::kMapEntries) {
+      return 12;
+    }
+    return 4;
+  }
+
+  const std::byte* WordAddress(
+      std::size_t row, std::size_t member) const noexcept {
+    return static_cast<const std::byte*>(node) + kViewIndexBlockHeaderSize +
+           row * Width() + member * 4;
+  }
+
+  std::uint32_t Word(std::size_t row, std::size_t member = 0) const noexcept {
+    return LoadOffset(WordAddress(row, member), 4);
+  }
+
+  std::uint32_t ChildOffset(std::span<const std::byte> metadata,
+      std::size_t row,
+      std::size_t member) const noexcept {
+    const auto* word = WordAddress(row, member);
+    const auto delta = LoadOffset(word, 4);
+    if (delta == kNoViewIndexBlock) {
+      return delta;
+    }
+    const auto position = static_cast<std::size_t>(word - metadata.data());
+    if (delta == 0 || delta >= metadata.size() - position) {
+      return 0;
+    }
+    return static_cast<std::uint32_t>(position + delta);
+  }
+
+  std::span<const std::byte> Range(
+      std::span<const std::byte> encoded, std::size_t row) const noexcept {
+    if (IsPortable()) {
+      const auto origin = Word(0);
+      const auto start = Word(row);
+      const auto end = Word(row + 1);
+      return encoded.subspan(start - origin, end - start);
+    }
+    const auto* words = static_cast<const std::size_t*>(node);
+    const auto* offsets = words + kLocalIndexHeaderWords;
+    return encoded.subspan(
+        offsets[row] - offsets[0], offsets[row + 1] - offsets[row]);
+  }
+
+  ViewIndexRef Child(std::size_t row, std::size_t portable_row) const noexcept {
+    if (node == nullptr) {
       return {};
     }
-    const auto offset = node[node[1] + position];
+    if (IsPortable()) {
+      const auto kind = Kind();
+      if (kind == ViewIndexBlockKind::kOffsets) {
+        return {};
+      }
+      std::size_t member = 1;
+      if (kind == ViewIndexBlockKind::kMapEntries) {
+        member = 2;
+      }
+      const auto* word = WordAddress(portable_row, member);
+      const auto offset = LoadOffset(word, 4);
+      if (offset == kNoViewIndexBlock) {
+        return {};
+      }
+      return {word + offset};
+    }
+    const auto* words = static_cast<const std::size_t*>(node);
+    if (words[1] == kNoIndex) {
+      return {};
+    }
+    const auto offset = words[words[1] + row];
     if (offset == kNoIndex) {
       return {};
     }
-    return {node + offset};
+    return {words + offset};
+  }
+
+  ViewIndexRef Child(std::size_t row) const noexcept {
+    return Child(row, row);
   }
 
   std::span<const std::size_t> Order(std::size_t count) const noexcept {
-    return {node + node[2], count};
+    const auto* words = static_cast<const std::size_t*>(node);
+    return {words + words[2], count};
   }
 };
 
@@ -4128,11 +4905,9 @@ class ViewIterator {
     if (remaining_ != 0) {
       if (index_) {
         const auto position = count_ - remaining_;
-        const auto offsets = index_.Offsets(count_ + 1);
-        current_ = Traits::FromIndex(
-            reader_.remaining_bytes().subspan(
-                offsets[position], offsets[position + 1] - offsets[position]),
-            index_.Child(position));
+        current_ =
+            Traits::FromIndex(index_.Range(reader_.remaining_bytes(), position),
+                index_.Child(position));
       } else {
         current_ = Traits::ReadTrusted(reader_);
       }
@@ -4179,7 +4954,7 @@ class ArrayView {
 
   Iterator begin() const noexcept {
     if (index_) {
-      return Iterator(encoded_, count_, index_);
+      return Iterator(Elements(), count_, index_);
     }
     return Iterator(Elements(), count_);
   }
@@ -4196,10 +4971,8 @@ class ArrayView {
       return std::nullopt;
     }
     if (index_) {
-      const auto offsets = index_.Offsets(count_ + 1);
       return internal::MakeView<T>(
-          encoded_.subspan(offsets[index], offsets[index + 1] - offsets[index]),
-          index_.Child(index));
+          index_.Range(Elements(), index), index_.Child(index));
     }
     Reader reader(Elements());
     if constexpr (internal::ViewTraits<T>::kFixedSize != 0) {
@@ -4403,8 +5176,9 @@ class MapView {
   }
 
   Iterator begin() const noexcept {
-    if (index_) {
-      return Iterator(encoded_, count_, index_);
+    if (index_ && (!index_.IsPortable() ||
+                      index_.Kind() != internal::ViewIndexBlockKind::kFences)) {
+      return Iterator(encoded_.subspan(4), count_, index_);
     }
     return Iterator(encoded_.subspan(4), count_);
   }
@@ -4416,6 +5190,29 @@ class MapView {
   //! Find a key using binary search when indexed, or a sequential scan
   //! otherwise
   std::optional<mapped_type> Find(const key_type& key) const noexcept {
+    if (index_.IsPortable()) {
+      if constexpr (internal::UsesIndexFences<Key>() &&
+                    internal::IndexFixed<Value>()) {
+        if (index_.Kind() == internal::ViewIndexBlockKind::kFences) {
+          return FindFenced(key);
+        }
+      }
+      auto rows = std::views::iota(std::size_t{0}, count_);
+      const auto found =
+          std::ranges::lower_bound(rows, key, {}, [&](std::size_t row) {
+            Reader reader(Entry(row));
+            return internal::ViewTraits<Key>::ReadTrusted(reader);
+          });
+      if (found == rows.end()) {
+        return std::nullopt;
+      }
+      Reader reader(Entry(*found));
+      if (internal::ViewTraits<Key>::ReadTrusted(reader) != key) {
+        return std::nullopt;
+      }
+      return internal::MakeView<Value>(
+          reader.remaining_bytes(), index_.Child(*found));
+    }
     if (index_) {
       const auto order = index_.Order(count_);
       const auto found =
@@ -4466,9 +5263,46 @@ class MapView {
   }
 
   std::span<const std::byte> Entry(std::size_t position) const noexcept {
-    const auto offsets = index_.Offsets(count_ + 1);
-    return encoded_.subspan(
-        offsets[position], offsets[position + 1] - offsets[position]);
+    return index_.Range(encoded_.subspan(4), position);
+  }
+
+  std::optional<mapped_type> FindFenced(const key_type& key) const noexcept
+    requires(internal::UsesIndexFences<Key>() && internal::IndexFixed<Value>())
+  {
+    if (count_ == 0) {
+      return std::nullopt;
+    }
+    constexpr auto stride = 4 + internal::ViewTraits<Value>::kFixedSize;
+    const auto target = internal::FenceKey(key);
+    const auto* entries = encoded_.data() + 4;
+    const auto find_key = [&](std::size_t row) {
+      Key stored{};
+      std::memcpy(&stored, entries + row * stride, 4);
+      return internal::FenceKey(stored);
+    };
+    const auto* fences = static_cast<const std::byte*>(index_.node) +
+                         internal::kViewIndexBlockHeaderSize;
+    std::size_t group = 0;
+    for (auto remaining = internal::ViewIndexFenceCount(count_);
+        remaining > 1;) {
+      const auto half = remaining / 2;
+      if (internal::LoadOffset(fences + (group + half) * 4, 4) <= target) {
+        group += half;
+      }
+      remaining -= half;
+    }
+    std::size_t row = group * internal::kViewIndexFenceStride;
+    const auto end = std::min(row + internal::kViewIndexFenceStride, count_);
+    for (std::size_t step = 4; step != 0; step >>= 1) {
+      if (row + step < end && find_key(row + step) <= target) {
+        row += step;
+      }
+    }
+    if (find_key(row) != target) {
+      return std::nullopt;
+    }
+    const auto bytes = encoded_.subspan(8 + row * stride, stride - 4);
+    return internal::ViewTraits<Value>::FromValidated(bytes);
   }
 
   std::span<const std::byte> encoded_;
@@ -5132,9 +5966,12 @@ class IndexTraversal {
   }
 
   Result<std::size_t> Header() noexcept {
-    auto node = buffer.Allocate(3);
+    auto node = buffer.Allocate(kLocalIndexHeaderWords);
     if (node) {
-      std::ranges::fill(buffer.storage().subspan(*node, 3), kNoIndex);
+      auto header = buffer.storage().subspan(*node, kLocalIndexHeaderWords);
+      header[0] = 0;
+      header[1] = kNoIndex;
+      header[2] = kNoIndex;
     }
     return node;
   }
@@ -5145,7 +5982,13 @@ class IndexTraversal {
     if (!position) {
       return std::unexpected(position.error());
     }
-    buffer.storage()[node + member] = *position - node;
+    if (member == 0) {
+      if (*position - node != kLocalIndexHeaderWords) {
+        return std::unexpected(Error{ErrorCode::kInvalidMessage});
+      }
+    } else {
+      buffer.storage()[node + member] = *position - node;
+    }
     auto slots = buffer.storage().subspan(*position, count);
     if (member == 1) {
       std::ranges::fill(slots, kNoIndex);
@@ -5155,6 +5998,9 @@ class IndexTraversal {
 
   std::span<std::size_t> Slots(
       std::size_t node, std::size_t member, std::size_t count) noexcept {
+    if (member == 0) {
+      return buffer.storage().subspan(node + kLocalIndexHeaderWords, count);
+    }
     return buffer.storage().subspan(
         node + buffer.storage()[node + member], count);
   }
@@ -5508,6 +6354,418 @@ struct RecordIndexFrame {
   bool initialized = false;
 };
 
+struct PortableIndex {
+  std::span<const std::byte> data;
+  std::span<const std::byte> payload;
+  std::uint32_t root;
+  std::uint32_t count;
+
+  static Result<PortableIndex> Open(std::span<const std::byte> data,
+      std::span<const std::byte> payload,
+      UInt128 schema_id) noexcept {
+    Reader reader(data);
+    auto id = reader.Read<UInt128>();
+    auto size = reader.Read<std::uint32_t>();
+    auto root = reader.Read<std::uint32_t>();
+    auto count = reader.Read<std::uint32_t>();
+    if (!id || !size || !root || !count || *id != schema_id ||
+        *size != payload.size() || data.size() > UINT32_MAX ||
+        *count > reader.remaining() / kViewIndexBlockHeaderSize) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage});
+    }
+    if (*root == kNoViewIndexBlock) {
+      if (*count != 0 || reader.remaining() != 0) {
+        return std::unexpected(Error{ErrorCode::kInvalidMessage});
+      }
+    } else if (*root != kViewIndexHeaderSize || *count == 0) {
+      return std::unexpected(Error{ErrorCode::kInvalidMessage});
+    }
+    return PortableIndex{data, payload, *root, *count};
+  }
+
+  ViewIndexRef Ref(std::uint32_t offset) const noexcept {
+    if (offset == kNoViewIndexBlock) {
+      return {};
+    }
+    return {data.data() + offset};
+  }
+};
+
+template <typename T>
+struct IndexValidationFrame;
+
+class IndexValidation {
+ public:
+  IndexValidation(const PortableIndex& index,
+      Traversal& context,
+      std::span<std::byte> scratch)
+      : index(index), context(context), stack(scratch, context) {
+  }
+
+  static std::unexpected<Error> Invalid() noexcept {
+    return std::unexpected(Error{ErrorCode::kInvalidMessage});
+  }
+
+  Result<ViewIndexRef> Block(std::uint32_t offset,
+      ViewIndexBlockKind kind,
+      std::size_t count) noexcept {
+    if (offset != next_block || blocks >= index.count ||
+        index.data.size() - next_block < kViewIndexBlockHeaderSize) {
+      return Invalid();
+    }
+    auto ref = index.Ref(offset);
+    const auto* data = static_cast<const std::byte*>(ref.node);
+    const std::size_t length = LoadOffset(data, 4);
+    if (length < 5 || length > index.data.size() - next_block - 4 ||
+        ref.Kind() != kind || LoadOffset(data + 5, 4) != count ||
+        count > (length - 5) / ref.Width()) {
+      return Invalid();
+    }
+    const auto used = 5 + count * ref.Width();
+    if (length != used) {
+      return Invalid();
+    }
+    next_block += length + 4;
+    ++blocks;
+    return ref;
+  }
+
+  Result<std::span<const std::byte>> Slice(std::span<const std::byte> parent,
+      std::uint32_t start,
+      std::uint32_t end) const noexcept {
+    const auto first =
+        static_cast<std::size_t>(parent.data() - index.payload.data());
+    if (start < first || end < start || end - first > parent.size()) {
+      return Invalid();
+    }
+    return index.payload.subspan(start, end - start);
+  }
+
+  template <typename T>
+  Result<void> Visit(std::span<const std::byte> encoded, std::uint32_t offset) {
+    if constexpr (HasViewIndexBlock<T>()) {
+      if (offset == kNoViewIndexBlock) {
+        return Invalid();
+      }
+      return stack.Push<IndexValidationFrame<T>>(encoded, offset);
+    } else {
+      if (offset != kNoViewIndexBlock) {
+        return Invalid();
+      }
+      Reader reader(encoded);
+      auto value = ViewTraits<T>::Read(reader, context);
+      if (!value) {
+        return std::unexpected(value.error());
+      }
+      if (reader.remaining() != 0) {
+        return Invalid();
+      }
+      return {};
+    }
+  }
+
+  const PortableIndex& index;
+  Traversal& context;
+  TraversalStack<IndexValidation> stack;
+  std::size_t next_block = kViewIndexHeaderSize;
+  std::uint32_t blocks = 0;
+};
+
+template <typename T>
+struct IndexValidationFrame {
+  static constexpr bool kMap = IndexMap<T>;
+  static constexpr bool kSequence = IndexSequence<T>::kEnabled;
+  static constexpr bool kUnion = requires { ViewIndexEncoding<T>::kTags; };
+  static constexpr bool kFencedMap = [] {
+    if constexpr (kMap) {
+      return UsesIndexFences<typename T::key_type>() &&
+             IndexFixed<typename T::mapped_type>();
+    }
+    return false;
+  }();
+  static constexpr bool kLeafMap = [] {
+    if constexpr (kMap) {
+      return !HasViewIndexBlock<typename T::mapped_type>();
+    }
+    return false;
+  }();
+  static constexpr bool kMessage = [] {
+    if constexpr (requires { ViewIndexEncoding<T>::kMessage; }) {
+      return ViewIndexEncoding<T>::kMessage;
+    }
+    return false;
+  }();
+
+  IndexValidationFrame(
+      std::span<const std::byte> encoded, std::uint32_t block) noexcept
+      : encoded(encoded), block(block) {
+  }
+
+  Result<void> Step(
+      IndexValidation& machine, TraversalStack<IndexValidation>& stack) {
+    if (!refs) {
+      auto start = Start(machine);
+      if (!start) {
+        return start;
+      }
+    }
+    if (next == count) {
+      stack.Pop();
+      return {};
+    }
+    const auto row = next++;
+    if constexpr (kMap) {
+      return MapEntry(machine, row);
+    } else if constexpr (kSequence) {
+      return SequenceElement(machine, row);
+    } else if constexpr (kUnion) {
+      return UnionBranch(machine);
+    } else {
+      return RecordField(machine, row);
+    }
+  }
+
+  Result<void> Start(IndexValidation& machine) {
+    ViewIndexBlockKind kind = ViewIndexBlockKind::kRecords;
+    auto region = encoded;
+    if constexpr (kMap || kSequence) {
+      if constexpr (kMap || IndexSequence<T>::kDynamic) {
+        Reader length(encoded);
+        auto size = length.Read<std::uint32_t>();
+        if (!size) {
+          return std::unexpected(size.error());
+        }
+        count = *size;
+        region = length.remaining_bytes();
+      } else {
+        count = std::tuple_size_v<T>;
+      }
+      auto consume = machine.context.Consume(count);
+      if (!consume) {
+        return consume;
+      }
+      if constexpr (kFencedMap) {
+        kind = ViewIndexBlockKind::kFences;
+        constexpr auto stride =
+            4 + ViewTraits<typename T::mapped_type>::kFixedSize;
+        if (count > region.size() / stride || count * stride != region.size()) {
+          return IndexValidation::Invalid();
+        }
+      } else if constexpr (kMap) {
+        if constexpr (kLeafMap) {
+          kind = ViewIndexBlockKind::kOffsets;
+        } else {
+          kind = ViewIndexBlockKind::kMapEntries;
+        }
+      } else if constexpr (!HasViewIndexBlock<
+                               typename IndexSequence<T>::Element>()) {
+        kind = ViewIndexBlockKind::kOffsets;
+      }
+    } else if constexpr (kUnion) {
+      Reader reader(encoded);
+      auto size = reader.Read<std::uint32_t>();
+      auto tag = reader.Read<std::uint8_t>();
+      if (!size || !tag || *tag == 0 || *size != encoded.size() - 4) {
+        return IndexValidation::Invalid();
+      }
+      discriminator = *tag;
+      count = 1;
+      region = reader.remaining_bytes();
+    } else {
+      count = std::tuple_size_v<decltype(ViewIndexEncoding<T>::kFields)>;
+      if constexpr (kMessage) {
+        auto parsed = MessageIndex::Parse(encoded);
+        if (!parsed) {
+          return std::unexpected(parsed.error());
+        }
+        message = *parsed;
+      }
+    }
+    auto slots = count + 1;
+    if constexpr (kFencedMap) {
+      slots = ViewIndexFenceCount(count);
+    }
+    auto found = machine.Block(block, kind, slots);
+    if (!found) {
+      return std::unexpected(found.error());
+    }
+    refs = *found;
+    if constexpr (kFencedMap) {
+      if constexpr (WireScalar<typename T::mapped_type>) {
+        using Key = typename T::key_type;
+        constexpr auto stride =
+            4 + ViewTraits<typename T::mapped_type>::kFixedSize;
+        std::uint32_t previous = 0;
+        for (std::size_t row = 0; row < count; ++row) {
+          Key key{};
+          std::memcpy(&key, region.data() + row * stride, 4);
+          const auto order = FenceKey(key);
+          if ((row != 0 && order <= previous) ||
+              (row % kViewIndexFenceStride == 0 &&
+                  refs.Word(row / kViewIndexFenceStride) != order)) {
+            return IndexValidation::Invalid();
+          }
+          previous = order;
+        }
+        count = 0;
+      }
+    }
+    if constexpr (!kMessage && !kFencedMap) {
+      const auto first = static_cast<std::size_t>(
+          region.data() - machine.index.payload.data());
+      if (refs.Word(0) != first || refs.Word(count) != first + region.size()) {
+        return IndexValidation::Invalid();
+      }
+    }
+    return {};
+  }
+
+  Result<void> MapEntry(IndexValidation& machine, std::size_t row) {
+    using Key = typename T::key_type;
+    if constexpr (kFencedMap) {
+      constexpr auto stride =
+          4 + ViewTraits<typename T::mapped_type>::kFixedSize;
+      const auto entry = encoded.subspan(4 + row * stride, stride);
+      Key key{};
+      std::memcpy(&key, entry.data(), 4);
+      const auto order = FenceKey(key);
+      if ((row != 0 && order <= previous_integer) ||
+          (row % kViewIndexFenceStride == 0 &&
+              refs.Word(row / kViewIndexFenceStride) != order)) {
+        return IndexValidation::Invalid();
+      }
+      previous_integer = order;
+      return machine.Visit<typename T::mapped_type>(
+          entry.subspan(4), kNoViewIndexBlock);
+    }
+    auto entry = machine.Slice(encoded, refs.Word(row), refs.Word(row + 1));
+    if (!entry) {
+      return IndexValidation::Invalid();
+    }
+    Reader key_reader(*entry);
+    auto key = ViewTraits<Key>::Read(key_reader, machine.context);
+    if (!key) {
+      return IndexValidation::Invalid();
+    }
+    if (row != 0 && !(ViewTraits<Key>::FromValidated(previous) < *key)) {
+      return IndexValidation::Invalid();
+    }
+    previous = entry->first(entry->size() - key_reader.remaining());
+    std::uint32_t child = kNoViewIndexBlock;
+    if constexpr (!kLeafMap) {
+      const auto value_offset = static_cast<std::size_t>(
+          key_reader.remaining_bytes().data() - machine.index.payload.data());
+      if (refs.Word(row, 1) != value_offset) {
+        return IndexValidation::Invalid();
+      }
+      child = refs.ChildOffset(machine.index.data, row, 2);
+    }
+    return machine.Visit<typename T::mapped_type>(
+        key_reader.remaining_bytes(), child);
+  }
+
+  Result<void> SequenceElement(IndexValidation& machine, std::size_t row) {
+    using Element = typename IndexSequence<T>::Element;
+    auto value = machine.Slice(encoded, refs.Word(row), refs.Word(row + 1));
+    if (!value) {
+      return std::unexpected(value.error());
+    }
+    std::uint32_t child = kNoViewIndexBlock;
+    if constexpr (HasViewIndexBlock<Element>()) {
+      child = refs.ChildOffset(machine.index.data, row, 1);
+    }
+    return machine.Visit<Element>(*value, child);
+  }
+
+  Result<void> UnionBranch(IndexValidation& machine) {
+    using Variant = decltype(std::declval<T>().value);
+    static constexpr auto& tags = ViewIndexEncoding<T>::kTags;
+    const auto branch = std::ranges::find(tags, discriminator);
+    if (branch == tags.end()) {
+      if (refs.Word(0, 1) != kNoViewIndexBlock) {
+        return IndexValidation::Invalid();
+      }
+      return machine.context.Consume(encoded.size() - 5);
+    }
+    const auto alternative = static_cast<std::size_t>(branch - tags.begin());
+    return DispatchTraversalIndex<tags.size()>(alternative, [&](auto index) {
+      using Value = std::variant_alternative_t<decltype(index)::value, Variant>;
+      return machine.Visit<Value>(
+          encoded.subspan(5), refs.ChildOffset(machine.index.data, 0, 1));
+    });
+  }
+
+  Result<void> RecordField(IndexValidation& machine, std::size_t row) {
+    auto& fields = ViewIndexEncoding<T>::kFields;
+    return VisitTraversalField(fields, row, [&](auto field) -> Result<void> {
+      const auto offset = refs.Word(row);
+      const auto child = refs.ChildOffset(machine.index.data, row, 1);
+      if constexpr (!decltype(field)::kEnabled) {
+        if (offset != kNoViewIndexBlock || child != kNoViewIndexBlock) {
+          return IndexValidation::Invalid();
+        }
+        return {};
+      } else {
+        using Member =
+            std::remove_cvref_t<decltype(field.Get(std::declval<const T&>()))>;
+        if constexpr (kMessage) {
+          auto bytes = message->Field(field.kTag);
+          if (!bytes) {
+            if (offset != kNoViewIndexBlock || child != kNoViewIndexBlock) {
+              return IndexValidation::Invalid();
+            }
+            return {};
+          }
+          if (bytes->data() - machine.index.payload.data() != offset) {
+            return IndexValidation::Invalid();
+          }
+          using Value = std::remove_cvref_t<decltype(*std::declval<Member&>())>;
+          return machine.Visit<Value>(*bytes, child);
+        } else {
+          auto bytes = machine.Slice(encoded, offset, refs.Word(row + 1));
+          if (!bytes) {
+            return std::unexpected(bytes.error());
+          }
+          return machine.Visit<Member>(*bytes, child);
+        }
+      }
+    });
+  }
+
+  std::span<const std::byte> encoded;
+  std::span<const std::byte> previous;
+  std::uint32_t block;
+  ViewIndexRef refs;
+  std::optional<MessageIndex> message;
+  std::size_t count = 0;
+  std::size_t next = 0;
+  std::uint8_t discriminator = 0;
+  std::uint32_t previous_integer = 0;
+};
+
+template <typename T>
+Result<void> ValidatePortableIndex(
+    const PortableIndex& index, DecodeOptions options) noexcept {
+  Traversal context(options);
+  return WithTraversalStorage(
+      context, [&](std::span<std::byte> scratch) -> Result<void> {
+        IndexValidation validation(index, context, scratch);
+        auto root = validation.Visit<T>(index.payload, index.root);
+        if (!root) {
+          return root;
+        }
+        auto result = validation.stack.Run(validation);
+        if (!result) {
+          return result;
+        }
+        if (validation.next_block != index.data.size() ||
+            validation.blocks != index.count) {
+          return IndexValidation::Invalid();
+        }
+        return {};
+      });
+}
+
 template <typename T, std::size_t Position>
 auto ReadViewField(
     std::span<const std::byte> encoded, ViewIndexRef index) noexcept {
@@ -5515,11 +6773,9 @@ auto ReadViewField(
   using Field = std::tuple_element_t<Position, Fields>;
   constexpr auto slot =
       IndexChildCount<Fields>(std::make_index_sequence<Position>{});
-  const auto offsets = index.Offsets(std::tuple_size_v<Fields> + 1);
-  const auto bytes = encoded.subspan(
-      offsets[Position], offsets[Position + 1] - offsets[Position]);
+  const auto bytes = index.Range(encoded, Position);
   if constexpr (Field::kHasIndex) {
-    return MakeView<typename Field::Value>(bytes, index.Child(slot));
+    return MakeView<typename Field::Value>(bytes, index.Child(slot, Position));
   } else {
     return MakeView<typename Field::Value>(bytes);
   }
@@ -5549,6 +6805,31 @@ Result<typename ViewTraits<T>::Type> IndexView(
 }  // namespace bebop::internal
 
 namespace bebop {
+
+//! Borrow an encoded record and its view index
+//! Keep both byte buffers alive and immutable while using the returned view.
+template <Record T>
+  requires requires { Codec<T>::kViewIndexId; }
+[[nodiscard]] Result<typename internal::ViewTraits<T>::Type> ParseView(
+    std::span<const std::byte> encoded,
+    ViewIndexInput input,
+    DecodeOptions options = {}) noexcept {
+  if (encoded.size() > options.max_bytes) {
+    return std::unexpected(Error{ErrorCode::kOverflow});
+  }
+  auto index = internal::PortableIndex::Open(
+      input.bytes, encoded, Codec<T>::kViewIndexId);
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  if (input.validation == ViewIndexValidation::kChecked) {
+    auto checked = internal::ValidatePortableIndex<T>(*index, options);
+    if (!checked) {
+      return std::unexpected(checked.error());
+    }
+  }
+  return internal::MakeView<T>(encoded, index->Ref(index->root));
+}
 
 template <typename T>
 Result<ArrayView<T>> ArrayView<T>::Index(

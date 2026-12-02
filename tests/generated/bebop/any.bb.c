@@ -112,8 +112,9 @@ Bebop_Result Bebop_Any_view(Bebop_View encoded, Bebop_Any_View *out) {
 
 static Bebop_Result Bebop_Any_view_type_url(const Bebop_Any_View *view, Bebop_String *out) {
     if (!view || !out) return BEBOP_RESULT_NULL;
+    Bebop_View field = bebop_view(view->data, view->length);
     Bebop_Reader reader;
-    Bebop_Result r = bebop_reader_init(&reader, NULL, bebop_view(view->data, view->length));
+    Bebop_Result r = bebop_reader_init(&reader, NULL, field);
     if (r != BEBOP_RESULT_OK) return r;
     Bebop_Reader *rd = &reader;
     if ((r = bebop_reader_read_string(rd, out)) != BEBOP_RESULT_OK) return r;
@@ -128,8 +129,9 @@ BEBOP_WIRE_HOT Bebop_String Bebop_Any_type_url(Bebop_Any_View view) {
 
 static Bebop_Result Bebop_Any_view_value(const Bebop_Any_View *view, Bebop_Bytes *out) {
     if (!view || !out) return BEBOP_RESULT_NULL;
+    Bebop_View field = bebop_view(view->data, view->length);
     Bebop_Reader reader;
-    Bebop_Result r = bebop_reader_init(&reader, NULL, bebop_view(view->data, view->length));
+    Bebop_Result r = bebop_reader_init(&reader, NULL, field);
     if (r != BEBOP_RESULT_OK) return r;
     Bebop_Reader *rd = &reader;
     Bebop_String ignored0;

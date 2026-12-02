@@ -13,6 +13,8 @@ struct GeneratorOptions {
 }
 
 struct SwiftGenerator {
+    @TaskLocal static var definitionMap: [String: DefinitionDescriptor] = [:]
+
     let options: GeneratorOptions
     let compilerVersion: Version?
 

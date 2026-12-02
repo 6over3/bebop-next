@@ -43,13 +43,20 @@ struct Test_Document {
     BEBOP_OPTIONAL(Bebop_Value *) content;
     // @@bebop_insertion_point(struct_scope:Test_Document)
 };
-struct Test_Document_View { const uint8_t *data; size_t length; };
+struct Test_Document_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 #define TEST_DOCUMENT_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define TEST_DOCUMENT_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Test_Document_encoded_size(const Test_Document *v);
 BEBOP_WIRE_HOT Bebop_Result Test_Document_encode(Bebop_Writer *w, const Test_Document *v);
+Bebop_Result Test_Document_write_indexed(Bebop_Writer *w, const Test_Document *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Test_Document_encode_to(Bebop_Writer *w, const Test_Document *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Test_Document_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Test_Document *v);
 #endif
@@ -60,6 +67,9 @@ BEBOP_WIRE_HOT Bebop_Result Test_Document_view_read_depth(Bebop_Reader *rd, Test
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Test_Document_view(Bebop_View encoded, Test_Document_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Test_Document_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Test_Document_View *out);
 BEBOP_WIRE_HOT Bebop_String Test_Document_title(Test_Document_View view);
 BEBOP_WIRE_HOT bool Test_Document_has_title(Test_Document_View view);
 BEBOP_WIRE_HOT Bebop_Object_View Test_Document_metadata(Test_Document_View view);

@@ -200,6 +200,37 @@ enum GenerateMessage {
         let encodeBodyStr = encodeBody.map { indent($0) }.joined(separator: "\n")
         body.append("\(vis)func encode(to writer: inout BebopWriter) {\n\(encodeBodyStr)\n}")
 
+        if let indexID = def.viewIndexId {
+            var indexed = [
+                "let payloadStart = writer.beginMessage()",
+                GenerateViewIndex.reserveRecord(fields: fieldDecls.count),
+            ]
+            if !wireFields.isEmpty {
+                indexed += [
+                    "var tags = InlineArray<\(wireFields.count), UInt8> { _ in 0 }",
+                    "var offsets = InlineArray<\(wireFields.count), UInt32> { _ in 0 }",
+                    "var fieldCount = 0",
+                ]
+            }
+            for (row, field) in fieldDecls.enumerated() where !field.deprecated {
+                let statements = [
+                    "tags[fieldCount] = \(field.index)",
+                    "offsets[fieldCount] = UInt32(writer.position - payloadStart)",
+                    "fieldCount += 1",
+                ] + (try GenerateViewIndex.field(field.type, value: "_value", row: row))
+                indexed.append("if let _value = self.\(field.swiftName) {\n"
+                    + statements.map { indent($0) }.joined(separator: "\n") + "\n}")
+            }
+            indexed.append(GenerateViewIndex.finishRecord(fields: fieldDecls.count))
+            if wireFields.isEmpty {
+                indexed.append("writer.endMessage(payloadStart: payloadStart)")
+            } else {
+                indexed.append("writer.endMessage(payloadStart: payloadStart, tags: tags, offsets: offsets, count: fieldCount)")
+            }
+            indexed.append("return record.offset")
+            body += GenerateViewIndex.declarations(id: indexID, visibility: vis, lines: indexed)
+        }
+
         // encodedSize
         if wireFields.isEmpty {
             body.append("\(vis)var encodedSize: Int { 5 }")
@@ -302,18 +333,22 @@ enum GenerateMessage {
         }
 
         var viewBody: [String] = ["private let message: BebopMessageView"]
-        for f in fieldDecls {
+        for (slot, f) in fieldDecls.enumerated() {
             let viewType = try TypeMapper.viewType(for: f.type)
             if f.deprecated {
                 viewBody.append("\(f.prefix)\(vis)var \(f.swiftName): \(viewType)? { nil }")
                 continue
             }
             let readExpr = try TypeMapper.viewReadExpression(for: f.type, reader: "fieldReader")
+            var options = ""
+            if def.viewIndexId != nil {
+                options = ", slot: \(slot), fields: \(fieldDecls.count)"
+            }
             viewBody.append(
                 """
                 \(f.prefix)\(vis)var \(f.swiftName): \(viewType)? {
                     get throws {
-                        try message.decodeField(\(f.index)) { fieldReader in
+                        try message.decodeField(\(f.index)\(options)) { fieldReader in
                 \(indent(readExpr, 3))
                         }
                     }
@@ -328,6 +363,9 @@ enum GenerateMessage {
         viewBody.append(
             "\(vis)init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }"
         )
+        if def.viewIndexId != nil {
+            viewBody += GenerateViewIndex.viewInitializers(record: name, visibility: vis)
+        }
         let indexedInitBody = ["self.message = message"]
         let indexedInitBodyString = indexedInitBody.map { indent($0) }.joined(separator: "\n")
         viewBody.append(
@@ -343,12 +381,31 @@ enum GenerateMessage {
         let viewBodyString = viewBody.map { indent($0) }.joined(separator: "\n\n")
         body.append("\(vis)struct View: BebopRecordView {\n\(viewBodyString)\n}")
 
-        body.append(
-            """
-            \(vis)static func readView(from reader: inout BebopViewReader) throws -> View {
-                try View(indexed: reader.readMessageView())
-            }
-            """)
+        if def.viewIndexId != nil, !wireFields.isEmpty {
+            let validation = try wireFields.map { field in
+                let type = try TypeMapper.viewType(for: field.type)
+                return "let _: \(type)? = try view.\(field.swiftName)"
+            }.map { indent($0, 2) }.joined(separator: "\n")
+            body.append(
+                """
+                \(vis)static func readView(from reader: inout BebopViewReader) throws -> View {
+                    let message = try reader.readMessageView()
+                    let view = View(indexed: message)
+                    if message.needsViewIndexValidation {
+                \(validation)
+                        return View(indexed: message.withValidatedViewIndex())
+                    }
+                    return view
+                }
+                """)
+        } else {
+            body.append(
+                """
+                \(vis)static func readView(from reader: inout BebopViewReader) throws -> View {
+                    try View(indexed: reader.readMessageView())
+                }
+                """)
+        }
 
         body.append(try ReflectionGenerator.definition(
             def, name: defName, fqn: defFqn, kind: "message",
@@ -366,7 +423,7 @@ enum GenerateMessage {
 
         let bodyStr = body.map { indent($0) }.joined(separator: "\n\n")
         return [
-            "\(prefix)\(vis)struct \(name): BebopRecord, BebopFieldVisitable {\n\(bodyStr)\n}",
+            "\(prefix)\(vis)struct \(name): \(def.viewIndexId == nil ? "BebopRecord" : "BebopIndexedRecord"), BebopFieldVisitable {\n\(bodyStr)\n}",
         ]
     }
 

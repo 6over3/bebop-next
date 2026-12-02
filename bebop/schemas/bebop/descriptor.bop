@@ -533,6 +533,8 @@ message DefinitionDescriptor {
     service_def(12): ServiceDef;
     const_def(13): ConstDef;
     decorator_def(14): DecoratorDef;
+    /// Identifies the resolved wire layout of a struct, message, or union.
+    view_index_id(15): uint128;
 }
 
 /// Source location for a descriptor element.

@@ -1,0 +1,35 @@
+edition = "2026"
+package view_index_test
+
+struct Marker {}
+
+struct MarkerPair {
+    markers: Marker[2];
+}
+
+mut struct ZeroWidthValues {
+    values: MarkerPair[];
+    by_id: map[uint32, MarkerPair];
+}
+
+mut struct Entity {
+    id: uint32;
+    name: string;
+    tags: string[];
+}
+
+mut struct Snapshot {
+    entities: Entity[];
+    counters: map[int32, uint32];
+    names: map[string, uint32];
+    by_name: map[string, Entity];
+}
+
+message Scene {
+    snapshot(8): Snapshot;
+    tick(1): uint64;
+}
+
+union Envelope {
+    Current(1): Scene;
+}

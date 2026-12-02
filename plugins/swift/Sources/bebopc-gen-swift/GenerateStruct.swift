@@ -193,6 +193,22 @@ enum GenerateStruct {
         let encodeBodyStr = encodeBody.map { indent($0) }.joined(separator: "\n")
         body.append("\(vis)func encode(to writer: inout BebopWriter) {\n\(encodeBodyStr)\n}")
 
+        if let indexID = def.viewIndexId {
+            let lines: [String]
+            if GenerateViewIndex.fixed(def) {
+                lines = ["encode(to: &writer)", "return BebopIndexEncoding.none"]
+            } else {
+                var indexed = [GenerateViewIndex.reserveRecord(fields: fieldDecls.count)]
+                for (row, field) in fieldDecls.enumerated() {
+                    indexed += try GenerateViewIndex.field(field.type, value: "self.\(field.swiftName)", row: row)
+                }
+                indexed.append(GenerateViewIndex.finishRecord(fields: fieldDecls.count))
+                indexed.append("return record.offset")
+                lines = indexed
+            }
+            body += GenerateViewIndex.declarations(id: indexID, visibility: vis, lines: lines)
+        }
+
         // encodedSize
         let fixedSizes = fieldDecls.compactMap { TypeMapper.fixedSize(for: $0.type) }
         if fixedSizes.count == fieldDecls.count {
@@ -228,6 +244,9 @@ enum GenerateStruct {
         viewBody.append(
             "\(vis)init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {\n\(initViewBody)\n}"
         )
+        if def.viewIndexId != nil {
+            viewBody += GenerateViewIndex.viewInitializers(record: name, visibility: vis)
+        }
         let validatedParameters = try fieldDecls.map { field in
             let viewType = try TypeMapper.viewType(for: field.type)
             return "\(field.swiftName): \(viewType)"
@@ -253,9 +272,21 @@ enum GenerateStruct {
         body.append("\(vis)struct View: BebopRecordView {\n\(viewBodyString)\n}")
 
         var readViewBody = ["let _bebopRecordStart = reader.position"]
-        for field in fieldDecls {
-            let read = try TypeMapper.viewReadExpression(for: field.type)
-            readViewBody.append("let \(field.swiftName) = \(read)")
+        let indexedFields = def.viewIndexId != nil && !GenerateViewIndex.fixed(def)
+        if indexedFields {
+            readViewBody.append("let _bebopFieldOffsets = try reader.recordIndex(fields: \(fieldDecls.count))")
+        }
+        for (row, field) in fieldDecls.enumerated() {
+            if indexedFields {
+                let read = try TypeMapper.viewReadExpression(for: field.type, reader: "_field")
+                readViewBody.append(
+                    "let \(field.swiftName) = try reader.readIndexedField(\(row), offsets: _bebopFieldOffsets) { _field in\n"
+                    + indent(read) + "\n}"
+                )
+            } else {
+                let read = try TypeMapper.viewReadExpression(for: field.type)
+                readViewBody.append("let \(field.swiftName) = \(read)")
+            }
         }
         let viewArguments = fieldDecls.map { "\($0.swiftName): \($0.swiftName)" }.joined(separator: ", ")
         let argumentSuffix = viewArguments.isEmpty ? "" : ", " + viewArguments
@@ -282,7 +313,8 @@ enum GenerateStruct {
         body.append("// @@bebop_insertion_point(struct_scope:\(defName))")
 
         let bodyStr = body.map { indent($0) }.joined(separator: "\n\n")
-        return ["\(prefix)\(vis)struct \(name): BebopRecord, BebopFieldVisitable {\n\(bodyStr)\n}"]
+        let record = def.viewIndexId == nil ? "BebopRecord" : "BebopIndexedRecord"
+        return ["\(prefix)\(vis)struct \(name): \(record), BebopFieldVisitable {\n\(bodyStr)\n}"]
     }
 
 }

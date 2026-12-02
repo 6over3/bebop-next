@@ -59,6 +59,7 @@ class Version {
  private:
   Fields fields_{};
   friend struct ::bebop::Codec<::bebop::Version>;
+  friend struct ::bebop::internal::ViewIndexEncoding<::bebop::Version>;
 };
 
 // Input to a code generator plugin.
@@ -196,6 +197,9 @@ template <>
 struct Codec<::bebop::Version> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 0;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x330860a96618097f), UINT64_C(0x0891468e43a18e41));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::Version& value,
       internal::Traversal& context);
@@ -209,6 +213,9 @@ template <>
 struct Codec<::bebop::CodeGeneratorRequest> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x421d6d61bac1354b), UINT64_C(0x38bc41a369d88104));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::CodeGeneratorRequest& value, internal::Traversal& context);
@@ -222,6 +229,9 @@ template <>
 struct Codec<::bebop::Diagnostic> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x8df4dafc880b55f9), UINT64_C(0xe57cd104f2185e7c));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::Diagnostic&
       value, internal::Traversal& context);
@@ -235,6 +245,9 @@ template <>
 struct Codec<::bebop::GeneratedFile> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x8baf2c0f4c1743ac), UINT64_C(0x4254abc416d171cf));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::GeneratedFile&
       value, internal::Traversal& context);
@@ -248,6 +261,9 @@ template <>
 struct Codec<::bebop::CodeGeneratorResponse> {
   static constexpr bool kRecord = true;
   static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x33f431029f771ca1), UINT64_C(0xd39434deb1d705b4));
+  static constexpr bool kViewIndexFixed = false;
 
   [[nodiscard]] static Result<std::size_t> Size(const
       ::bebop::CodeGeneratorResponse& value, internal::Traversal& context);
@@ -258,6 +274,74 @@ struct Codec<::bebop::CodeGeneratorResponse> {
 };
 
 }  // namespace bebop
+
+namespace bebop::internal {
+
+template <>
+struct ViewIndexEncoding<::bebop::Version> {
+  static constexpr bool kMessage = false;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.major;
+    }>{},
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.minor;
+    }>{},
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.patch;
+    }>{},
+    ViewIndexField<0, [](auto& value) -> auto& {
+      return value.fields_.suffix;
+    }>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::CodeGeneratorRequest> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::CodeGeneratorRequest::files_to_generate>{},
+    ViewIndexField<2, &::bebop::CodeGeneratorRequest::parameter>{},
+    ViewIndexField<3, &::bebop::CodeGeneratorRequest::compiler_version>{},
+    ViewIndexField<4, &::bebop::CodeGeneratorRequest::schemas>{},
+    ViewIndexField<5, &::bebop::CodeGeneratorRequest::host_options>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::Diagnostic> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::Diagnostic::severity>{},
+    ViewIndexField<2, &::bebop::Diagnostic::text>{},
+    ViewIndexField<3, &::bebop::Diagnostic::hint>{},
+    ViewIndexField<4, &::bebop::Diagnostic::file>{},
+    ViewIndexField<5, &::bebop::Diagnostic::span>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::GeneratedFile> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::GeneratedFile::name>{},
+    ViewIndexField<2, &::bebop::GeneratedFile::insertion_point>{},
+    ViewIndexField<3, &::bebop::GeneratedFile::content>{},
+    ViewIndexField<4, &::bebop::GeneratedFile::generated_code_info>{},
+  };
+};
+
+template <>
+struct ViewIndexEncoding<::bebop::CodeGeneratorResponse> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple {
+    ViewIndexField<1, &::bebop::CodeGeneratorResponse::error>{},
+    ViewIndexField<2, &::bebop::CodeGeneratorResponse::files>{},
+    ViewIndexField<3, &::bebop::CodeGeneratorResponse::diagnostics>{},
+  };
+};
+
+}  // namespace bebop::internal
 
 namespace bebop {
 

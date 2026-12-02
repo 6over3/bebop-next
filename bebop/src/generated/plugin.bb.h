@@ -68,7 +68,11 @@ struct Bebop_Version {
     const int32_t patch;
     // @@bebop_insertion_point(struct_scope:Bebop_Version)
 };
-struct Bebop_Version_View { const uint8_t *data; size_t length; };
+struct Bebop_Version_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_CODE_GENERATOR_REQUEST_FILES_TO_GENERATE_TAG = 1,
@@ -103,7 +107,11 @@ on global settings. */
     BEBOP_OPTIONAL(Bebop_Map) host_options;
     // @@bebop_insertion_point(struct_scope:Bebop_CodeGeneratorRequest)
 };
-struct Bebop_CodeGeneratorRequest_View { const uint8_t *data; size_t length; };
+struct Bebop_CodeGeneratorRequest_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_DIAGNOSTIC_SEVERITY_TAG = 1,
@@ -129,7 +137,11 @@ struct Bebop_Diagnostic {
     BEBOP_OPTIONAL_FIXED(int32_t, [4]) span;
     // @@bebop_insertion_point(struct_scope:Bebop_Diagnostic)
 };
-struct Bebop_Diagnostic_View { const uint8_t *data; size_t length; };
+struct Bebop_Diagnostic_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_GENERATED_FILE_NAME_TAG = 1,
@@ -166,7 +178,11 @@ Optional; enables IDE features like go-to-definition. */
     BEBOP_OPTIONAL(Bebop_SourceCodeInfo *) generated_code_info;
     // @@bebop_insertion_point(struct_scope:Bebop_GeneratedFile)
 };
-struct Bebop_GeneratedFile_View { const uint8_t *data; size_t length; };
+struct Bebop_GeneratedFile_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_CODE_GENERATOR_RESPONSE_ERROR_TAG = 1,
@@ -199,13 +215,20 @@ extend earlier files in the same response. */
     BEBOP_OPTIONAL(Bebop_Diagnostic_Array) diagnostics;
     // @@bebop_insertion_point(struct_scope:Bebop_CodeGeneratorResponse)
 };
-struct Bebop_CodeGeneratorResponse_View { const uint8_t *data; size_t length; };
+struct Bebop_CodeGeneratorResponse_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 #define BEBOP_VERSION_MIN_SIZE 0
 #define BEBOP_VERSION_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Bebop_Version_encoded_size(const Bebop_Version *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Version_encode(Bebop_Writer *w, const Bebop_Version *v);
+Bebop_Result Bebop_Version_write_indexed(Bebop_Writer *w, const Bebop_Version *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Version_encode_to(Bebop_Writer *w, const Bebop_Version *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Version_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Version *v);
 #endif
@@ -215,6 +238,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Version_view_read(Bebop_Reader *rd, Bebop_Vers
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Version_view(Bebop_View encoded, Bebop_Version_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Version_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Version_View *out);
 BEBOP_WIRE_HOT int32_t Bebop_Version_major(Bebop_Version_View view);
 BEBOP_WIRE_HOT int32_t Bebop_Version_minor(Bebop_Version_View view);
 BEBOP_WIRE_HOT int32_t Bebop_Version_patch(Bebop_Version_View view);
@@ -224,6 +250,9 @@ BEBOP_WIRE_HOT Bebop_String Bebop_Version_suffix(Bebop_Version_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_CodeGeneratorRequest_encoded_size(const Bebop_CodeGeneratorRequest *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_encode(Bebop_Writer *w, const Bebop_CodeGeneratorRequest *v);
+Bebop_Result Bebop_CodeGeneratorRequest_write_indexed(Bebop_Writer *w, const Bebop_CodeGeneratorRequest *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_CodeGeneratorRequest_encode_to(Bebop_Writer *w, const Bebop_CodeGeneratorRequest *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_CodeGeneratorRequest *v);
 #endif
@@ -234,6 +263,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read_depth(Bebop_Rea
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_CodeGeneratorRequest_view(Bebop_View encoded, Bebop_CodeGeneratorRequest_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_CodeGeneratorRequest_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_CodeGeneratorRequest_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorRequest_files_to_generate(Bebop_CodeGeneratorRequest_View view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_files_to_generate(Bebop_CodeGeneratorRequest_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
@@ -263,11 +295,15 @@ typedef struct {
 BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_CodeGeneratorRequest_host_options_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_host_options_next(Bebop_ViewIterator *iterator, Bebop_CodeGeneratorRequest_host_options_entry *out);
 BEBOP_WIRE_HOT Bebop_CodeGeneratorRequest_host_options_entry Bebop_CodeGeneratorRequest_host_options_at(Bebop_MapView view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_host_options_find(Bebop_MapView view, Bebop_String key, Bebop_String *out, bool *found);
 #define BEBOP_DIAGNOSTIC_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_DIAGNOSTIC_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Bebop_Diagnostic_encoded_size(const Bebop_Diagnostic *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_encode(Bebop_Writer *w, const Bebop_Diagnostic *v);
+Bebop_Result Bebop_Diagnostic_write_indexed(Bebop_Writer *w, const Bebop_Diagnostic *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Diagnostic_encode_to(Bebop_Writer *w, const Bebop_Diagnostic *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Diagnostic *v);
 #endif
@@ -277,6 +313,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_view_read(Bebop_Reader *rd, Bebop_D
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Diagnostic_view(Bebop_View encoded, Bebop_Diagnostic_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Diagnostic_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Diagnostic_View *out);
 BEBOP_WIRE_HOT Bebop_DiagnosticSeverity Bebop_Diagnostic_severity(Bebop_Diagnostic_View view);
 BEBOP_WIRE_HOT bool Bebop_Diagnostic_has_severity(Bebop_Diagnostic_View view);
 BEBOP_WIRE_HOT Bebop_String Bebop_Diagnostic_text(Bebop_Diagnostic_View view);
@@ -297,6 +336,9 @@ BEBOP_WIRE_HOT int32_t Bebop_Diagnostic_span_at(Bebop_SequenceView view, uint32_
 
 BEBOP_WIRE_PURE size_t Bebop_GeneratedFile_encoded_size(const Bebop_GeneratedFile *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_encode(Bebop_Writer *w, const Bebop_GeneratedFile *v);
+Bebop_Result Bebop_GeneratedFile_write_indexed(Bebop_Writer *w, const Bebop_GeneratedFile *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_GeneratedFile_encode_to(Bebop_Writer *w, const Bebop_GeneratedFile *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_GeneratedFile *v);
 #endif
@@ -306,6 +348,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_view_read(Bebop_Reader *rd, Bebo
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_GeneratedFile_view(Bebop_View encoded, Bebop_GeneratedFile_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_GeneratedFile_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_GeneratedFile_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_GeneratedFile_name(Bebop_GeneratedFile_View view);
 BEBOP_WIRE_HOT bool Bebop_GeneratedFile_has_name(Bebop_GeneratedFile_View view);
 BEBOP_WIRE_HOT Bebop_String Bebop_GeneratedFile_insertion_point(Bebop_GeneratedFile_View view);
@@ -319,6 +364,9 @@ BEBOP_WIRE_HOT bool Bebop_GeneratedFile_has_generated_code_info(Bebop_GeneratedF
 
 BEBOP_WIRE_PURE size_t Bebop_CodeGeneratorResponse_encoded_size(const Bebop_CodeGeneratorResponse *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_encode(Bebop_Writer *w, const Bebop_CodeGeneratorResponse *v);
+Bebop_Result Bebop_CodeGeneratorResponse_write_indexed(Bebop_Writer *w, const Bebop_CodeGeneratorResponse *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_CodeGeneratorResponse_encode_to(Bebop_Writer *w, const Bebop_CodeGeneratorResponse *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_CodeGeneratorResponse *v);
 #endif
@@ -328,6 +376,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_view_read(Bebop_Reader *
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_CodeGeneratorResponse_view(Bebop_View encoded, Bebop_CodeGeneratorResponse_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_CodeGeneratorResponse_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_CodeGeneratorResponse_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorResponse_error(Bebop_CodeGeneratorResponse_View view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorResponse_has_error(Bebop_CodeGeneratorResponse_View view);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorResponse_files(Bebop_CodeGeneratorResponse_View view);

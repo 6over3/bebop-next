@@ -9,14 +9,17 @@ import {
   type ResolvedBebopReaderOptions,
 } from "./wire.js";
 import { BebopUUID, type BebopUUID as BebopUUIDValue } from "./uuid.js";
+import { BebopIndexReader, compareIndexBytes, fencedKey, viewIndexNone, type BebopIndexBlock } from "./view-index.js";
+
+export type { BebopIndexBlock } from "./view-index.js";
 
 /** A validated UTF-8 value that remains backed by the encoded input. */
 export class BebopStringView {
   private decoded: string | undefined;
 
   /** The bytes remain owned by the input buffer and must not be mutated. */
-  constructor(readonly bytes: Uint8Array) {
-    validateUtf8(bytes);
+  constructor(readonly bytes: Uint8Array, checked = true) {
+    if (checked) validateUtf8(bytes);
   }
 
   toString(): string {
@@ -45,13 +48,120 @@ type BebopViewContext = {
   readonly depth: number;
 };
 
+export type BebopViewOptions = BebopReaderOptions & {
+  /** Index bytes produced for this exact payload. Keep both buffers immutable while viewing. */
+  readonly index?: Uint8Array;
+  /** Select trusted access for immutable byte pairs from the same encode call. */
+  readonly indexValidation?: "checked" | "trusted";
+};
+
+type ViewIndexCursor = {
+  readonly index: BebopIndexReader;
+  readonly block: number;
+  readonly base: number;
+};
+
+type IndexedCollection = {
+  readonly index: BebopIndexReader;
+  readonly block: BebopIndexBlock;
+  readonly start: number;
+  readonly end: number;
+};
+
+type MapFences<Value> = {
+  readonly stride: number;
+  readonly signed: boolean;
+  readonly readScalar?: (data: DataView, offset: number) => Value;
+};
+
+type MapIndexShape<Value> = {
+  readonly leafValues: boolean;
+  readonly stringKeys: boolean;
+  readonly fences?: MapFences<Value>;
+};
+
+const indexKeyEncoder = new TextEncoder();
+let indexKeyScratch: Uint8Array | undefined;
+
 /** A zero-copy cursor used by generated aggregate views. */
 export class BebopViewReader extends BebopReader {
   readonly encoded: Uint8Array;
 
-  constructor(encoded: Uint8Array, options: BebopReaderOptions = {}, depth = 0) {
+  constructor(
+    encoded: Uint8Array,
+    options: BebopReaderOptions = {},
+    depth = 0,
+    private readonly cursor?: ViewIndexCursor,
+    private readonly verifiedStrings = false,
+  ) {
     super(encoded, resolveViewOptions(options), depth);
     this.encoded = encoded;
+  }
+
+  /** @internal */
+  static indexed(encoded: Uint8Array, options: BebopViewOptions | undefined, id: bigint): BebopViewReader {
+    if (options?.index === undefined) return new BebopViewReader(encoded, options);
+    const index = new BebopIndexReader(encoded, options.index, id, options.indexValidation !== "trusted");
+    return new BebopViewReader(encoded, options, 0, { index, block: index.root, base: 0 });
+  }
+
+  /** @internal */
+  recordIndex(fields: number): BebopIndexBlock | undefined {
+    return this.indexBlock(fields + 1, 2);
+  }
+
+  /** @internal */
+  indexedField<Value>(block: BebopIndexBlock, field: number, decode: ViewDecoder<Value>): Value {
+    const cursor = this.cursor!;
+    const start = block.word(field);
+    const end = block.word(field + 1);
+    if (start !== cursor.base + this.position || end < start) return malformedIndex();
+    return decodeRange(cursor.index, this.readView(end - start), start, block.child(field, 1), {
+      options: this.options, depth: this.nestingDepth,
+    }, decode);
+  }
+
+  /** @internal */
+  indexedMessageField<Value>(
+    message: BebopMessageView, block: BebopIndexBlock, tag: number, slot: number, decode: ViewDecoder<Value>,
+  ): Value | undefined {
+    const field = message.field(tag);
+    const start = block.word(slot);
+    const child = block.child(slot, 1);
+    if (field === undefined) {
+      if (start !== viewIndexNone || child !== viewIndexNone) return malformedIndex();
+      return undefined;
+    }
+    const index = this.cursor!.index;
+    if (start !== field.byteOffset - index.payload.byteOffset) return malformedIndex();
+    return decodeRange(index, field, start, child, {
+      options: resolveViewOptions(message.readerOptions), depth: message.readerDepth,
+    }, decode);
+  }
+
+  /** @internal */
+  indexedUnionValue<Value>(decode: ViewDecoder<Value>): Value {
+    return this.indexedUnion === undefined ? decode(this) : this.indexedField(this.indexedUnion, 0, decode);
+  }
+
+  private indexedUnion?: BebopIndexBlock | undefined;
+
+  private indexBlock(count: number, kind?: number): BebopIndexBlock | undefined {
+    const cursor = this.cursor;
+    if (cursor === undefined || cursor.block === viewIndexNone) return undefined;
+    return cursor.index.block(cursor.block, count, kind);
+  }
+
+  private readIndexedCollection(count: number, kind?: number): IndexedCollection | undefined {
+    const block = this.indexBlock(count + 1, kind);
+    if (block === undefined) return undefined;
+    if (kind === undefined && block.kind !== 1 && block.kind !== 2) return malformedIndex();
+    const cursor = this.cursor!;
+    const start = block.word(0);
+    const end = block.word(count);
+    if (start !== cursor.base + this.position || end < start) return malformedIndex();
+    this.skip(end - start);
+    return { index: cursor.index, block, start, end };
   }
 
   get position(): number { return this.index; }
@@ -61,6 +171,17 @@ export class BebopViewReader extends BebopReader {
     if (this.remaining !== 0) throw new BebopRuntimeError("Bebop value contains trailing data");
   }
 
+  /** @internal */
+  finishIndexed(): void {
+    this.finish();
+    if (this.cursor !== undefined) this.cursor.index.checked = false;
+  }
+
+  /** @internal */
+  get needsIndexValidation(): boolean {
+    return this.cursor?.index.checked ?? false;
+  }
+
   encodedFrom(from: number): Uint8Array {
     return this.encoded.subarray(from, this.position);
   }
@@ -68,7 +189,8 @@ export class BebopViewReader extends BebopReader {
   readUUID(): BebopUUIDValue { return BebopUUID.readFrom(this); }
 
   skipString(): void {
-    validateUtf8(this.readStringBytes());
+    const bytes = this.readStringBytes();
+    if (!this.verifiedStrings) validateUtf8(bytes);
   }
 
   skipMessage(): void {
@@ -82,7 +204,7 @@ export class BebopViewReader extends BebopReader {
   }
 
   readStringView(): BebopStringView {
-    return new BebopStringView(this.readStringBytes());
+    return new BebopStringView(this.readStringBytes(), !this.verifiedStrings);
   }
 
   readNestedView<Value>(codec: ViewCodec<Value>): Value {
@@ -103,7 +225,17 @@ export class BebopViewReader extends BebopReader {
   } {
     const start = this.position;
     const body = this.readLengthPrefixedView();
-    const nested = new BebopViewReader(body, this.options, this.nestingDepth);
+    const cursor = this.cursor;
+    const block = this.recordIndex(1);
+    let nested: BebopViewReader;
+    if (cursor === undefined || block === undefined) {
+      nested = new BebopViewReader(body, this.options, this.nestingDepth);
+    } else {
+      const base = cursor.base + start + 4;
+      if (block.word(0) !== base + 1 || block.word(1) !== base + body.length) return malformedIndex();
+      nested = new BebopViewReader(body, this.options, this.nestingDepth, { ...cursor, base });
+      nested.indexedUnion = block;
+    }
     const value = decode(nested);
     nested.finish();
     return { encoded: this.encoded.subarray(start, this.position), value };
@@ -117,12 +249,15 @@ export class BebopViewReader extends BebopReader {
     const start = this.position;
     const count = this.readCollectionCount();
     const bodyStart = this.position;
-    if (elementSize === undefined) {
+    const portable = this.readIndexedCollection(count);
+    if (portable !== undefined) {
+      if (elementSize !== undefined) return malformedIndex();
+    } else if (elementSize === undefined) {
       for (let index = 0; index < count; index++) skip(this);
     } else {
       this.skip(checkedByteCount(count, elementSize));
     }
-    return new ArrayView(
+    const view = new ArrayView(
       this.encoded.subarray(start, this.position),
       this.encoded.subarray(bodyStart, this.position),
       count,
@@ -130,7 +265,11 @@ export class BebopViewReader extends BebopReader {
       { options: this.options, depth: this.nestingDepth },
       elementSize,
       skip,
+      undefined,
+      portable,
     );
+    view.validateIndex();
+    return view;
   }
 
   readFixedArrayView<Value>(
@@ -141,13 +280,16 @@ export class BebopViewReader extends BebopReader {
   ): BebopArrayView<Value> {
     this.validateCollectionLength(count);
     const start = this.position;
-    if (elementSize === undefined) {
+    const portable = this.readIndexedCollection(count);
+    if (portable !== undefined) {
+      if (elementSize !== undefined) return malformedIndex();
+    } else if (elementSize === undefined) {
       for (let index = 0; index < count; index++) skip(this);
     } else {
       this.skip(checkedByteCount(count, elementSize));
     }
     const encoded = this.encoded.subarray(start, this.position);
-    return new ArrayView(
+    const view = new ArrayView(
       encoded,
       encoded,
       count,
@@ -155,7 +297,11 @@ export class BebopViewReader extends BebopReader {
       { options: this.options, depth: this.nestingDepth },
       elementSize,
       skip,
+      undefined,
+      portable,
     );
+    view.validateIndex();
+    return view;
   }
 
   readMapView<Key, Value>(
@@ -163,15 +309,31 @@ export class BebopViewReader extends BebopReader {
     decodeValue: ViewDecoder<Value>,
     skipKey: (reader: BebopViewReader) => void = decodeKey,
     skipValue: (reader: BebopViewReader) => void = decodeValue,
+    shape?: MapIndexShape<Value>,
   ): BebopMapView<Key, Value> {
     const start = this.position;
     const count = this.readCollectionCount();
     const bodyStart = this.position;
-    for (let index = 0; index < count; index++) {
-      skipKey(this);
-      skipValue(this);
+    const fences = shape?.fences;
+    let portable: IndexedCollection | undefined;
+    if (fences === undefined) {
+      portable = this.readIndexedCollection(count, shape?.leafValues ? 1 : 3);
+    } else {
+      const block = this.indexBlock(Math.ceil(count / 8), 4);
+      if (block !== undefined) {
+        const cursor = this.cursor!;
+        const start = cursor.base + this.position;
+        this.skip(checkedByteCount(count, fences.stride));
+        portable = { index: cursor.index, block, start, end: cursor.base + this.position };
+      }
     }
-    return new MapView(
+    if (portable === undefined) {
+      for (let index = 0; index < count; index++) {
+        skipKey(this);
+        skipValue(this);
+      }
+    }
+    const view = new MapView(
       this.encoded.subarray(start, this.position),
       this.encoded.subarray(bodyStart, this.position),
       count,
@@ -179,7 +341,13 @@ export class BebopViewReader extends BebopReader {
       decodeValue,
       { options: this.options, depth: this.nestingDepth },
       skipValue,
+      undefined,
+      portable,
+      fences,
+      shape?.stringKeys,
     );
+    view.validateIndex();
+    return view;
   }
 
   skipArray(skip: (reader: BebopViewReader) => void, elementSize?: number): void {
@@ -238,12 +406,19 @@ class ArrayView<Value> implements BebopArrayView<Value> {
     private readonly elementSize?: number,
     private readonly skip: (reader: BebopViewReader) => void = decode,
     private readonly offsets?: Uint32Array | Float64Array,
+    private readonly portable?: IndexedCollection,
   ) {}
 
   get size(): number { return this.length; }
 
+  validateIndex(): void {
+    if (this.portable?.index.checked) {
+      for (let row = 0; row < this.length; row++) this.get(row);
+    }
+  }
+
   index(offsets: Uint32Array | Float64Array): BebopArrayView<Value> {
-    if (this.elementSize !== undefined) {
+    if (this.elementSize !== undefined || this.portable !== undefined) {
       return this;
     }
     if (offsets.length <= this.length) {
@@ -275,6 +450,12 @@ class ArrayView<Value> implements BebopArrayView<Value> {
     if (!Number.isInteger(index) || index < 0 || index >= this.length) {
       throw new RangeError(`array index is out of bounds: ${index}`);
     }
+    const portable = this.portable;
+    if (portable !== undefined) {
+      const { block } = portable;
+      const child = block.kind === 2 ? block.child(index, 1) : viewIndexNone;
+      return decodeCollectionRange(portable, block.word(index), block.word(index + 1), child, this.context, this.decode);
+    }
     if (this.offsets !== undefined) {
       return this.decode(new BebopViewReader(
         this.body.subarray(this.offsets[index]!, this.offsets[index + 1]!),
@@ -302,6 +483,10 @@ class ArrayView<Value> implements BebopArrayView<Value> {
   }
 
   *[Symbol.iterator](): Iterator<Value> {
+    if (this.portable !== undefined) {
+      for (let index = 0; index < this.length; index++) yield this.get(index);
+      return;
+    }
     const reader = new BebopViewReader(
       this.body,
       this.context.options,
@@ -336,9 +521,43 @@ class MapView<Key, Value> implements BebopMapView<Key, Value> {
     private readonly context: BebopViewContext,
     private readonly skipValue: (reader: BebopViewReader) => void = decodeValue,
     private readonly lookup?: ReadonlyMap<unknown, number>,
+    private readonly portable?: IndexedCollection,
+    private readonly fences?: MapFences<Value>,
+    private readonly stringKeys = false,
   ) {}
 
+  validateIndex(): void {
+    const portable = this.portable;
+    if (!portable?.index.checked) return;
+    if (this.fences?.readScalar !== undefined) {
+      const { stride, signed } = this.fences;
+      const { payloadData } = portable.index;
+      const sign = signed ? 0x8000_0000 : 0;
+      let previous = -1;
+      for (let row = 0; row < this.size; row++) {
+        const order = ((payloadData.getUint32(portable.start + row * stride, true) ^ sign) >>> 0);
+        if (order <= previous || ((row & 7) === 0 && portable.block.word(row >>> 3) !== order)) {
+          malformedIndex();
+        }
+        previous = order;
+      }
+      return;
+    }
+    let previous: Key | undefined;
+    for (let row = 0; row < this.size; row++) {
+      const key = this.portableKey(row, portable);
+      if (row !== 0 && compareViewKey(previous, key) >= 0) malformedIndex();
+      if (this.fences !== undefined && (row & 7) === 0 &&
+          portable.block.word(row >>> 3) !== fencedKey(Number(key), this.fences.signed)) {
+        malformedIndex();
+      }
+      previous = key;
+      this.portableValue(row, portable);
+    }
+  }
+
   index(storage: Map<unknown, number>): BebopMapView<Key, Value> {
+    if (this.portable !== undefined) return this;
     storage.clear();
     const reader = new BebopViewReader(this.body, this.context.options, this.context.depth);
     for (let index = 0; index < this.size; index++) {
@@ -357,6 +576,10 @@ class MapView<Key, Value> implements BebopMapView<Key, Value> {
   }
 
   get(key: Key | (Key extends BebopStringView ? string : never)): Value | undefined {
+    if (this.portable !== undefined) {
+      const row = this.findPortable(key);
+      return row < 0 ? undefined : this.portableValue(row, this.portable);
+    }
     if (this.lookup !== undefined) {
       const offset = this.lookup.get(normalizedViewKey(key));
       if (offset === undefined) {
@@ -377,6 +600,7 @@ class MapView<Key, Value> implements BebopMapView<Key, Value> {
   }
 
   has(key: Key | (Key extends BebopStringView ? string : never)): boolean {
+    if (this.portable !== undefined) return this.findPortable(key) >= 0;
     if (this.lookup !== undefined) {
       return this.lookup.has(normalizedViewKey(key));
     }
@@ -391,6 +615,13 @@ class MapView<Key, Value> implements BebopMapView<Key, Value> {
   }
 
   *[Symbol.iterator](): Iterator<readonly [Key, Value]> {
+    const portable = this.portable;
+    if (portable !== undefined) {
+      for (let row = 0; row < this.size; row++) {
+        yield [this.portableKey(row, portable), this.portableValue(row, portable)] as const;
+      }
+      return;
+    }
     const reader = new BebopViewReader(
       this.body,
       this.context.options,
@@ -416,6 +647,195 @@ class MapView<Key, Value> implements BebopMapView<Key, Value> {
     }
     return values;
   }
+
+  private findPortable(key: Key | (Key extends BebopStringView ? string : never)): number {
+    const portable = this.portable!;
+    if (this.fences !== undefined) return this.findFenced(key, portable, this.fences);
+    if (this.stringKeys) {
+      if (key instanceof BebopStringView) {
+        return this.findStringKey(key.bytes, key.bytes.length, portable);
+      }
+      if (typeof key === "string") {
+        const scratch = (indexKeyScratch ??= new Uint8Array(256));
+        const encoded = indexKeyEncoder.encodeInto(key, scratch);
+        if (encoded.read === key.length) {
+          return this.findStringKey(scratch, encoded.written, portable);
+        }
+        const bytes = indexKeyEncoder.encode(key);
+        return this.findStringKey(bytes, bytes.length, portable);
+      }
+      return -1;
+    }
+    let low = 0;
+    let high = this.size;
+    let bytes: Uint8Array | undefined;
+    while (low < high) {
+      const mid = low + Math.floor((high - low) / 2);
+      const current = this.portableKey(mid, portable);
+      let order: number;
+      if (current instanceof BebopStringView) {
+        if (bytes === undefined) {
+          if (key instanceof BebopStringView) bytes = key.bytes;
+          else if (typeof key === "string") bytes = new TextEncoder().encode(key);
+          else return -1;
+        }
+        order = compareIndexBytes(current.bytes, bytes);
+      } else {
+        order = compareViewKey(current, key);
+      }
+      if (order === 0) return mid;
+      if (order < 0) low = mid + 1;
+      else high = mid;
+    }
+    return -1;
+  }
+
+  private portableKey(row: number, portable: IndexedCollection): Key {
+    if (this.fences !== undefined) {
+      const offset = portable.start + row * this.fences.stride;
+      return decodeCollectionRange(portable, offset, offset + 4, viewIndexNone, this.context, this.decodeKey);
+    }
+    const { block } = portable;
+    if (block.kind === 1) {
+      const reader = this.portableLeafReader(row, portable);
+      return this.decodeKey(reader);
+    }
+    return decodeCollectionRange(portable, block.word(row), block.word(row, 1), viewIndexNone, this.context, this.decodeKey);
+  }
+
+  private portableValue(row: number, portable: IndexedCollection): Value {
+    if (this.fences !== undefined) {
+      const offset = portable.start + row * this.fences.stride;
+      if (this.fences.readScalar !== undefined) {
+        return this.fences.readScalar(portable.index.payloadData, offset + 4);
+      }
+      return decodeCollectionRange(portable, offset + 4, offset + this.fences.stride, viewIndexNone, this.context, this.decodeValue);
+    }
+    const { block } = portable;
+    if (block.kind === 1) {
+      const reader = this.portableLeafReader(row, portable);
+      if (this.stringKeys) reader.skipString();
+      else this.decodeKey(reader);
+      const value = this.decodeValue(reader);
+      reader.finish();
+      return value;
+    }
+    return decodeCollectionRange(portable, block.word(row, 1), block.word(row + 1), block.child(row, 2), this.context, this.decodeValue);
+  }
+
+  private portableLeafReader(row: number, portable: IndexedCollection): BebopViewReader {
+    const start = portable.block.word(row);
+    const end = portable.block.word(row + 1);
+    if (start < portable.start || start > end || end > portable.end) return malformedIndex();
+    return new BebopViewReader(portable.index.payload.subarray(start, end),
+      this.context.options, this.context.depth, undefined, !portable.index.checked);
+  }
+
+  private findStringKey(key: Uint8Array, keyLength: number, portable: IndexedCollection): number {
+    const { block, index } = portable;
+    const { payload, payloadData } = index;
+    const width = block.kind === 1 ? 4 : 12;
+    let firstWord: number | undefined;
+    if (keyLength >= 4) {
+      firstWord = ((key[0]! << 24) | (key[1]! << 16) | (key[2]! << 8) | key[3]!) >>> 0;
+    }
+    let low = 0;
+    let high = this.size;
+    while (low < high) {
+      const row = low + ((high - low) >>> 1);
+      const start = block.data.getUint32(block.start + row * width, true);
+      const length = payloadData.getUint32(start, true);
+      const common = Math.min(length, keyLength);
+      let i = 0;
+      let order = 0;
+      if (firstWord !== undefined && common >= 4) {
+        order = payloadData.getUint32(start + 4) - firstWord;
+        i = 4;
+      }
+      while (order === 0 && i < common) {
+        order = payload[start + 4 + i]! - key[i]!;
+        i++;
+      }
+      if (order === 0) order = length - keyLength;
+      if (order === 0) return row;
+      if (order < 0) low = row + 1;
+      else high = row;
+    }
+    return -1;
+  }
+
+  private findFenced(key: unknown, portable: IndexedCollection, fences: MapFences<Value>): number {
+    if (typeof key !== "number" || !Number.isInteger(key) || this.size === 0) return -1;
+    if (fences.signed ? key < -0x8000_0000 || key > 0x7fff_ffff : key < 0 || key > 0xffff_ffff) return -1;
+    const target = fencedKey(key, fences.signed);
+    const { block } = portable;
+    let group = 0;
+    let remaining = block.count;
+    while (remaining > 1) {
+      const half = remaining >>> 1;
+      const match = block.data.getUint32(block.start + (group + half) * 4, true) <= target;
+      group += Number(match) * half;
+      remaining -= half;
+    }
+    const { payloadData } = portable.index;
+    const sign = fences.signed ? 0x8000_0000 : 0;
+    let row = group * 8;
+    const end = Math.min(row + 8, this.size);
+    for (let step = 4; step !== 0; step >>>= 1) {
+      if (row + step < end &&
+          ((payloadData.getUint32(portable.start + (row + step) * fences.stride, true) ^ sign) >>> 0) <= target) {
+        row += step;
+      }
+    }
+    const found = (payloadData.getUint32(portable.start + row * fences.stride, true) ^ sign) >>> 0;
+    return found === target ? row : -1;
+  }
+}
+
+function compareViewKey(left: unknown, right: unknown): number {
+  if (left === right) return 0;
+  if (left instanceof BebopStringView && right instanceof BebopStringView) return compareIndexBytes(left.bytes, right.bytes);
+  if (typeof left === "number" && typeof right === "number") return left < right ? -1 : 1;
+  if (typeof left === "bigint" && typeof right === "bigint") return left < right ? -1 : 1;
+  if (typeof left === "string" && typeof right === "string") {
+    const normalized = right.toLowerCase();
+    if (left === normalized) return 0;
+    return left < normalized ? -1 : 1;
+  }
+  if (typeof left === "boolean" && typeof right === "boolean") return left ? 1 : -1;
+  return 1;
+}
+
+function decodeCollectionRange<Value>(
+  collection: IndexedCollection,
+  start: number,
+  end: number,
+  child: number,
+  context: BebopViewContext,
+  decode: ViewDecoder<Value>,
+): Value {
+  if (start < collection.start || end < start || end > collection.end) return malformedIndex();
+  const index = collection.index;
+  return decodeRange(index, index.payload.subarray(start, end), start, child, context, decode);
+}
+
+function decodeRange<Value>(
+  index: BebopIndexReader,
+  bytes: Uint8Array,
+  base: number,
+  block: number,
+  context: BebopViewContext,
+  decode: ViewDecoder<Value>,
+): Value {
+  const cursor = block === viewIndexNone ? undefined : { index, block, base };
+  const reader = new BebopViewReader(bytes, context.options, context.depth, cursor, !index.checked);
+  const value = decode(reader);
+  reader.finish();
+  return value;
+}
+
+function malformedIndex(): never {
+  throw new BebopRuntimeError("malformed Bebop view index");
 }
 
 function normalizedViewKey(key: unknown): unknown {

@@ -53,7 +53,11 @@ struct Bebop_Null {
     BEBOP_WIRE_EMPTY_STRUCT;
     // @@bebop_insertion_point(struct_scope:Bebop_Null)
 };
-struct Bebop_Null_View { const uint8_t *data; size_t length; };
+struct Bebop_Null_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_VALUE_BOOL_VALUE_TAG = 1,
@@ -64,7 +68,11 @@ struct Bebop_Value_Bool {
     BEBOP_OPTIONAL(bool) value;
     // @@bebop_insertion_point(struct_scope:Bebop_Value_Bool)
 };
-struct Bebop_Value_Bool_View { const uint8_t *data; size_t length; };
+struct Bebop_Value_Bool_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_VALUE_NUMBER_VALUE_TAG = 1,
@@ -76,7 +84,11 @@ struct Bebop_Value_Number {
     BEBOP_OPTIONAL(double) value;
     // @@bebop_insertion_point(struct_scope:Bebop_Value_Number)
 };
-struct Bebop_Value_Number_View { const uint8_t *data; size_t length; };
+struct Bebop_Value_Number_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_VALUE_STRING_VALUE_TAG = 1,
@@ -87,7 +99,11 @@ struct Bebop_Value_String {
     BEBOP_OPTIONAL(Bebop_String) value;
     // @@bebop_insertion_point(struct_scope:Bebop_Value_String)
 };
-struct Bebop_Value_String_View { const uint8_t *data; size_t length; };
+struct Bebop_Value_String_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_VALUE_LIST_VALUES_TAG = 1,
@@ -98,7 +114,11 @@ struct Bebop_Value_List {
     BEBOP_OPTIONAL(Bebop_Value_Array) values;
     // @@bebop_insertion_point(struct_scope:Bebop_Value_List)
 };
-struct Bebop_Value_List_View { const uint8_t *data; size_t length; };
+struct Bebop_Value_List_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_VALUE_MAP_FIELDS_TAG = 1,
@@ -109,7 +129,11 @@ struct Bebop_Value_Map {
     BEBOP_OPTIONAL(Bebop_Map) fields;
     // @@bebop_insertion_point(struct_scope:Bebop_Value_Map)
 };
-struct Bebop_Value_Map_View { const uint8_t *data; size_t length; };
+struct Bebop_Value_Map_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 /** Dynamic JSON value.
 Represents any JSON value: null, boolean, number, string, array, or object.
@@ -144,7 +168,11 @@ struct Bebop_Value {
     };
     // @@bebop_insertion_point(struct_scope:Bebop_Value)
 };
-struct Bebop_Value_View { const uint8_t *data; size_t length; };
+struct Bebop_Value_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_OBJECT_FIELDS_TAG = 1,
@@ -162,7 +190,11 @@ struct Bebop_Object {
     BEBOP_OPTIONAL(Bebop_Map) fields;
     // @@bebop_insertion_point(struct_scope:Bebop_Object)
 };
-struct Bebop_Object_View { const uint8_t *data; size_t length; };
+struct Bebop_Object_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 typedef enum : uint8_t {
     BEBOP_LIST_VALUES_TAG = 1,
@@ -175,13 +207,20 @@ struct Bebop_List {
     BEBOP_OPTIONAL(Bebop_Value_Array) values;
     // @@bebop_insertion_point(struct_scope:Bebop_List)
 };
-struct Bebop_List_View { const uint8_t *data; size_t length; };
+struct Bebop_List_View {
+    const uint8_t *data;
+    size_t length;
+    Bebop_ViewIndexCursor index;
+};
 
 #define BEBOP_NULL_MIN_SIZE 0
 #define BEBOP_NULL_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Bebop_Null_encoded_size(const Bebop_Null *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Null_encode(Bebop_Writer *w, const Bebop_Null *v);
+Bebop_Result Bebop_Null_write_indexed(Bebop_Writer *w, const Bebop_Null *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Null_encode_to(Bebop_Writer *w, const Bebop_Null *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Null_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Null *v);
 #endif
@@ -191,11 +230,17 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Null_view_read(Bebop_Reader *rd, Bebop_Null_Vi
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Null_view(Bebop_View encoded, Bebop_Null_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Null_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Null_View *out);
 #define BEBOP_VALUE_BOOL_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_VALUE_BOOL_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Bebop_Value_Bool_encoded_size(const Bebop_Value_Bool *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Bool_encode(Bebop_Writer *w, const Bebop_Value_Bool *v);
+Bebop_Result Bebop_Value_Bool_write_indexed(Bebop_Writer *w, const Bebop_Value_Bool *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Value_Bool_encode_to(Bebop_Writer *w, const Bebop_Value_Bool *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Bool_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Value_Bool *v);
 #endif
@@ -205,6 +250,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Bool_view_read(Bebop_Reader *rd, Bebop_V
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Value_Bool_view(Bebop_View encoded, Bebop_Value_Bool_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Value_Bool_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Value_Bool_View *out);
 BEBOP_WIRE_HOT bool Bebop_Value_Bool_value(Bebop_Value_Bool_View view);
 BEBOP_WIRE_HOT bool Bebop_Value_Bool_has_value(Bebop_Value_Bool_View view);
 #define BEBOP_VALUE_NUMBER_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
@@ -212,6 +260,9 @@ BEBOP_WIRE_HOT bool Bebop_Value_Bool_has_value(Bebop_Value_Bool_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_Value_Number_encoded_size(const Bebop_Value_Number *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Number_encode(Bebop_Writer *w, const Bebop_Value_Number *v);
+Bebop_Result Bebop_Value_Number_write_indexed(Bebop_Writer *w, const Bebop_Value_Number *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Value_Number_encode_to(Bebop_Writer *w, const Bebop_Value_Number *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Number_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Value_Number *v);
 #endif
@@ -221,6 +272,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Number_view_read(Bebop_Reader *rd, Bebop
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Value_Number_view(Bebop_View encoded, Bebop_Value_Number_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Value_Number_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Value_Number_View *out);
 BEBOP_WIRE_HOT double Bebop_Value_Number_value(Bebop_Value_Number_View view);
 BEBOP_WIRE_HOT bool Bebop_Value_Number_has_value(Bebop_Value_Number_View view);
 #define BEBOP_VALUE_STRING_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
@@ -228,6 +282,9 @@ BEBOP_WIRE_HOT bool Bebop_Value_Number_has_value(Bebop_Value_Number_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_Value_String_encoded_size(const Bebop_Value_String *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_String_encode(Bebop_Writer *w, const Bebop_Value_String *v);
+Bebop_Result Bebop_Value_String_write_indexed(Bebop_Writer *w, const Bebop_Value_String *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Value_String_encode_to(Bebop_Writer *w, const Bebop_Value_String *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_String_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Value_String *v);
 #endif
@@ -237,6 +294,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_String_view_read(Bebop_Reader *rd, Bebop
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Value_String_view(Bebop_View encoded, Bebop_Value_String_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Value_String_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Value_String_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_Value_String_value(Bebop_Value_String_View view);
 BEBOP_WIRE_HOT bool Bebop_Value_String_has_value(Bebop_Value_String_View view);
 #define BEBOP_VALUE_LIST_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
@@ -244,6 +304,9 @@ BEBOP_WIRE_HOT bool Bebop_Value_String_has_value(Bebop_Value_String_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_Value_List_encoded_size(const Bebop_Value_List *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_encode(Bebop_Writer *w, const Bebop_Value_List *v);
+Bebop_Result Bebop_Value_List_write_indexed(Bebop_Writer *w, const Bebop_Value_List *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Value_List_encode_to(Bebop_Writer *w, const Bebop_Value_List *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Value_List *v);
 #endif
@@ -254,6 +317,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_List_view_read_depth(Bebop_Reader *rd, B
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Value_List_view(Bebop_View encoded, Bebop_Value_List_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Value_List_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Value_List_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_Value_List_values(Bebop_Value_List_View view);
 BEBOP_WIRE_HOT bool Bebop_Value_List_has_values(Bebop_Value_List_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
@@ -266,6 +332,9 @@ BEBOP_WIRE_HOT Bebop_Value_View Bebop_Value_List_values_at(Bebop_SequenceView vi
 
 BEBOP_WIRE_PURE size_t Bebop_Value_Map_encoded_size(const Bebop_Value_Map *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_encode(Bebop_Writer *w, const Bebop_Value_Map *v);
+Bebop_Result Bebop_Value_Map_write_indexed(Bebop_Writer *w, const Bebop_Value_Map *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Value_Map_encode_to(Bebop_Writer *w, const Bebop_Value_Map *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Value_Map *v);
 #endif
@@ -276,6 +345,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_view_read_depth(Bebop_Reader *rd, Be
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Value_Map_view(Bebop_View encoded, Bebop_Value_Map_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Value_Map_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Value_Map_View *out);
 BEBOP_WIRE_HOT Bebop_MapView Bebop_Value_Map_fields(Bebop_Value_Map_View view);
 BEBOP_WIRE_HOT bool Bebop_Value_Map_has_fields(Bebop_Value_Map_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
@@ -287,11 +359,15 @@ typedef struct {
 BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Value_Map_fields_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Bebop_Value_Map_fields_next(Bebop_ViewIterator *iterator, Bebop_Value_Map_fields_entry *out);
 BEBOP_WIRE_HOT Bebop_Value_Map_fields_entry Bebop_Value_Map_fields_at(Bebop_MapView view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Result Bebop_Value_Map_fields_find(Bebop_MapView view, Bebop_String key, Bebop_Value_View *out, bool *found);
 #define BEBOP_VALUE_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_VALUE_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Bebop_Value_encoded_size(const Bebop_Value *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_encode(Bebop_Writer *w, const Bebop_Value *v);
+Bebop_Result Bebop_Value_write_indexed(Bebop_Writer *w, const Bebop_Value *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Value_encode_to(Bebop_Writer *w, const Bebop_Value *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Value_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Value *v);
 #endif
@@ -302,6 +378,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Value_view_read_depth(Bebop_Reader *rd, Bebop_
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Value_view(Bebop_View encoded, Bebop_Value_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Value_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Value_View *out);
 BEBOP_WIRE_HOT Bebop_Value_Disc Bebop_Value_discriminator(Bebop_Value_View view);
 BEBOP_WIRE_HOT bool Bebop_Value_has_null(Bebop_Value_View view);
 BEBOP_WIRE_HOT Bebop_Null_View Bebop_Value_null(Bebop_Value_View view);
@@ -320,6 +399,9 @@ BEBOP_WIRE_HOT Bebop_Value_Map_View Bebop_Value_map(Bebop_Value_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_Object_encoded_size(const Bebop_Object *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Object_encode(Bebop_Writer *w, const Bebop_Object *v);
+Bebop_Result Bebop_Object_write_indexed(Bebop_Writer *w, const Bebop_Object *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_Object_encode_to(Bebop_Writer *w, const Bebop_Object *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Object_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Object *v);
 #endif
@@ -330,6 +412,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Object_view_read_depth(Bebop_Reader *rd, Bebop
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Object_view(Bebop_View encoded, Bebop_Object_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_Object_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Object_View *out);
 BEBOP_WIRE_HOT Bebop_MapView Bebop_Object_fields(Bebop_Object_View view);
 BEBOP_WIRE_HOT bool Bebop_Object_has_fields(Bebop_Object_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
@@ -341,11 +426,15 @@ typedef struct {
 BEBOP_WIRE_HOT Bebop_ViewIterator Bebop_Object_fields_iter(Bebop_MapView view);
 BEBOP_WIRE_HOT bool Bebop_Object_fields_next(Bebop_ViewIterator *iterator, Bebop_Object_fields_entry *out);
 BEBOP_WIRE_HOT Bebop_Object_fields_entry Bebop_Object_fields_at(Bebop_MapView view, uint32_t index);
+BEBOP_WIRE_HOT Bebop_Result Bebop_Object_fields_find(Bebop_MapView view, Bebop_String key, Bebop_Value_View *out, bool *found);
 #define BEBOP_LIST_MIN_SIZE (BEBOP_WIRE_SIZE_LEN + BEBOP_WIRE_SIZE_BYTE)
 #define BEBOP_LIST_FIXED_SIZE 0
 
 BEBOP_WIRE_PURE size_t Bebop_List_encoded_size(const Bebop_List *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_List_encode(Bebop_Writer *w, const Bebop_List *v);
+Bebop_Result Bebop_List_write_indexed(Bebop_Writer *w, const Bebop_List *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+/* Appends the value and, when metadata is supplied, its view index. */
+Bebop_Result Bebop_List_encode_to(Bebop_Writer *w, const Bebop_List *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_List_decode_reader(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_List *v);
 #endif
@@ -356,6 +445,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_List_view_read_depth(Bebop_Reader *rd, Bebop_L
 #endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_List_view(Bebop_View encoded, Bebop_List_View *out);
+//! Borrow payload and index storage. Keep index and both byte buffers alive.
+//! Checked open validates the payload and index block framing. Accessors check offsets.
+Bebop_Result Bebop_List_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_List_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_List_values(Bebop_List_View view);
 BEBOP_WIRE_HOT bool Bebop_List_has_values(Bebop_List_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.

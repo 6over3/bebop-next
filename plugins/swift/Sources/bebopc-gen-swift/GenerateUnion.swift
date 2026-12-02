@@ -114,6 +114,37 @@ enum GenerateUnion {
         let encodeBodyStr = encodeBody.map { indent($0) }.joined(separator: "\n")
         body.append("\(vis)func encode(to writer: inout BebopWriter) {\n\(encodeBodyStr)\n}")
 
+        if let indexID = def.viewIndexId {
+            var indexed = [
+                "let prefix = writer.beginLengthPrefixedValue()",
+                GenerateViewIndex.reserveRecord(fields: 1),
+                "switch self {",
+            ]
+            for branch in branches {
+                guard let disc = branch.discriminator, let fqn = branch.typeRefFqn ?? branch.inlineFqn else {
+                    throw CodegenError.malformedDefinition("union '\(defName)' branch missing wire type")
+                }
+                let caseName = try branchCaseName(branch, unionName: defName)
+                let type = TypeDescriptor(kind: .defined, definedFqn: fqn)
+                indexed += [
+                    "case .\(caseName)(let _value):",
+                    "    writer.writeByte(\(disc))",
+                ] + (try GenerateViewIndex.field(type, value: "_value", row: 0)).map { indent($0) }
+            }
+            indexed += [
+                "case .unknown(let discriminator, let data):",
+                "    writer.writeByte(discriminator)",
+                "    let offset = try state.position(writer.position)",
+                "    writer.writeBytes(data)",
+                "    state.record(record, row: 0, offset: offset, child: BebopIndexEncoding.none, in: &index)",
+                "}",
+                GenerateViewIndex.finishRecord(fields: 1),
+                "writer.endLengthPrefixedValue(at: prefix)",
+                "return record.offset",
+            ]
+            body += GenerateViewIndex.declarations(id: indexID, visibility: vis, lines: indexed)
+        }
+
         // encodedSize
         var sizeSwitchLines = ["switch self {"]
         for branch in branches {
@@ -154,6 +185,9 @@ enum GenerateUnion {
         viewBody.append(
             "\(vis)init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws {\n\(initViewBody)\n}"
         )
+        if def.viewIndexId != nil {
+            viewBody += GenerateViewIndex.viewInitializers(record: name, visibility: vis)
+        }
         let validatedInitBody = [
             "self.encoded = encoded",
             "self._decodeLimits = limits",
@@ -184,9 +218,11 @@ enum GenerateUnion {
             }
             let caseName = try branchCaseName(branch, unionName: defName)
             let typeName = try branchTypeName(branch, unionName: defName)
-            readViewValueBody.append(
-                "case \(disc): value = .\(caseName)(try body.readNested { nested in try \(typeName).readView(from: &nested) })"
-            )
+            var value = "try body.readNested { nested in try \(typeName).readView(from: &nested) }"
+            if def.viewIndexId != nil {
+                value = "try body.readIndexedField(0, offsets: body.recordIndex(fields: 1)) { field in try field.readNested { nested in try \(typeName).readView(from: &nested) } }"
+            }
+            readViewValueBody.append("case \(disc): value = .\(caseName)(\(value))")
         }
         readViewValueBody.append(
             "default: value = .unknown(discriminator: discriminator, data: try body.readBytesView(count: body.remaining))"
@@ -269,7 +305,8 @@ enum GenerateUnion {
         body.append("// @@bebop_insertion_point(union_scope:\(defName))")
 
         let bodyStr = body.map { indent($0) }.joined(separator: "\n\n")
-        return ["\(prefix)\(vis)enum \(name): BebopRecord, BebopReflectable, Codable {\n\(bodyStr)\n}"]
+        let record = def.viewIndexId == nil ? "BebopRecord" : "BebopIndexedRecord"
+        return ["\(prefix)\(vis)enum \(name): \(record), BebopReflectable, Codable {\n\(bodyStr)\n}"]
     }
 
     private static func branchCaseName(_ branch: UnionBranchDescriptor, unionName: String) throws

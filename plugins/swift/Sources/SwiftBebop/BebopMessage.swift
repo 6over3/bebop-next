@@ -192,6 +192,7 @@ public struct BebopMessageView: Sendable {
     private let index: ParsedMessageIndex
     private let decodeLimits: BebopDecodeLimits
     private let depth: UInt16
+    private var viewIndex: BebopIndexCursor?
 
     public init(
         _ encoded: BebopView,
@@ -201,11 +202,17 @@ public struct BebopMessageView: Sendable {
     }
 
     @usableFromInline
-    init(_ encoded: BebopView, limits: BebopDecodeLimits, depth: UInt16) throws {
+    init(
+        _ encoded: BebopView,
+        limits: BebopDecodeLimits,
+        depth: UInt16,
+        viewIndex: BebopIndexCursor? = nil
+    ) throws {
         self.index = try encoded.withUnsafeBytes(parseMessageIndex)
         self.encoded = encoded
         decodeLimits = limits
         self.depth = depth
+        self.viewIndex = viewIndex
     }
 
     public init(
@@ -216,6 +223,14 @@ public struct BebopMessageView: Sendable {
     }
 
     public var limits: BebopDecodeLimits { decodeLimits }
+
+    public var needsViewIndexValidation: Bool { viewIndex?.validation == .checked }
+
+    public func withValidatedViewIndex() -> Self {
+        var copy = self
+        copy.viewIndex = viewIndex?.validated()
+        return copy
+    }
 
     /// Returns the encoded value for `tag`, or `nil` when that field is absent.
     public func field(_ tag: UInt8) -> BebopView? {
@@ -235,6 +250,29 @@ public struct BebopMessageView: Sendable {
         let value = try decode(&reader)
         try reader.finish()
         return value
+    }
+
+    /// Decodes a field and attaches the index of its value.
+    public func decodeField<Value>(
+        _ tag: UInt8, slot: Int, fields: Int,
+        _ decode: (inout BebopViewReader) throws -> Value
+    ) throws -> Value? {
+        guard let viewIndex else { return try decodeField(tag, decode) }
+        let table = try viewIndex.table(count: fields + 1, kind: .records)
+        let offset = table.word(slot)
+        guard let field = field(tag) else {
+            guard offset == BebopIndexEncoding.none,
+                  table.word(slot, member: 1) == BebopIndexEncoding.none
+            else {
+                throw BebopIndexError.malformedIndex
+            }
+            return nil
+        }
+        guard table.offset(field) == offset else { throw BebopIndexError.malformedIndex }
+        return try BebopViewReader.decodeIndexed(
+            field, cursor: table.child(slot), limits: decodeLimits, depth: depth,
+            validateStrings: viewIndex.validation == .checked, decode
+        )
     }
 }
 

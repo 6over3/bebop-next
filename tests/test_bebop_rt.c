@@ -57,6 +57,8 @@ void test_indexed_message_directory_layouts(void);
 void test_indexed_message_boundaries(void);
 void test_indexed_message_rejects_invalid_writes(void);
 void test_indexed_message_rejects_malformed_indexes(void);
+void test_view_index_reuse(void);
+void test_view_index_header(void);
 void test_utility_functions(void);
 void test_array_views(void);
 void test_error_conditions(void);
@@ -76,6 +78,97 @@ void test_bfloat16_bits(void);
 void test_int128(void);
 void test_uint128(void);
 void test_string_null_terminator(void);
+
+void test_view_index_reuse(void)
+{
+  Bebop_Context* ctx = _test_ctx_new();
+  Bebop_Writer* payload = bebop_context_writer(ctx, 16);
+  Bebop_Writer* metadata = bebop_context_writer(ctx, 16);
+  const Bebop_UInt128 schema_id = {0};
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(payload, 0x11));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(metadata, 0x22));
+
+  Bebop_ViewIndexBuilder builder;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_begin(&builder, payload, metadata, schema_id));
+  Bebop_ViewIndexReservation root;
+  Bebop_ViewIndexReservation child;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_view_index_reserve(&builder, BEBOP_VIEW_INDEX_RECORDS, 1, &root)
+  );
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_view_index_reserve(&builder, BEBOP_VIEW_INDEX_OFFSETS, 1024, &child)
+  );
+  uint32_t position;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_position(&builder, &position));
+  TEST_ASSERT_EQUAL_UINT32(0, position);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_set(&builder, &root, 0, 0, position));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_set_child(&builder, &root, 0, 1, child.offset));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_u32(payload, 123));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_position(&builder, &position));
+  TEST_ASSERT_EQUAL_UINT32(4, position);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_set(&builder, &child, 1023, 0, position));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_finish(&builder, root.offset));
+
+  const Bebop_View metadata_bytes = bebop_writer_view(metadata);
+  const Bebop_View payload_bytes = bebop_writer_view(payload);
+  const Bebop_View body = bebop_view(payload_bytes.data + 1, payload_bytes.length - 1);
+  Bebop_ViewIndexInput input = {
+      .bytes = bebop_view(metadata_bytes.data + 1, metadata_bytes.length - 1),
+  };
+  Bebop_ViewIndexReader index;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_view_index_open(&index, input, body, schema_id)
+  );
+  Bebop_ViewIndexTable block;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_read_block(&index, index.root_offset, &block));
+  TEST_ASSERT_EQUAL(BEBOP_VIEW_INDEX_RECORDS, block.kind);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_get(&block, 0, 1, &position));
+  TEST_ASSERT_EQUAL_UINT32(child.offset - root.offset - 13, position);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_read_block(&index, child.offset, &block));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_get(&block, 1023, 0, &position));
+  TEST_ASSERT_EQUAL_UINT32(4, position);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_INVALID, bebop_view_index_get(&block, 1024, 0, &position));
+
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(metadata, 0));
+  const Bebop_View trailing = bebop_writer_view(metadata);
+  input.bytes = bebop_view(trailing.data + 1, trailing.length - 1);
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_MALFORMED, bebop_view_index_open(&index, input, body, schema_id));
+
+  bebop_view_index_abort(&builder);
+  TEST_ASSERT_EQUAL_UINT(1, bebop_writer_length(payload));
+  TEST_ASSERT_EQUAL_UINT(1, bebop_writer_length(metadata));
+  TEST_ASSERT_EQUAL_HEX8(0x11, bebop_writer_view(payload).data[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x22, bebop_writer_view(metadata).data[0]);
+  bebop_context_free(ctx);
+}
+
+void test_view_index_header(void)
+{
+  Bebop_Context* ctx = _test_ctx_new();
+  Bebop_Writer* payload = bebop_context_writer(ctx, 16);
+  Bebop_Writer* metadata = bebop_context_writer(ctx, 16);
+  const Bebop_UInt128 schema_id = {0};
+  Bebop_ViewIndexBuilder builder;
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_begin(&builder, payload, metadata, schema_id));
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_finish(&builder, BEBOP_VIEW_INDEX_NONE));
+
+  Bebop_ViewIndexReader index;
+  const Bebop_View header = bebop_writer_view(metadata);
+  const Bebop_View empty = bebop_writer_view(payload);
+  Bebop_ViewIndexInput input = {.bytes = header};
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_view_index_open(&index, input, empty, schema_id));
+  TEST_ASSERT_EQUAL_UINT32(BEBOP_VIEW_INDEX_NONE, index.root_offset);
+  input.bytes = bebop_view(header.data, header.length - 1);
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED, bebop_view_index_open(&index, input, empty, schema_id)
+  );
+  TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(metadata, 0));
+  input.bytes = bebop_writer_view(metadata);
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED, bebop_view_index_open(&index, input, empty, schema_id)
+  );
+  bebop_context_free(ctx);
+}
 
 void test_context_default_options(void)
 {
@@ -2200,6 +2293,8 @@ int main(void)
   RUN_TEST(test_indexed_message_boundaries);
   RUN_TEST(test_indexed_message_rejects_invalid_writes);
   RUN_TEST(test_indexed_message_rejects_malformed_indexes);
+  RUN_TEST(test_view_index_reuse);
+  RUN_TEST(test_view_index_header);
   RUN_TEST(test_utility_functions);
   RUN_TEST(test_array_views);
   RUN_TEST(test_error_conditions);

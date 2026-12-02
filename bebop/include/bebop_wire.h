@@ -341,10 +341,29 @@ typedef struct {
 } Bebop_View;
 
 typedef struct {
+  Bebop_View bytes;
+  bool trusted;  //!< Use for an immutable payload and index pair from the same encode call.
+} Bebop_ViewIndexInput;
+
+//! Borrowed payload and index storage. Keep both buffers immutable while viewing.
+typedef struct {
+  Bebop_View encoded;
+  Bebop_View payload;
+  uint32_t root_offset;
+} Bebop_ViewIndexReader;
+
+typedef struct {
+  const Bebop_ViewIndexReader* reader;
+  uint32_t block;
+  uint8_t kind;
+} Bebop_ViewIndexCursor;
+
+typedef struct {
   Bebop_View elements;
   //! Optional count + 1 byte offsets in caller-owned storage.
   const size_t* offsets;
   uint32_t count;
+  Bebop_ViewIndexCursor index;
 } Bebop_SequenceView;
 
 typedef struct {
@@ -352,6 +371,7 @@ typedef struct {
   //! Optional count + 1 byte offsets in caller-owned storage.
   const size_t* offsets;
   uint32_t count;
+  Bebop_ViewIndexCursor index;
 } Bebop_MapView;
 
 // Allocation-free cursor over an encoded array or map. Generated next()
@@ -362,6 +382,8 @@ typedef struct {
   Bebop_View remaining;
   uint32_t remaining_count;
   Bebop_Result result;
+  Bebop_ViewIndexCursor index;
+  uint32_t row;
 } Bebop_ViewIterator;
 
 static inline Bebop_String bebop_string_view(const char* data, size_t length)
@@ -542,6 +564,7 @@ typedef struct Bebop_Context Bebop_Context;
 
 typedef struct Bebop_Reader Bebop_Reader;
 typedef struct Bebop_Writer Bebop_Writer;
+typedef struct Bebop_ViewIndexBuilder Bebop_ViewIndexBuilder;
 typedef struct Bebop_Any Bebop_Any;
 
 // #endregion

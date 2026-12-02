@@ -378,7 +378,7 @@ enum TypeMapper {
                 reader: elementReader,
                 depth: depth + 1
             )
-            if let kind = element.kind, isBulkScalar(kind), let size = scalarSize(kind) {
+            if element.kind != .bool, let size = GenerateViewIndex.fixedWireSize(element) {
                 return """
                     try \(r).readContiguousArrayView(elementSize: \(size)) { \(elementReader) in
                     \(indent(inner))
@@ -400,7 +400,7 @@ enum TypeMapper {
                 reader: elementReader,
                 depth: depth + 1
             )
-            if let kind = element.kind, isBulkScalar(kind), let size = scalarSize(kind) {
+            if element.kind != .bool, let size = GenerateViewIndex.fixedWireSize(element) {
                 return """
                     try \(r).readContiguousFixedArrayView(
                         count: \(count),
@@ -431,8 +431,23 @@ enum TypeMapper {
                 reader: valueReader,
                 depth: depth + 1
             )
+            let less: String
+            switch key.kind {
+            case .bool: less = "!$0 && $1"
+            case .string: less = "$0.rawBytes.lexicographicallyPrecedes($1.rawBytes)"
+            case .uuid: less = "BebopIndexEncoding.uuidLess($0, $1)"
+            case .defined: less = "$0.rawValue < $1.rawValue"
+            default: less = "$0 < $1"
+            }
+            var geometry = ""
+            if let fences = GenerateViewIndex.mapFences(key: key, value: value) {
+                let scalar = try packedMapValueClosure(value)
+                geometry = "fences: BebopIndexFences(stride: \(fences.stride), signed: \(fences.signed), key: { \(fences.rawKey("$0")) }\(scalar)),\n    "
+            }
             return """
                 try \(r).readMapView(
+                    orderedBy: { \(less) },
+                    \(geometry)leafValues: \(!GenerateViewIndex.hasBlock(value)),
                     key: { \(keyReader) in
                 \(indent(keyRead, 2))
                     },
@@ -449,6 +464,18 @@ enum TypeMapper {
             return "try \(r).readNested { \(nestedReader) in try \(NamingPolicy.fqnToTypeName(fqn)).readView(from: &\(nestedReader)) }"
         default:
             throw CodegenError.malformedType("unknown type kind \(kind.rawValue)")
+        }
+    }
+
+    private static func packedMapValueClosure(_ type: TypeDescriptor) throws -> String {
+        switch type.kind {
+        case .bool:
+            return ", scalar: { $0[$1] != 0 }"
+        case .byte, .int8, .int16, .uint16, .int32, .uint32, .int64, .uint64, .int128, .uint128:
+            let name = try swiftType(for: type)
+            return ", scalar: { \(name)(littleEndian: $0.loadUnaligned(fromByteOffset: $1, as: \(name).self)) }"
+        default:
+            return ""
         }
     }
 

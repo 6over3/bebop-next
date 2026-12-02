@@ -154,6 +154,8 @@ public struct BebopViewReader: Sendable {
     var offset: Int
     @usableFromInline let decodeLimits: BebopDecodeLimits
     @usableFromInline let depth: UInt16
+    var indexCursor: BebopIndexCursor?
+    var validateStrings = true
 
     @inlinable
     public init(
@@ -169,6 +171,68 @@ public struct BebopViewReader: Sendable {
         offset = 0
         decodeLimits = limits
         self.depth = depth
+    }
+
+    public init(
+        _ encoded: BebopView, index: BebopViewIndexInput, schemaID: UInt128,
+        limits: BebopDecodeLimits = .default
+    ) throws {
+        self.init(encoded, limits: limits, depth: 0)
+        indexCursor = try BebopIndexCursor.open(index, payload: encoded, id: schemaID)
+        validateStrings = index.validation == .checked
+    }
+
+    public func recordIndex(fields: Int) throws -> BebopIndexTable? {
+        try indexCursor?.table(count: fields + 1, kind: .records)
+    }
+
+    public mutating func readIndexedField<Value>(
+        _ row: Int, offsets: BebopIndexTable?,
+        _ decode: (inout BebopViewReader) throws -> Value
+    ) throws -> Value {
+        guard let table = offsets else { return try decode(&self) }
+        let start = table.word(row)
+        let end = table.word(row + 1)
+        guard Int(start) == table.offset(encoded) + offset else {
+            throw BebopIndexError.malformedIndex
+        }
+        let bytes = try table.range(in: encoded, from: start, to: end)
+        let child = try table.child(row)
+        offset += bytes.count
+        return try Self.decodeIndexed(bytes, cursor: child, limits: decodeLimits, depth: depth,
+            validateStrings: validateStrings, decode)
+    }
+
+    static func decodeIndexed<Value>(
+        _ bytes: BebopView, cursor: BebopIndexCursor?, limits: BebopDecodeLimits, depth: UInt16,
+        validateStrings: Bool = true,
+        _ decode: (inout BebopViewReader) throws -> Value
+    ) throws -> Value {
+        var reader = BebopViewReader(bytes, limits: limits, depth: depth)
+        reader.indexCursor = cursor
+        reader.validateStrings = validateStrings
+        let value = try decode(&reader)
+        try reader.finish()
+        return value
+    }
+
+    private mutating func indexCollection(
+        count: Int, kind: BebopIndexEncoding.Kind? = nil
+    ) throws -> BebopIndexTable? {
+        guard let indexCursor else { return nil }
+        let table = try indexCursor.table(count: count + 1, kind: kind)
+        if kind == nil, table.kind != .offsets, table.kind != .records {
+            throw BebopIndexError.malformedIndex
+        }
+        let start = table.word(0)
+        let end = table.word(count)
+        guard Int(start) == table.offset(encoded) + offset, end >= start else {
+            throw BebopIndexError.malformedIndex
+        }
+        let length = Int(end - start)
+        try ensureBytes(length)
+        offset += length
+        return table
     }
 
     @inlinable
@@ -273,7 +337,7 @@ public struct BebopViewReader: Sendable {
         guard encoded[offset + length] == 0 else {
             throw BebopDecodingError.invalidStringTerminator
         }
-        let valid = content.withUnsafeBytes { bytes in
+        let valid = !validateStrings || content.withUnsafeBytes { bytes in
             let codeUnits = bytes.bindMemory(to: UInt8.self)
             return (try? UTF8Span(validating: codeUnits.span)) != nil
         }
@@ -299,7 +363,8 @@ public struct BebopViewReader: Sendable {
         return try BebopMessageView(
             encoded.slice(start..<offset),
             limits: decodeLimits,
-            depth: depth
+            depth: depth,
+            viewIndex: indexCursor
         )
     }
 
@@ -319,6 +384,8 @@ public struct BebopViewReader: Sendable {
             limits: decodeLimits,
             depth: depth
         )
+        body.indexCursor = indexCursor
+        body.validateStrings = validateStrings
         let value = try decode(&body)
         try body.finish()
         return (encodedValue, value)
@@ -333,16 +400,22 @@ public struct BebopViewReader: Sendable {
             throw BebopDecodingError.limitExceeded
         }
         let count = Int(wireCount)
-        for _ in 0..<count {
-            let _: Element = try decode(&self)
+        let table = try indexCollection(count: count)
+        if table == nil {
+            for _ in 0..<count {
+                let _: Element = try decode(&self)
+            }
         }
-        return BebopArrayView(
+        var view = BebopArrayView(
             validated: encoded.slice(start..<offset),
             count: count,
             limits: decodeLimits,
             depth: depth,
-            decode: decode
+            decode: decode,
+            viewIndex: table
         )
+        try view.validateIndex()
+        return view
     }
 
     public mutating func readContiguousArrayView<Element: Sendable>(
@@ -378,17 +451,23 @@ public struct BebopViewReader: Sendable {
             throw BebopDecodingError.limitExceeded
         }
         let start = offset
-        for _ in 0..<count {
-            let _: Element = try decode(&self)
+        let table = try indexCollection(count: count)
+        if table == nil {
+            for _ in 0..<count {
+                let _: Element = try decode(&self)
+            }
         }
-        return BebopArrayView(
+        var view = BebopArrayView(
             validated: encoded.slice(start..<offset),
             count: count,
             prefixSize: 0,
             limits: decodeLimits,
             depth: depth,
-            decode: decode
+            decode: decode,
+            viewIndex: table
         )
+        try view.validateIndex()
+        return view
     }
 
     public mutating func readContiguousFixedArrayView<Element: Sendable>(
@@ -417,6 +496,9 @@ public struct BebopViewReader: Sendable {
     }
 
     public mutating func readMapView<Key: Hashable & Sendable, Value: Sendable>(
+        orderedBy: (@Sendable (Key, Key) -> Bool)? = nil,
+        fences: BebopIndexFences<Key, Value>? = nil,
+        leafValues: Bool = false,
         key: @escaping @Sendable (inout BebopViewReader) throws -> Key,
         value: @escaping @Sendable (inout BebopViewReader) throws -> Value
     ) throws -> BebopMapView<Key, Value> {
@@ -426,18 +508,35 @@ public struct BebopViewReader: Sendable {
             throw BebopDecodingError.limitExceeded
         }
         let count = Int(wireCount)
-        for _ in 0..<count {
-            let _: Key = try key(&self)
-            let _: Value = try value(&self)
+        let table: BebopIndexTable?
+        if let fences, let indexCursor {
+            table = try indexCursor.table(count: (count + 7) / 8, kind: .integerFences)
+            let (size, overflow) = count.multipliedReportingOverflow(by: fences.stride)
+            guard !overflow else { throw BebopIndexError.malformedIndex }
+            try ensureBytes(size)
+            offset += size
+        } else {
+            table = try indexCollection(count: count, kind: leafValues ? .offsets : .mapEntries)
         }
-        return BebopMapView(
+        if table == nil {
+            for _ in 0..<count {
+                let _: Key = try key(&self)
+                let _: Value = try value(&self)
+            }
+        }
+        var view = BebopMapView(
             validated: encoded.slice(start..<offset),
             count: count,
             limits: decodeLimits,
             depth: depth,
             key: key,
-            value: value
+            value: value,
+            viewIndex: table,
+            orderedBy: orderedBy,
+            fences: fences
         )
+        try view.validateIndex()
+        return view
     }
 
     /// Runs a nested view decoder while enforcing the configured depth limit.
@@ -449,6 +548,8 @@ public struct BebopViewReader: Sendable {
         }
         var nested = BebopViewReader(encoded, limits: decodeLimits, depth: depth + 1)
         nested.offset = offset
+        nested.indexCursor = indexCursor
+        nested.validateStrings = validateStrings
         let value = try decode(&nested)
         offset = nested.offset
         return value
@@ -465,6 +566,7 @@ public struct BebopArrayView<Element: Sendable>: Sendable, Sequence {
     private let depth: UInt16
     private let decode: @Sendable (inout BebopViewReader) throws -> Element
     private var offsets: [Int]?
+    private var viewIndex: BebopIndexTable?
 
     @usableFromInline
     init(
@@ -474,7 +576,8 @@ public struct BebopArrayView<Element: Sendable>: Sendable, Sequence {
         elementSize: Int? = nil,
         limits: BebopDecodeLimits,
         depth: UInt16,
-        decode: @escaping @Sendable (inout BebopViewReader) throws -> Element
+        decode: @escaping @Sendable (inout BebopViewReader) throws -> Element,
+        viewIndex: BebopIndexTable? = nil
     ) {
         self.encoded = encoded
         self.count = count
@@ -484,13 +587,30 @@ public struct BebopArrayView<Element: Sendable>: Sendable, Sequence {
         self.depth = depth
         self.decode = decode
         self.offsets = nil
+        self.viewIndex = viewIndex
+    }
+
+    mutating func validateIndex() throws {
+        guard let viewIndex, viewIndex.cursor.validation == .checked else { return }
+        for row in 0..<count {
+            let _: Element = try indexedElement(row, table: viewIndex)
+        }
+        self.viewIndex = viewIndex.validated()
+    }
+
+    private func indexedElement(_ row: Int, table: BebopIndexTable) throws -> Element {
+        let bytes = try table.range(in: encoded, from: table.word(row), to: table.word(row + 1))
+        return try BebopViewReader.decodeIndexed(
+            bytes, cursor: table.child(row), limits: limits, depth: depth,
+            validateStrings: table.cursor.validation == .checked, decode
+        )
     }
 
     public var isEmpty: Bool { count == 0 }
 
     /// Fills and retains offset storage. Reserve `count + 1` entries to avoid growth.
     public func index(into storage: inout [Int]) throws -> Self {
-        if elementSize != nil {
+        if elementSize != nil || viewIndex != nil {
             return self
         }
         storage.removeAll(keepingCapacity: true)
@@ -521,27 +641,34 @@ public struct BebopArrayView<Element: Sendable>: Sendable, Sequence {
                 depth: depth
             ),
             remaining: count,
-            decode: decode)
+            decode: decode,
+            indexed: viewIndex == nil ? nil : self)
     }
 
     public struct Iterator: IteratorProtocol {
         private var reader: BebopViewReader
         private var remaining: Int
         private let decode: @Sendable (inout BebopViewReader) throws -> Element
+        private let indexed: BebopArrayView?
 
         fileprivate init(
             reader: BebopViewReader,
             remaining: Int,
-            decode: @escaping @Sendable (inout BebopViewReader) throws -> Element
+            decode: @escaping @Sendable (inout BebopViewReader) throws -> Element,
+            indexed: BebopArrayView?
         ) {
             self.reader = reader
             self.remaining = remaining
             self.decode = decode
+            self.indexed = indexed
         }
 
         public mutating func next() -> Element? {
             guard remaining > 0 else { return nil }
             remaining -= 1
+            if let indexed {
+                return indexed[indexed.count - remaining - 1]
+            }
             do {
                 return try decode(&reader)
             } catch {
@@ -562,6 +689,13 @@ extension BebopArrayView: Collection {
     /// Variable-length access is linear unless offset storage has been indexed.
     public subscript(position: Int) -> Element {
         precondition(position >= 0 && position < count, "BebopArrayView index out of bounds")
+        if let viewIndex {
+            do {
+                return try indexedElement(position, table: viewIndex)
+            } catch {
+                preconditionFailure("validated Bebop array invariant failed: \(error)")
+            }
+        }
         let range: Range<Int>
         if let elementSize {
             let start = prefixSize + position * elementSize
@@ -617,12 +751,18 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
     public typealias Element = (key: Key, value: Value)
 
     public let count: Int
-    private let encoded: BebopView
+    @usableFromInline
+    let encoded: BebopView
     private let limits: BebopDecodeLimits
     private let depth: UInt16
     private let readKey: @Sendable (inout BebopViewReader) throws -> Key
     private let readValue: @Sendable (inout BebopViewReader) throws -> Value
     private var lookup: MapViewLookup<Key>?
+    @usableFromInline
+    var viewIndex: BebopIndexTable?
+    private let orderedBy: (@Sendable (Key, Key) -> Bool)?
+    @usableFromInline
+    let fences: BebopIndexFences<Key, Value>?
 
     @usableFromInline
     init(
@@ -631,7 +771,10 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
         limits: BebopDecodeLimits,
         depth: UInt16,
         key: @escaping @Sendable (inout BebopViewReader) throws -> Key,
-        value: @escaping @Sendable (inout BebopViewReader) throws -> Value
+        value: @escaping @Sendable (inout BebopViewReader) throws -> Value,
+        viewIndex: BebopIndexTable? = nil,
+        orderedBy: (@Sendable (Key, Key) -> Bool)? = nil,
+        fences: BebopIndexFences<Key, Value>? = nil
     ) {
         self.encoded = encoded
         self.count = count
@@ -640,12 +783,174 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
         self.readKey = key
         self.readValue = value
         self.lookup = nil
+        self.viewIndex = viewIndex
+        self.orderedBy = orderedBy
+        self.fences = fences
+    }
+
+    mutating func validateIndex() throws {
+        guard let viewIndex, viewIndex.cursor.validation == .checked else { return }
+        if let fences, fences.scalar != nil {
+            let start = Int(viewIndex.cursor.block) + 9
+            try viewIndex.cursor.bytes.withUnsafeBytes { metadata in
+                try encoded.withUnsafeBytes { payload in
+                    var previous: UInt32 = 0
+                    for row in 0..<count {
+                        let value = payload.loadUnaligned(fromByteOffset: 4 + row * fences.stride, as: UInt32.self)
+                        let order = UInt32(littleEndian: value) ^ fences.sign
+                        if row != 0, order <= previous { throw BebopIndexError.malformedIndex }
+                        if row % 8 == 0 {
+                            let fence = metadata.loadUnaligned(fromByteOffset: start + row / 8 * 4, as: UInt32.self)
+                            guard UInt32(littleEndian: fence) == order else {
+                                throw BebopIndexError.malformedIndex
+                            }
+                        }
+                        previous = order
+                    }
+                }
+            }
+            self.viewIndex = viewIndex.validated()
+            return
+        }
+        guard let orderedBy else { throw BebopIndexError.malformedIndex }
+        var previous: Key?
+        for row in 0..<count {
+            let key = try indexedKey(row, table: viewIndex)
+            if let previous, !orderedBy(previous, key) {
+                throw BebopIndexError.malformedIndex
+            }
+            if let fences, row % 8 == 0,
+               viewIndex.word(row / 8) != (fences.rawKey(key) ^ fences.sign) {
+                throw BebopIndexError.malformedIndex
+            }
+            previous = key
+            let _: Value = try indexedValue(row, table: viewIndex)
+        }
+        self.viewIndex = viewIndex.validated()
+    }
+
+    private func indexedKey(_ row: Int, table: BebopIndexTable) throws -> Key {
+        let bytes: BebopView
+        if let fences {
+            let start = 4 + row * fences.stride
+            bytes = encoded.slice(start..<(start + 4))
+        } else if table.kind == .offsets {
+            var reader = try indexedEntry(row, table: table)
+            return try readKey(&reader)
+        } else {
+            bytes = try table.range(in: encoded, from: table.word(row), to: table.word(row, member: 1))
+        }
+        return try BebopViewReader.decodeIndexed(
+            bytes, cursor: nil, limits: limits, depth: depth,
+            validateStrings: table.cursor.validation == .checked, readKey
+        )
+    }
+
+    @usableFromInline
+    func indexedValue(_ row: Int, table: BebopIndexTable) throws -> Value {
+        if let fences {
+            let start = 4 + row * fences.stride
+            if let scalar = fences.scalar {
+                return encoded.withUnsafeBytes { scalar($0, start + 4) }
+            }
+            return try BebopViewReader.decodeIndexed(
+                encoded.slice((start + 4)..<(start + fences.stride)),
+                cursor: nil, limits: limits, depth: depth, readValue
+            )
+        }
+        if table.kind == .offsets {
+            var reader = try indexedEntry(row, table: table)
+            let _: Key = try readKey(&reader)
+            let value = try readValue(&reader)
+            try reader.finish()
+            return value
+        }
+        let bytes = try table.range(in: encoded, from: table.word(row, member: 1), to: table.word(row + 1))
+        return try BebopViewReader.decodeIndexed(
+            bytes, cursor: table.child(row), limits: limits, depth: depth,
+            validateStrings: table.cursor.validation == .checked, readValue
+        )
+    }
+
+    private func indexedEntry(_ row: Int, table: BebopIndexTable) throws -> BebopViewReader {
+        let bytes = try table.range(in: encoded, from: table.word(row), to: table.word(row + 1))
+        var reader = BebopViewReader(bytes, limits: limits, depth: depth)
+        reader.validateStrings = table.cursor.validation == .checked
+        return reader
+    }
+
+    private func findIndexed(_ key: Key, table: BebopIndexTable) -> Value? {
+        guard let orderedBy else { return first { $0.key == key }?.value }
+        do {
+            var low = 0
+            var high = count
+            while low < high {
+                let middle = low + (high - low) / 2
+                let candidate = try indexedKey(middle, table: table)
+                if orderedBy(candidate, key) {
+                    low = middle + 1
+                } else if orderedBy(key, candidate) {
+                    high = middle
+                } else {
+                    return try indexedValue(middle, table: table)
+                }
+            }
+            return nil
+        } catch {
+            preconditionFailure("validated Bebop map invariant failed: \(error)")
+        }
+    }
+
+    @inlinable
+    func findFenced(
+        _ key: Key, table: borrowing BebopIndexTable, fences: borrowing BebopIndexFences<Key, Value>
+    ) -> Value? {
+        guard count != 0 else { return nil }
+        let target = fences.rawKey(key) ^ fences.sign
+        let group = table.cursor.bytes.withUnsafeBytes { bytes in
+            let start = Int(table.cursor.block) + 9
+            var index = 0
+            var groups = (count + 7) / 8
+            while groups > 1 {
+                let half = groups / 2
+                let raw = bytes.loadUnaligned(fromByteOffset: start + (index + half) * 4, as: UInt32.self)
+                if UInt32(littleEndian: raw) <= target { index += half }
+                groups -= half
+            }
+            return index
+        }
+        let match: Int? = encoded.withUnsafeBytes { bytes in
+            func load(_ row: Int) -> UInt32 {
+                let value = bytes.loadUnaligned(fromByteOffset: 4 + row * fences.stride, as: UInt32.self)
+                return UInt32(littleEndian: value) ^ fences.sign
+            }
+            var row = group * 8
+            let end = Swift.min(row + 8, count)
+            var step = 4
+            while step != 0 {
+                if row + step < end, load(row + step) <= target {
+                    row += step
+                }
+                step >>= 1
+            }
+            return load(row) == target ? row : nil
+        }
+        guard let match else { return nil }
+        if let scalar = fences.scalar {
+            return encoded.withUnsafeBytes { scalar($0, 8 + match * fences.stride) }
+        }
+        do {
+            return try indexedValue(match, table: table)
+        } catch {
+            preconditionFailure("validated Bebop map invariant failed: \(error)")
+        }
     }
 
     public var isEmpty: Bool { count == 0 }
 
     /// Fills and retains key offsets. Reserve `count` entries to avoid growth.
     public func index(into storage: inout [Key: Int]) throws -> Self {
+        if viewIndex != nil { return self }
         storage.removeAll(keepingCapacity: true)
         storage.reserveCapacity(count)
         var reader = BebopViewReader(encoded, limits: limits, depth: depth)
@@ -691,7 +996,8 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
             ),
             remaining: count,
             readKey: readKey,
-            readValue: readValue)
+            readValue: readValue,
+            indexed: viewIndex == nil ? nil : self)
     }
 
     public struct Iterator: IteratorProtocol {
@@ -699,23 +1005,30 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
         private var remaining: Int
         private let readKey: @Sendable (inout BebopViewReader) throws -> Key
         private let readValue: @Sendable (inout BebopViewReader) throws -> Value
+        private let indexed: BebopMapView?
 
         fileprivate init(
             reader: BebopViewReader,
             remaining: Int,
             readKey: @escaping @Sendable (inout BebopViewReader) throws -> Key,
-            readValue: @escaping @Sendable (inout BebopViewReader) throws -> Value
+            readValue: @escaping @Sendable (inout BebopViewReader) throws -> Value,
+            indexed: BebopMapView?
         ) {
             self.reader = reader
             self.remaining = remaining
             self.readKey = readKey
             self.readValue = readValue
+            self.indexed = indexed
         }
 
         public mutating func next() -> Element? {
             guard remaining > 0 else { return nil }
             remaining -= 1
             do {
+                if let indexed, let table = indexed.viewIndex {
+                    let row = indexed.count - remaining - 1
+                    return try (indexed.indexedKey(row, table: table), indexed.indexedValue(row, table: table))
+                }
                 return try (readKey(&reader), readValue(&reader))
             } catch {
                 preconditionFailure("validated Bebop map invariant failed: \(error)")
@@ -726,7 +1039,17 @@ public struct BebopMapView<Key: Hashable & Sendable, Value: Sendable>: Sendable,
 
 public extension BebopMapView where Key: Equatable {
     /// Finds a key in linear time, or expected constant time after indexing.
+    @inlinable
     subscript(key: Key) -> Value? {
+        if let viewIndex, let fences {
+            return findFenced(key, table: viewIndex, fences: fences)
+        }
+        return findUnfenced(key)
+    }
+
+    @usableFromInline
+    internal func findUnfenced(_ key: Key) -> Value? {
+        if let viewIndex { return findIndexed(key, table: viewIndex) }
         switch lookup {
         case .keys(let offsets):
             return value(at: offsets[key])
@@ -744,6 +1067,7 @@ public extension BebopMapView where Key: Equatable {
 public extension BebopMapView where Key == BebopStringView {
     /// Fills and retains native string-key offsets without retaining decoded values.
     func index(into storage: inout [String: Int]) throws -> Self {
+        if viewIndex != nil { return self }
         storage.removeAll(keepingCapacity: true)
         storage.reserveCapacity(count)
         var reader = BebopViewReader(encoded, limits: limits, depth: depth)
@@ -763,6 +1087,10 @@ public extension BebopMapView where Key == BebopStringView {
 
     /// Finds a key in linear time, or expected constant time after indexing.
     subscript(key: String) -> Value? {
+        if let viewIndex {
+            var key = key
+            return key.withUTF8 { findString(UnsafeRawBufferPointer($0), table: viewIndex) }
+        }
         switch lookup {
         case .strings(let offsets):
             return value(at: offsets[key])
@@ -771,6 +1099,57 @@ public extension BebopMapView where Key == BebopStringView {
             return value(at: offsets[stringKey])
         case nil:
             return first { $0.key == key }?.value
+        }
+    }
+
+    private func findString(_ key: UnsafeRawBufferPointer, table: BebopIndexTable) -> Value? {
+        var prefix: UInt64?
+        if key.count >= MemoryLayout<UInt64>.size {
+            prefix = UInt64(bigEndian: key.loadUnaligned(as: UInt64.self))
+        }
+        let match: Int? = table.cursor.bytes.withUnsafeBytes { index in
+            encoded.withUnsafeBytes { payload in
+                let width = table.kind.width
+                let base = table.offset(encoded)
+                let block = Int(table.cursor.block) + 9
+                var low = 0
+                var high = count
+                while low < high {
+                    let row = low + (high - low) / 2
+                    let offset = index.loadUnaligned(fromByteOffset: block + row * width, as: UInt32.self)
+                    let start = Int(UInt32(littleEndian: offset)) - base
+                    guard start >= 4, start <= payload.count - 5 else { return nil }
+                    let rawLength = payload.loadUnaligned(fromByteOffset: start, as: UInt32.self)
+                    let length = Int(UInt32(littleEndian: rawLength))
+                    guard length <= payload.count - start - 5 else { return nil }
+                    let common = Swift.min(length, key.count)
+                    var byte = 0
+                    var order = 0
+                    if let prefix, common >= MemoryLayout<UInt64>.size {
+                        let first = UInt64(bigEndian: payload.loadUnaligned(fromByteOffset: start + 4, as: UInt64.self))
+                        if first < prefix {
+                            order = -1
+                        } else if first > prefix {
+                            order = 1
+                        }
+                        byte = MemoryLayout<UInt64>.size
+                    }
+                    while order == 0, byte < common {
+                        order = Int(payload[start + 4 + byte]) - Int(key[byte])
+                        byte += 1
+                    }
+                    if order == 0 { order = length - key.count }
+                    if order == 0 { return row }
+                    if order < 0 { low = row + 1 } else { high = row }
+                }
+                return nil
+            }
+        }
+        guard let match else { return nil }
+        do {
+            return try indexedValue(match, table: table)
+        } catch {
+            preconditionFailure("validated Bebop map invariant failed: \(error)")
         }
     }
 }
