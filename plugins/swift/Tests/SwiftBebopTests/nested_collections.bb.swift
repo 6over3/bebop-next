@@ -70,7 +70,26 @@ public struct NestedLeaf: BebopIndexedRecord, BebopFieldVisitable {
 
         private let _decodeLimits: BebopDecodeLimits
 
-        public let label: BebopStringView
+        private struct _BebopViewFields: Sendable {
+            let label: BebopStringView
+        }
+
+        private enum _BebopViewStorage: Sendable {
+            case values(_BebopViewFields)
+            case indexed(BebopIndexedStructView)
+        }
+        private let _bebopStorage: _BebopViewStorage
+
+        public var label: BebopStringView {
+            switch _bebopStorage {
+            case .values(let values):
+                return values.label
+            case .indexed(let indexed):
+                return indexed.field(0) { _field in
+                    try _field.readStringView()
+                }
+            }
+        }
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
@@ -81,23 +100,36 @@ public struct NestedLeaf: BebopIndexedRecord, BebopFieldVisitable {
         }
 
         public init(
-            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ bytes: [UInt8], index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            try self.init(BebopView(bytes), index: index, limits: limits)
+            try self.init(BebopView(bytes), index: index, mapLookup: mapLookup, limits: limits)
         }
 
         public init(
-            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ encoded: BebopView, index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            var reader = try BebopViewReader(encoded, index: index, schemaID: NestedLeaf.viewIndexID, limits: limits)
+            var reader = try BebopViewReader(
+                encoded, index: index, schemaID: NestedLeaf.viewIndexID, mapLookup: mapLookup, limits: limits)
             self = try NestedLeaf.readView(from: &reader)
-            try reader.finish()
+            if mapLookup == .hash {
+                try reader.finishIndexed()
+            } else {
+                try reader.finish()
+            }
+        }
+
+        fileprivate init(indexed: BebopIndexedStructView, limits: BebopDecodeLimits) {
+            self.encoded = indexed.encoded
+            self._decodeLimits = limits
+            self._bebopStorage = .indexed(indexed)
         }
 
         fileprivate init(validated encoded: BebopView, limits: BebopDecodeLimits, label: BebopStringView) {
             self.encoded = encoded
             self._decodeLimits = limits
-            self.label = label
+            self._bebopStorage = .values(_BebopViewFields(label: label))
         }
 
         public func decoded() throws -> NestedLeaf {
@@ -108,13 +140,34 @@ public struct NestedLeaf: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
+    private static func _validateIndexedFields(
+        from reader: inout BebopViewReader, offsets: BebopIndexTable
+    ) throws {
+        let _: BebopStringView = try reader.readIndexedField(0, offsets: offsets) { _field in
+            try _field.readStringView()
+        }
+    }
+
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let _bebopRecordStart = reader.position
         let _bebopFieldOffsets = try reader.recordIndex(fields: 1)
+        if let _bebopFieldOffsets,
+           let indexed = try reader.borrowIndexedStruct(_bebopFieldOffsets, fields: 1)
+        {
+            return View(indexed: indexed, limits: reader.limits)
+        }
         let label = try reader.readIndexedField(0, offsets: _bebopFieldOffsets) { _field in
             try _field.readStringView()
         }
         return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, label: label)
+    }
+
+    public static func skipView(from reader: inout BebopViewReader) throws {
+        if let offsets = try reader.recordIndex(fields: 1) {
+            try _validateIndexedFields(from: &reader, offsets: offsets)
+            return
+        }
+        let _: BebopStringView = try reader.readStringView()
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -152,11 +205,11 @@ public struct NestedLeaf: BebopIndexedRecord, BebopFieldVisitable {
 public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
     public var arrays: [InlineArray<2, UInt32>]
 
-    public var tables: [String: InlineArray<2, UInt32>]
+    public var tables: [BebopStringKey: InlineArray<2, UInt32>]
 
     public var numbered: [UInt32: [InlineArray<2, String>]]
 
-    public var mixed: InlineArray<2, [String: InlineArray<2, NestedLeaf>]>
+    public var mixed: InlineArray<2, [BebopStringKey: InlineArray<2, NestedLeaf>]>
 
     enum CodingKeys: String, CodingKey {
         case arrays
@@ -165,24 +218,11 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         case mixed
     }
 
-    public init(arrays: [InlineArray<2, UInt32>], tables: [String: InlineArray<2, UInt32>] = [:], numbered: [UInt32: [InlineArray<2, String>]] = [:], mixed: InlineArray<2, [String: InlineArray<2, NestedLeaf>]>) {
+    public init(arrays: [InlineArray<2, UInt32>], tables: [BebopStringKey: InlineArray<2, UInt32>] = [:], numbered: [UInt32: [InlineArray<2, String>]] = [:], mixed: InlineArray<2, [BebopStringKey: InlineArray<2, NestedLeaf>]>) {
         self.arrays = arrays
         self.tables = tables
         self.numbered = numbered
         self.mixed = mixed
-    }
-
-    private struct _BebopDictionaryKey: CodingKey {
-        let stringValue: Swift.String
-        var intValue: Swift.Int? { nil }
-
-        init(stringValue: Swift.String) {
-            self.stringValue = stringValue
-        }
-
-        init?(intValue: Swift.Int) {
-            return nil
-        }
     }
 
     public static func == (lhs: NestedCollections, rhs: NestedCollections) -> Bool {
@@ -298,6 +338,19 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
+    private struct _BebopDictionaryKey: CodingKey {
+        let stringValue: Swift.String
+        var intValue: Swift.Int? { nil }
+
+        init(stringValue: Swift.String) {
+            self.stringValue = stringValue
+        }
+
+        init?(intValue: Swift.Int) {
+            return nil
+        }
+    }
+
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         do {
@@ -313,8 +366,13 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
         do {
             var _container0 = container.superEncoder(forKey: .tables).container(keyedBy: _BebopDictionaryKey.self)
+            var _keys0 = Set<Swift.String>(minimumCapacity: tables.count)
             for (_key0, _value0) in tables {
-                let _encoder0 = _container0.superEncoder(forKey: _BebopDictionaryKey(stringValue: _key0))
+                let _spelling0 = _key0.string
+                guard _keys0.insert(_spelling0).inserted else {
+                    throw EncodingError.invalidValue(_spelling0, .init(codingPath: _container0.codingPath, debugDescription: "Bebop map keys collide as Swift strings"))
+                }
+                let _encoder0 = _container0.superEncoder(forKey: _BebopDictionaryKey(stringValue: _spelling0))
                 var _container1 = _encoder0.unkeyedContainer()
                 for _i1 in _value0.indices {
                     let _encoder1 = _container1.superEncoder()
@@ -342,8 +400,13 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         for i0 in 0..<2 {
             let _encoder0 = mixedContainer.superEncoder()
             var _container1 = _encoder0.container(keyedBy: _BebopDictionaryKey.self)
+            var _keys1 = Set<Swift.String>(minimumCapacity: mixed[i0].count)
             for (_key1, _value1) in mixed[i0] {
-                let _encoder1 = _container1.superEncoder(forKey: _BebopDictionaryKey(stringValue: _key1))
+                let _spelling1 = _key1.string
+                guard _keys1.insert(_spelling1).inserted else {
+                    throw EncodingError.invalidValue(_spelling1, .init(codingPath: _container1.codingPath, debugDescription: "Bebop map keys collide as Swift strings"))
+                }
+                let _encoder1 = _container1.superEncoder(forKey: _BebopDictionaryKey(stringValue: _spelling1))
                 var _container2 = _encoder1.unkeyedContainer()
                 for _i2 in _value1.indices {
                     let _encoder2 = _container2.superEncoder()
@@ -377,13 +440,13 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
             }
             return result
         }()
-        let tables = try { () throws -> [String: InlineArray<2, UInt32>] in
+        let tables = try { () throws -> [BebopStringKey: InlineArray<2, UInt32>] in
             let _container0 = try container.superDecoder(forKey: .tables).container(keyedBy: _BebopDictionaryKey.self)
-            var result: [String: InlineArray<2, UInt32>] = [:]
+            var result: [BebopStringKey: InlineArray<2, UInt32>] = [:]
             result.reserveCapacity(_container0.allKeys.count)
             for key in _container0.allKeys {
                 let _decoder0 = try _container0.superDecoder(forKey: key)
-                result[key.stringValue] = try { () throws -> InlineArray<2, UInt32> in
+                result[BebopStringKey(key.stringValue)] = try { () throws -> InlineArray<2, UInt32> in
                     var _container1 = try _decoder0.unkeyedContainer()
                     let result = try InlineArray<2, UInt32> { _ in
                         let _decoder1 = try _container1.superDecoder()
@@ -432,15 +495,15 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
             return result
         }()
         var mixedContainer = try container.nestedUnkeyedContainer(forKey: .mixed)
-        let mixed = try InlineArray<2, [String: InlineArray<2, NestedLeaf>]> { _ in
+        let mixed = try InlineArray<2, [BebopStringKey: InlineArray<2, NestedLeaf>]> { _ in
             let _decoder0 = try mixedContainer.superDecoder()
-            return try { () throws -> [String: InlineArray<2, NestedLeaf>] in
+            return try { () throws -> [BebopStringKey: InlineArray<2, NestedLeaf>] in
                 let _container1 = try _decoder0.container(keyedBy: _BebopDictionaryKey.self)
-                var result: [String: InlineArray<2, NestedLeaf>] = [:]
+                var result: [BebopStringKey: InlineArray<2, NestedLeaf>] = [:]
                 result.reserveCapacity(_container1.allKeys.count)
                 for key in _container1.allKeys {
                     let _decoder1 = try _container1.superDecoder(forKey: key)
-                    result[key.stringValue] = try { () throws -> InlineArray<2, NestedLeaf> in
+                    result[BebopStringKey(key.stringValue)] = try { () throws -> InlineArray<2, NestedLeaf> in
                         var _container2 = try _decoder1.unkeyedContainer()
                         let result = try InlineArray<2, NestedLeaf> { _ in
                             let _decoder2 = try _container2.superDecoder()
@@ -464,7 +527,7 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
             (try _elementReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
         }
         let tables = try reader.readDynamicMap { _entryReader0 in
-            let key = try _entryReader0.readString()
+            let key = BebopStringKey(try _entryReader0.readString())
             let value = (try _entryReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
             return (key, value)
         }
@@ -479,13 +542,13 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
         let mixed = (try reader.readFixedInlineArray { _elementReader0 in
             try _elementReader0.readDynamicMap { _entryReader1 in
-                let key = try _entryReader1.readString()
+                let key = BebopStringKey(try _entryReader1.readString())
                 let value = (try _entryReader1.readFixedInlineArray { _elementReader2 in
                     try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.decode(from: &_nestedReader3) }
                 } as InlineArray<2, NestedLeaf>)
                 return (key, value)
             }
-        } as InlineArray<2, [String: InlineArray<2, NestedLeaf>]>)
+        } as InlineArray<2, [BebopStringKey: InlineArray<2, NestedLeaf>]>)
         // @@bebop_insertion_point(decode_end:NestedCollections)
         return NestedCollections(arrays: arrays, tables: tables, numbered: numbered, mixed: mixed)
     }
@@ -496,7 +559,7 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
             _elementWriter0.writeInlineArray(_element0)
         }
         writer.writeDynamicMap(tables) { _entryWriter0, _key0, _value0 in
-            _entryWriter0.writeString(_key0)
+            _entryWriter0.writeStringKey(_key0)
             _entryWriter0.writeInlineArray(_value0)
         }
         writer.writeDynamicMap(numbered) { _entryWriter0, _key0, _value0 in
@@ -509,7 +572,7 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
         writer.writeFixedInlineArray(mixed) { _elementWriter0, _element0 in
             _elementWriter0.writeDynamicMap(_element0) { _entryWriter1, _key1, _value1 in
-                _entryWriter1.writeString(_key1)
+                _entryWriter1.writeStringKey(_key1)
                 _entryWriter1.writeFixedInlineArray(_value1) { _elementWriter2, _element2 in
                     _element2.encode(to: &_elementWriter2)
                 }
@@ -542,9 +605,9 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
                 guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                 writer.writeMapLength(UInt32(count))
                 let block = try state.reserve(.offsets, count: count + 1, in: &index)
-                for (_bebopRow0, _bebopEntry0) in self.tables.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }).enumerated() {
+                try BebopIndexEncoding.forEachSortedEntry(self.tables, orderedBy: { $0.key < $1.key }) { _bebopRow0, _bebopEntry0 in
                     state.word(block, row: _bebopRow0, member: 0, value: try state.position(writer.position), in: &index)
-                    writer.writeString(_bebopEntry0.key)
+                    writer.writeStringKey(_bebopEntry0.key)
                     writer.writeInlineArray(_bebopEntry0.value)
                 }
                 state.word(block, row: count, member: 0, value: try state.position(writer.position), in: &index)
@@ -560,7 +623,7 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
                 guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                 writer.writeMapLength(UInt32(count))
                 let block = try state.reserve(.mapEntries, count: count + 1, in: &index)
-                for (_bebopRow0, _bebopEntry0) in self.numbered.sorted(by: { $0.key < $1.key }).enumerated() {
+                try BebopIndexEncoding.forEachSortedEntry(self.numbered, orderedBy: { $0.key < $1.key }) { _bebopRow0, _bebopEntry0 in
                     state.word(block, row: _bebopRow0, member: 0, value: try state.position(writer.position), in: &index)
                     writer.writeUInt32(_bebopEntry0.key)
                     state.word(block, row: _bebopRow0, member: 1, value: try state.position(writer.position), in: &index)
@@ -614,9 +677,9 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
                         guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                         writer.writeMapLength(UInt32(count))
                         let block = try state.reserve(.mapEntries, count: count + 1, in: &index)
-                        for (_bebopRow1, _bebopEntry1) in _bebopItem0.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }).enumerated() {
+                        try BebopIndexEncoding.forEachSortedEntry(_bebopItem0, orderedBy: { $0.key < $1.key }) { _bebopRow1, _bebopEntry1 in
                             state.word(block, row: _bebopRow1, member: 0, value: try state.position(writer.position), in: &index)
-                            writer.writeString(_bebopEntry1.key)
+                            writer.writeStringKey(_bebopEntry1.key)
                             state.word(block, row: _bebopRow1, member: 1, value: try state.position(writer.position), in: &index)
                             let child: UInt32
                             do {
@@ -650,9 +713,9 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
     public var encodedSize: Int {
         var size = 0
         size += (4 + arrays.reduce(0) { _acc, _el in _acc + 8 })
-        size += (4 + tables.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (4 + _k.utf8.count + 1) + 8 })
+        size += (4 + tables.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (5 + _k.utf8Count) + 8 })
         size += (4 + numbered.reduce(0) { _acc, _kv in let (_, _v) = _kv; return _acc + 4 + (4 + _v.reduce(0) { _acc, _el in _acc + (0..<2).reduce(0) { _acc, _i in _acc + (4 + _el[_i].utf8.count + 1) } }) })
-        size += (0..<2).reduce(0) { _acc, _i in _acc + (4 + mixed[_i].reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (4 + _k.utf8.count + 1) + (0..<2).reduce(0) { _acc, _i in _acc + _v[_i].encodedSize } }) }
+        size += (0..<2).reduce(0) { _acc, _i in _acc + (4 + mixed[_i].reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (5 + _k.utf8Count) + (0..<2).reduce(0) { _acc, _i in _acc + _v[_i].encodedSize } }) }
         return size
     }
 
@@ -661,13 +724,116 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
 
         private let _decodeLimits: BebopDecodeLimits
 
-        public let arrays: BebopArrayView<BebopArrayView<UInt32>>
+        private struct _BebopViewFields: Sendable {
+            let arrays: BebopArrayView<BebopArrayView<UInt32>>
+            let tables: BebopMapView<BebopStringKey, BebopArrayView<UInt32>>
+            let numbered: BebopMapView<UInt32, BebopArrayView<BebopArrayView<BebopStringView>>>
+            let mixed: BebopArrayView<BebopMapView<BebopStringKey, BebopArrayView<NestedLeaf.View>>>
+        }
 
-        public let tables: BebopMapView<BebopStringView, BebopArrayView<UInt32>>
+        private enum _BebopViewStorage: Sendable {
+            case values(_BebopViewFields)
+            case indexed(BebopIndexedStructView)
+        }
+        private let _bebopStorage: _BebopViewStorage
 
-        public let numbered: BebopMapView<UInt32, BebopArrayView<BebopArrayView<BebopStringView>>>
+        public var arrays: BebopArrayView<BebopArrayView<UInt32>> {
+            switch _bebopStorage {
+            case .values(let values):
+                return values.arrays
+            case .indexed(let indexed):
+                return indexed.field(0) { _field in
+                    try _field.readContiguousArrayView(elementSize: 8) { _elementReader0 in
+                        try _elementReader0.readContiguousFixedArrayView(
+                            count: 2,
+                            elementSize: 4
+                        ) { _elementReader1 in
+                            try _elementReader1.readUInt32()
+                        }
+                    }
+                }
+            }
+        }
 
-        public let mixed: BebopArrayView<BebopMapView<BebopStringView, BebopArrayView<NestedLeaf.View>>>
+        public var tables: BebopMapView<BebopStringKey, BebopArrayView<UInt32>> {
+            switch _bebopStorage {
+            case .values(let values):
+                return values.tables
+            case .indexed(let indexed):
+                return indexed.field(1) { _field in
+                    try _field.readMapView(
+                        orderedBy: { $0 < $1 },
+                        leafValues: true,
+                        key: { _keyReader0 in
+                            try _keyReader0.readStringKey()
+                        },
+                        value: { _valueReader0 in
+                            try _valueReader0.readContiguousFixedArrayView(
+                                count: 2,
+                                elementSize: 4
+                            ) { _elementReader1 in
+                                try _elementReader1.readUInt32()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        public var numbered: BebopMapView<UInt32, BebopArrayView<BebopArrayView<BebopStringView>>> {
+            switch _bebopStorage {
+            case .values(let values):
+                return values.numbered
+            case .indexed(let indexed):
+                return indexed.field(2) { _field in
+                    try _field.readMapView(
+                        orderedBy: { $0 < $1 },
+                        leafValues: false,
+                        key: { _keyReader0 in
+                            try _keyReader0.readUInt32()
+                        },
+                        value: { _valueReader0 in
+                            try _valueReader0.readArrayView { _elementReader1 in
+                                try _elementReader1.readFixedArrayView(count: 2) { _elementReader2 in
+                                    try _elementReader2.readStringView()
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        public var mixed: BebopArrayView<BebopMapView<BebopStringKey, BebopArrayView<NestedLeaf.View>>> {
+            switch _bebopStorage {
+            case .values(let values):
+                return values.mixed
+            case .indexed(let indexed):
+                return indexed.field(3) { _field in
+                    try _field.readFixedArrayView(count: 2) { _elementReader0 in
+                        try _elementReader0.readMapView(
+                            orderedBy: { $0 < $1 },
+                            leafValues: false,
+                            key: { _keyReader1 in
+                                try _keyReader1.readStringKey()
+                            },
+                            value: { _valueReader1 in
+                                try _valueReader1.readFixedArrayView(
+                                    count: 2,
+                                    validating: { _elementReader2 in
+                                        try _elementReader2.readNested { nested in
+                                            try NestedLeaf.skipView(from: &nested)
+                                        }
+                                    }
+                                ) { _elementReader2 in
+                                    try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.readView(from: &_nestedReader3) }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
 
         public init(_ bytes: [UInt8], limits: BebopDecodeLimits = .default) throws { try self.init(BebopView(bytes), limits: limits) }
 
@@ -678,26 +844,36 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
 
         public init(
-            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ bytes: [UInt8], index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            try self.init(BebopView(bytes), index: index, limits: limits)
+            try self.init(BebopView(bytes), index: index, mapLookup: mapLookup, limits: limits)
         }
 
         public init(
-            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ encoded: BebopView, index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            var reader = try BebopViewReader(encoded, index: index, schemaID: NestedCollections.viewIndexID, limits: limits)
+            var reader = try BebopViewReader(
+                encoded, index: index, schemaID: NestedCollections.viewIndexID, mapLookup: mapLookup, limits: limits)
             self = try NestedCollections.readView(from: &reader)
-            try reader.finish()
+            if mapLookup == .hash {
+                try reader.finishIndexed()
+            } else {
+                try reader.finish()
+            }
         }
 
-        fileprivate init(validated encoded: BebopView, limits: BebopDecodeLimits, arrays: BebopArrayView<BebopArrayView<UInt32>>, tables: BebopMapView<BebopStringView, BebopArrayView<UInt32>>, numbered: BebopMapView<UInt32, BebopArrayView<BebopArrayView<BebopStringView>>>, mixed: BebopArrayView<BebopMapView<BebopStringView, BebopArrayView<NestedLeaf.View>>>) {
+        fileprivate init(indexed: BebopIndexedStructView, limits: BebopDecodeLimits) {
+            self.encoded = indexed.encoded
+            self._decodeLimits = limits
+            self._bebopStorage = .indexed(indexed)
+        }
+
+        fileprivate init(validated encoded: BebopView, limits: BebopDecodeLimits, arrays: BebopArrayView<BebopArrayView<UInt32>>, tables: BebopMapView<BebopStringKey, BebopArrayView<UInt32>>, numbered: BebopMapView<UInt32, BebopArrayView<BebopArrayView<BebopStringView>>>, mixed: BebopArrayView<BebopMapView<BebopStringKey, BebopArrayView<NestedLeaf.View>>>) {
             self.encoded = encoded
             self._decodeLimits = limits
-            self.arrays = arrays
-            self.tables = tables
-            self.numbered = numbered
-            self.mixed = mixed
+            self._bebopStorage = .values(_BebopViewFields(arrays: arrays, tables: tables, numbered: numbered, mixed: mixed))
         }
 
         public func decoded() throws -> NestedCollections {
@@ -708,9 +884,85 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
+    private static func _validateIndexedFields(
+        from reader: inout BebopViewReader, offsets: BebopIndexTable
+    ) throws {
+        let _: BebopArrayView<BebopArrayView<UInt32>> = try reader.readIndexedField(0, offsets: offsets) { _field in
+            try _field.readContiguousArrayView(elementSize: 8) { _elementReader0 in
+                try _elementReader0.readContiguousFixedArrayView(
+                    count: 2,
+                    elementSize: 4
+                ) { _elementReader1 in
+                    try _elementReader1.readUInt32()
+                }
+            }
+        }
+        let _: BebopMapView<BebopStringKey, BebopArrayView<UInt32>> = try reader.readIndexedField(1, offsets: offsets) { _field in
+            try _field.readMapView(
+                orderedBy: { $0 < $1 },
+                leafValues: true,
+                key: { _keyReader0 in
+                    try _keyReader0.readStringKey()
+                },
+                value: { _valueReader0 in
+                    try _valueReader0.readContiguousFixedArrayView(
+                        count: 2,
+                        elementSize: 4
+                    ) { _elementReader1 in
+                        try _elementReader1.readUInt32()
+                    }
+                }
+            )
+        }
+        let _: BebopMapView<UInt32, BebopArrayView<BebopArrayView<BebopStringView>>> = try reader.readIndexedField(2, offsets: offsets) { _field in
+            try _field.readMapView(
+                orderedBy: { $0 < $1 },
+                leafValues: false,
+                key: { _keyReader0 in
+                    try _keyReader0.readUInt32()
+                },
+                value: { _valueReader0 in
+                    try _valueReader0.readArrayView { _elementReader1 in
+                        try _elementReader1.readFixedArrayView(count: 2) { _elementReader2 in
+                            try _elementReader2.readStringView()
+                        }
+                    }
+                }
+            )
+        }
+        let _: BebopArrayView<BebopMapView<BebopStringKey, BebopArrayView<NestedLeaf.View>>> = try reader.readIndexedField(3, offsets: offsets) { _field in
+            try _field.readFixedArrayView(count: 2) { _elementReader0 in
+                try _elementReader0.readMapView(
+                    orderedBy: { $0 < $1 },
+                    leafValues: false,
+                    key: { _keyReader1 in
+                        try _keyReader1.readStringKey()
+                    },
+                    value: { _valueReader1 in
+                        try _valueReader1.readFixedArrayView(
+                            count: 2,
+                            validating: { _elementReader2 in
+                                try _elementReader2.readNested { nested in
+                                    try NestedLeaf.skipView(from: &nested)
+                                }
+                            }
+                        ) { _elementReader2 in
+                            try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.readView(from: &_nestedReader3) }
+                        }
+                    }
+                )
+            }
+        }
+    }
+
     public static func readView(from reader: inout BebopViewReader) throws -> View {
         let _bebopRecordStart = reader.position
         let _bebopFieldOffsets = try reader.recordIndex(fields: 4)
+        if let _bebopFieldOffsets,
+           let indexed = try reader.borrowIndexedStruct(_bebopFieldOffsets, fields: 4)
+        {
+            return View(indexed: indexed, limits: reader.limits)
+        }
         let arrays = try reader.readIndexedField(0, offsets: _bebopFieldOffsets) { _field in
             try _field.readContiguousArrayView(elementSize: 8) { _elementReader0 in
                 try _elementReader0.readContiguousFixedArrayView(
@@ -723,10 +975,10 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
         let tables = try reader.readIndexedField(1, offsets: _bebopFieldOffsets) { _field in
             try _field.readMapView(
-                orderedBy: { $0.rawBytes.lexicographicallyPrecedes($1.rawBytes) },
+                orderedBy: { $0 < $1 },
                 leafValues: true,
                 key: { _keyReader0 in
-                    try _keyReader0.readStringView()
+                    try _keyReader0.readStringKey()
                 },
                 value: { _valueReader0 in
                     try _valueReader0.readContiguousFixedArrayView(
@@ -757,13 +1009,20 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
         let mixed = try reader.readIndexedField(3, offsets: _bebopFieldOffsets) { _field in
             try _field.readFixedArrayView(count: 2) { _elementReader0 in
                 try _elementReader0.readMapView(
-                    orderedBy: { $0.rawBytes.lexicographicallyPrecedes($1.rawBytes) },
+                    orderedBy: { $0 < $1 },
                     leafValues: false,
                     key: { _keyReader1 in
-                        try _keyReader1.readStringView()
+                        try _keyReader1.readStringKey()
                     },
                     value: { _valueReader1 in
-                        try _valueReader1.readFixedArrayView(count: 2) { _elementReader2 in
+                        try _valueReader1.readFixedArrayView(
+                            count: 2,
+                            validating: { _elementReader2 in
+                                try _elementReader2.readNested { nested in
+                                    try NestedLeaf.skipView(from: &nested)
+                                }
+                            }
+                        ) { _elementReader2 in
                             try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.readView(from: &_nestedReader3) }
                         }
                     }
@@ -771,6 +1030,71 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
             }
         }
         return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, arrays: arrays, tables: tables, numbered: numbered, mixed: mixed)
+    }
+
+    public static func skipView(from reader: inout BebopViewReader) throws {
+        if let offsets = try reader.recordIndex(fields: 4) {
+            try _validateIndexedFields(from: &reader, offsets: offsets)
+            return
+        }
+        let _: BebopArrayView<BebopArrayView<UInt32>> = try reader.readContiguousArrayView(elementSize: 8) { _elementReader0 in
+            try _elementReader0.readContiguousFixedArrayView(
+                count: 2,
+                elementSize: 4
+            ) { _elementReader1 in
+                try _elementReader1.readUInt32()
+            }
+        }
+        let _: BebopMapView<BebopStringKey, BebopArrayView<UInt32>> = try reader.readMapView(
+            orderedBy: { $0 < $1 },
+            leafValues: true,
+            key: { _keyReader0 in
+                try _keyReader0.readStringKey()
+            },
+            value: { _valueReader0 in
+                try _valueReader0.readContiguousFixedArrayView(
+                    count: 2,
+                    elementSize: 4
+                ) { _elementReader1 in
+                    try _elementReader1.readUInt32()
+                }
+            }
+        )
+        let _: BebopMapView<UInt32, BebopArrayView<BebopArrayView<BebopStringView>>> = try reader.readMapView(
+            orderedBy: { $0 < $1 },
+            leafValues: false,
+            key: { _keyReader0 in
+                try _keyReader0.readUInt32()
+            },
+            value: { _valueReader0 in
+                try _valueReader0.readArrayView { _elementReader1 in
+                    try _elementReader1.readFixedArrayView(count: 2) { _elementReader2 in
+                        try _elementReader2.readStringView()
+                    }
+                }
+            }
+        )
+        let _: BebopArrayView<BebopMapView<BebopStringKey, BebopArrayView<NestedLeaf.View>>> = try reader.readFixedArrayView(count: 2) { _elementReader0 in
+            try _elementReader0.readMapView(
+                orderedBy: { $0 < $1 },
+                leafValues: false,
+                key: { _keyReader1 in
+                    try _keyReader1.readStringKey()
+                },
+                value: { _valueReader1 in
+                    try _valueReader1.readFixedArrayView(
+                        count: 2,
+                        validating: { _elementReader2 in
+                            try _elementReader2.readNested { nested in
+                                try NestedLeaf.skipView(from: &nested)
+                            }
+                        }
+                    ) { _elementReader2 in
+                        try _elementReader2.readNested { _nestedReader3 in try NestedLeaf.readView(from: &_nestedReader3) }
+                    }
+                }
+            )
+        }
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -789,7 +1113,7 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
                     BebopFieldReflection(
                         name: "tables",
                         index: 0,
-                        typeName: "[String: InlineArray<2, UInt32>]",
+                        typeName: "[BebopStringKey: InlineArray<2, UInt32>]",
                         type: .map(key: .string, value: .fixedArray(element: .uint32, count: 2))
                     ),
                     BebopFieldReflection(
@@ -801,7 +1125,7 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
                     BebopFieldReflection(
                         name: "mixed",
                         index: 0,
-                        typeName: "InlineArray<2, [String: InlineArray<2, NestedLeaf>]>",
+                        typeName: "InlineArray<2, [BebopStringKey: InlineArray<2, NestedLeaf>]>",
                         type: .fixedArray(element: .map(key: .string, value: .fixedArray(element: .defined("nested_collections.NestedLeaf"), count: 2)), count: 2)
                     )
                 ],
@@ -832,8 +1156,8 @@ public struct NestedCollections: BebopIndexedRecord, BebopFieldVisitable {
 public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
     private final class _BebopStorage: @unchecked Sendable {
         var arrays: [InlineArray<2, UInt32>]?
-        var tables: [String: InlineArray<2, UInt32>]?
-        init(arrays: [InlineArray<2, UInt32>]? = nil, tables: [String: InlineArray<2, UInt32>]? = nil) {
+        var tables: [BebopStringKey: InlineArray<2, UInt32>]?
+        init(arrays: [InlineArray<2, UInt32>]? = nil, tables: [BebopStringKey: InlineArray<2, UInt32>]? = nil) {
             self.arrays = arrays
             self.tables = tables
         }
@@ -850,7 +1174,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
-    public var tables: [String: InlineArray<2, UInt32>]? {
+    public var tables: [BebopStringKey: InlineArray<2, UInt32>]? {
         get { _bebopStorage.tables }
         set {
             if !isKnownUniquelyReferenced(&_bebopStorage) { _bebopStorage = _bebopStorage.copy() }
@@ -858,7 +1182,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
-    public init(arrays: [InlineArray<2, UInt32>]? = nil, tables: [String: InlineArray<2, UInt32>]? = nil) { _bebopStorage = _BebopStorage(arrays: arrays, tables: tables) }
+    public init(arrays: [InlineArray<2, UInt32>]? = nil, tables: [BebopStringKey: InlineArray<2, UInt32>]? = nil) { _bebopStorage = _BebopStorage(arrays: arrays, tables: tables) }
 
     public static func == (lhs: OptionalCollections, rhs: OptionalCollections) -> Bool {
         switch (lhs.arrays, rhs.arrays) {
@@ -933,7 +1257,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
         return try reader.readMessage { withField in
             // @@bebop_insertion_point(decode_start:OptionalCollections)
             var arrays: [InlineArray<2, UInt32>]? = nil
-            var tables: [String: InlineArray<2, UInt32>]? = nil
+            var tables: [BebopStringKey: InlineArray<2, UInt32>]? = nil
             try withField(1) { fieldReader in
                 arrays = try fieldReader.readDynamicArray { _elementReader0 in
                     (try _elementReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
@@ -941,7 +1265,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
             }
             try withField(2) { fieldReader in
                 tables = try fieldReader.readDynamicMap { _entryReader0 in
-                    let key = try _entryReader0.readString()
+                    let key = BebopStringKey(try _entryReader0.readString())
                     let value = (try _entryReader0.readInlineArray(of: UInt32.self) as InlineArray<2, UInt32>)
                     return (key, value)
                 }
@@ -970,7 +1294,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeDynamicMap(_v) { _entryWriter0, _key0, _value0 in
-                _entryWriter0.writeString(_key0)
+                _entryWriter0.writeStringKey(_key0)
                 _entryWriter0.writeInlineArray(_value0)
             }
         }
@@ -1015,9 +1339,9 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
                     guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                     writer.writeMapLength(UInt32(count))
                     let block = try state.reserve(.offsets, count: count + 1, in: &index)
-                    for (_bebopRow0, _bebopEntry0) in _value.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }).enumerated() {
+                    try BebopIndexEncoding.forEachSortedEntry(_value, orderedBy: { $0.key < $1.key }) { _bebopRow0, _bebopEntry0 in
                         state.word(block, row: _bebopRow0, member: 0, value: try state.position(writer.position), in: &index)
-                        writer.writeString(_bebopEntry0.key)
+                        writer.writeStringKey(_bebopEntry0.key)
                         writer.writeInlineArray(_bebopEntry0.value)
                     }
                     state.word(block, row: count, member: 0, value: try state.position(writer.position), in: &index)
@@ -1036,7 +1360,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
         var fieldCount = 0
         var payloadSize = 0
         if let _v = arrays { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + 8 }) }
-        if let _v = tables { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (4 + _k.utf8.count + 1) + 8 }) }
+        if let _v = tables { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _kv in let (_k, _) = _kv; return _acc + (5 + _k.utf8Count) + 8 }) }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -1073,8 +1397,13 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
         if let tables = tables {
             var _container0 = container.superEncoder(forKey: .tables).container(keyedBy: _BebopDictionaryKey.self)
+            var _keys0 = Set<Swift.String>(minimumCapacity: tables.count)
             for (_key0, _value0) in tables {
-                let _encoder0 = _container0.superEncoder(forKey: _BebopDictionaryKey(stringValue: _key0))
+                let _spelling0 = _key0.string
+                guard _keys0.insert(_spelling0).inserted else {
+                    throw EncodingError.invalidValue(_spelling0, .init(codingPath: _container0.codingPath, debugDescription: "Bebop map keys collide as Swift strings"))
+                }
+                let _encoder0 = _container0.superEncoder(forKey: _BebopDictionaryKey(stringValue: _spelling0))
                 var _container1 = _encoder0.unkeyedContainer()
                 for _i1 in _value0.indices {
                     let _encoder1 = _container1.superEncoder()
@@ -1112,13 +1441,13 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
             }()
         }
         if container.contains(.tables), try !container.decodeNil(forKey: .tables) {
-            tables = try { () throws -> [String: InlineArray<2, UInt32>] in
+            tables = try { () throws -> [BebopStringKey: InlineArray<2, UInt32>] in
                 let _container0 = try container.superDecoder(forKey: .tables).container(keyedBy: _BebopDictionaryKey.self)
-                var result: [String: InlineArray<2, UInt32>] = [:]
+                var result: [BebopStringKey: InlineArray<2, UInt32>] = [:]
                 result.reserveCapacity(_container0.allKeys.count)
                 for key in _container0.allKeys {
                     let _decoder0 = try _container0.superDecoder(forKey: key)
-                    result[key.stringValue] = try { () throws -> InlineArray<2, UInt32> in
+                    result[BebopStringKey(key.stringValue)] = try { () throws -> InlineArray<2, UInt32> in
                         var _container1 = try _decoder0.unkeyedContainer()
                         let result = try InlineArray<2, UInt32> { _ in
                             let _decoder1 = try _container1.superDecoder()
@@ -1140,7 +1469,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
 
         public var arrays: BebopArrayView<BebopArrayView<UInt32>>? {
             get throws {
-                try message.decodeField(1, slot: 0, fields: 2) { fieldReader in
+                try message.decodeField(1, slot: 0, fields: 2, hasChildIndex: false) { fieldReader in
                     try fieldReader.readContiguousArrayView(elementSize: 8) { _elementReader0 in
                         try _elementReader0.readContiguousFixedArrayView(
                             count: 2,
@@ -1153,14 +1482,14 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
             }
         }
 
-        public var tables: BebopMapView<BebopStringView, BebopArrayView<UInt32>>? {
+        public var tables: BebopMapView<BebopStringKey, BebopArrayView<UInt32>>? {
             get throws {
                 try message.decodeField(2, slot: 1, fields: 2) { fieldReader in
                     try fieldReader.readMapView(
-                        orderedBy: { $0.rawBytes.lexicographicallyPrecedes($1.rawBytes) },
+                        orderedBy: { $0 < $1 },
                         leafValues: true,
                         key: { _keyReader0 in
-                            try _keyReader0.readStringView()
+                            try _keyReader0.readStringKey()
                         },
                         value: { _valueReader0 in
                             try _valueReader0.readContiguousFixedArrayView(
@@ -1184,20 +1513,30 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
 
         public init(
-            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ bytes: [UInt8], index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            try self.init(BebopView(bytes), index: index, limits: limits)
+            try self.init(BebopView(bytes), index: index, mapLookup: mapLookup, limits: limits)
         }
 
         public init(
-            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ encoded: BebopView, index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            var reader = try BebopViewReader(encoded, index: index, schemaID: OptionalCollections.viewIndexID, limits: limits)
-            self = try OptionalCollections.readView(from: &reader)
-            try reader.finish()
+            let message = try BebopMessageView.open(
+                encoded, index: index, schemaID: OptionalCollections.viewIndexID, mapLookup: mapLookup, limits: limits
+            )
+            if mapLookup == nil, index?.validation != .checked {
+                self = View(indexed: message)
+                return
+            }
+            self = try OptionalCollections.readView(message)
+            if mapLookup == .hash {
+                self.message.finishMapLookups()
+            }
         }
 
-        fileprivate init(indexed message: BebopMessageView) {
+        fileprivate init(indexed message: consuming BebopMessageView) {
             self.message = message
         }
 
@@ -1209,15 +1548,21 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
-    public static func readView(from reader: inout BebopViewReader) throws -> View {
-        let message = try reader.readMessageView()
-        let view = View(indexed: message)
+    public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
+        if nested {
+            return try reader.readNestedMessageView(readView)
+        }
+        return try readView(reader.readMessageView())
+    }
+
+    private static func readView(_ message: consuming BebopMessageView) throws -> View {
         if message.needsViewIndexValidation {
+            let view = View(indexed: copy message)
             let _: BebopArrayView<BebopArrayView<UInt32>>? = try view.arrays
-            let _: BebopMapView<BebopStringView, BebopArrayView<UInt32>>? = try view.tables
+            let _: BebopMapView<BebopStringKey, BebopArrayView<UInt32>>? = try view.tables
             return View(indexed: message.withValidatedViewIndex())
         }
-        return view
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -1236,7 +1581,7 @@ public struct OptionalCollections: BebopIndexedRecord, BebopFieldVisitable {
                     BebopFieldReflection(
                         name: "tables",
                         index: 2,
-                        typeName: "[String: InlineArray<2, UInt32>]",
+                        typeName: "[BebopStringKey: InlineArray<2, UInt32>]",
                         type: .map(key: .string, value: .fixedArray(element: .uint32, count: 2))
                     )
                 ]

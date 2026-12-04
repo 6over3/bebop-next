@@ -9,6 +9,22 @@ enum NamingPolicy {
         escapeKeyword(toCamelCase(name))
     }
 
+    static func viewFieldNames(_ fields: [String]) -> [String] {
+        let reserved: Set<String> = [
+            "encoded", "decoded", "encode", "field", "message", "limits",
+            "_decodeLimits", "_bebopStorage",
+        ]
+        var used = Set(fields).union(reserved)
+        return fields.map { field in
+            guard reserved.contains(field) else { return field }
+            var name = field + "Field"
+            while !used.insert(name).inserted {
+                name += "Field"
+            }
+            return name
+        }
+    }
+
     static func enumCaseName(_ name: String) -> String {
         escapeKeyword(toCamelCase(name))
     }

@@ -1,3 +1,19 @@
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(ucrt)
+    import ucrt
+#elseif canImport(Bionic)
+    import Bionic
+#elseif os(WASI)
+    import WASILibc
+#elseif canImport(Musl)
+    import Musl
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Android)
+    import Android
+#endif
+
 /// A record that can encode a separate view index with its payload.
 public protocol BebopIndexedRecord: BebopRecord {
     static var viewIndexID: UInt128 { get }
@@ -34,6 +50,12 @@ public enum BebopIndexError: Error, Sendable {
     case malformedIndex
 }
 
+/// Lookup preparation on a record view.
+public enum BebopMapLookup: Sendable {
+    /// Build native lookup tables for all maps while opening the view.
+    case hash
+}
+
 /// Index bytes accompanying a Bebop payload.
 public struct BebopViewIndexInput: Sendable {
     public enum Validation: Sendable {
@@ -41,10 +63,8 @@ public struct BebopViewIndexInput: Sendable {
         /// Use with immutable payload and index bytes from the same encode call.
         case trusted
     }
-
     let bytes: BebopView
-    let validation: Validation
-
+    public let validation: Validation
     public init(_ bytes: BebopView, validation: Validation = .checked) {
         self.bytes = bytes
         self.validation = validation
@@ -86,13 +106,14 @@ struct BebopIndexCursor: Sendable {
     @usableFromInline
     let block: UInt32
     let validation: BebopViewIndexInput.Validation
+    let mapLookups: BebopMapLookups?
 
     func validated() -> Self {
-        Self(bytes: bytes, payloadBase: payloadBase, block: block, validation: .trusted)
+        Self(bytes: bytes, payloadBase: payloadBase, block: block, validation: .trusted, mapLookups: mapLookups)
     }
 
     static func open(
-        _ input: BebopViewIndexInput, payload: BebopView, id: UInt128
+        _ input: BebopViewIndexInput, payload: BebopView, id: UInt128, mapLookups: BebopMapLookups?
     ) throws -> Self? {
         let bytes = input.bytes
         guard bytes.count >= 28, bytes.count <= Int(UInt32.max) else {
@@ -120,7 +141,7 @@ struct BebopIndexCursor: Sendable {
         }
         return Self(
             bytes: bytes, payloadBase: payload.bounds.lowerBound, block: header.2,
-            validation: input.validation
+            validation: input.validation, mapLookups: mapLookups
         )
     }
 
@@ -166,23 +187,67 @@ public struct BebopIndexTable: Sendable {
         }
     }
 
+    func bounds(_ row: Int) -> (UInt32, UInt32) {
+        let width = kind.width
+        let offset = Int(cursor.block) + 9 + row * width
+        return cursor.bytes.withUnsafeBytes { bytes in
+            (
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)),
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset + width, as: UInt32.self))
+            )
+        }
+    }
+
     func child(_ row: Int) throws -> BebopIndexCursor? {
-        guard kind != .offsets else { return nil }
-        let member = kind == .mapEntries ? 2 : 1
-        let delta = word(row, member: member)
+        let member: Int
+        switch kind {
+        case .records: member = 1
+        case .mapEntries: member = 2
+        case .offsets, .integerFences: return nil
+        }
+        let position = Int(cursor.block) + 9 + row * kind.width + member * 4
+        return try child(at: position, delta: word(row, member: member))
+    }
+
+    private func child(at position: Int, delta: UInt32) throws -> BebopIndexCursor? {
         if delta == BebopIndexEncoding.none { return nil }
-        let link = Int(cursor.block) + 9 + row * kind.width + member * 4 + Int(delta)
+        let link = position + Int(delta)
         guard delta != 0, link <= cursor.bytes.count - 9 else {
             throw BebopIndexError.malformedIndex
         }
         return BebopIndexCursor(
             bytes: cursor.bytes, payloadBase: cursor.payloadBase, block: UInt32(link),
-            validation: cursor.validation
+            validation: cursor.validation, mapLookups: cursor.mapLookups
         )
     }
 
     func offset(_ view: BebopView) -> Int {
         view.bounds.lowerBound - cursor.payloadBase
+    }
+
+    func range(in view: BebopView, row: Int) throws -> BebopView {
+        let (start, end) = bounds(row)
+        return try range(in: view, from: start, to: end)
+    }
+
+    func entry(
+        in view: BebopView, row: Int, fromMember member: Int = 0
+    ) throws -> (bytes: BebopView, child: BebopIndexCursor?) {
+        let width = kind.width
+        let position = Int(cursor.block) + 9 + row * width
+        let link = position + width - 4
+        let hasLinks = kind == .records || kind == .mapEntries
+        let (start, end, delta) = cursor.bytes.withUnsafeBytes { bytes in
+            let start = UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position + member * 4, as: UInt32.self))
+            let end = UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position + width, as: UInt32.self))
+            var delta = BebopIndexEncoding.none
+            if hasLinks {
+                delta = UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: link, as: UInt32.self))
+            }
+            return (start, end, delta)
+        }
+        let bytes = try range(in: view, from: start, to: end)
+        return (bytes, try child(at: link, delta: delta))
     }
 
     func range(
@@ -298,11 +363,74 @@ public struct BebopIndexEncoding {
         index.storage.storeBytes(of: value.littleEndian, toByteOffset: position, as: UInt32.self)
     }
 
+    /// Visits map entries in wire key order.
+    @inlinable
+    public static func forEachSortedEntry<Key: Hashable, Value>(
+        _ map: [Key: Value],
+        orderedBy: ((key: Key, value: Value), (key: Key, value: Value)) -> Bool,
+        _ visit: (Int, (key: Key, value: Value)) throws -> Void
+    ) rethrows {
+        if map.count > 3 {
+            for (row, entry) in map.sorted(by: orderedBy).enumerated() {
+                try visit(row, entry)
+            }
+            return
+        }
+        var entries = map.makeIterator()
+        guard var first = entries.next() else { return }
+        guard var second = entries.next() else {
+            try visit(0, first)
+            return
+        }
+        if orderedBy(second, first) {
+            swap(&first, &second)
+        }
+        var last = entries.next()
+        if var third = last {
+            if orderedBy(third, second) {
+                swap(&second, &third)
+                if orderedBy(second, first) {
+                    swap(&first, &second)
+                }
+            }
+            last = third
+        }
+        try visit(0, first)
+        try visit(1, second)
+        if let last {
+            try visit(2, last)
+        }
+    }
+
     public static func uuidLess(_ left: BebopUUID, _ right: BebopUUID) -> Bool {
         Swift.withUnsafeBytes(of: left.uuid) { a in
             Swift.withUnsafeBytes(of: right.uuid) { b in
                 a.lexicographicallyPrecedes(b)
             }
         }
+    }
+
+    @inlinable
+    @inline(__always)
+    static func utf8Order(_ left: UnsafeRawBufferPointer, _ right: UnsafeRawBufferPointer) -> Int {
+        let count = min(left.count, right.count)
+        if count != 0 {
+            let difference = memcmp(left.baseAddress!, right.baseAddress!, count)
+            if difference != 0 { return Int(difference) }
+        }
+        return left.count - right.count
+    }
+
+    @inlinable
+    public static func _utf8Less(_ left: String, _ right: String) -> Bool {
+        let order = left.utf8.withContiguousStorageIfAvailable { a in
+            right.utf8.withContiguousStorageIfAvailable { b in
+                utf8Order(UnsafeRawBufferPointer(a), UnsafeRawBufferPointer(b)) < 0
+            }
+        }
+        if case let .some(.some(result)) = order {
+            return result
+        }
+        return left.utf8.lexicographicallyPrecedes(right.utf8)
     }
 }

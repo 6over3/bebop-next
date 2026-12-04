@@ -340,9 +340,14 @@ typedef struct {
   size_t length;
 } Bebop_View;
 
+struct Bebop_Context;
+typedef struct Bebop_ViewMapLookups Bebop_ViewMapLookups;
+typedef struct Bebop_ViewMapTable Bebop_ViewMapTable;
+
 typedef struct {
   Bebop_View bytes;
   bool trusted;  //!< Use for an immutable payload and index pair from the same encode call.
+  struct Bebop_Context* map_lookup;  //!< Arena for all map lookups. Keep it alive with the view.
 } Bebop_ViewIndexInput;
 
 //! Borrowed payload and index storage. Keep both buffers immutable while viewing.
@@ -350,6 +355,7 @@ typedef struct {
   Bebop_View encoded;
   Bebop_View payload;
   uint32_t root_offset;
+  const Bebop_ViewMapLookups* map_lookups;
 } Bebop_ViewIndexReader;
 
 typedef struct {
@@ -368,8 +374,11 @@ typedef struct {
 
 typedef struct {
   Bebop_View entries;
-  //! Optional count + 1 byte offsets in caller-owned storage.
-  const size_t* offsets;
+  union {
+    //! Optional count + 1 offsets for plain views.
+    const size_t* offsets;
+    const Bebop_ViewMapTable* map_lookup;
+  };
   uint32_t count;
   Bebop_ViewIndexCursor index;
 } Bebop_MapView;

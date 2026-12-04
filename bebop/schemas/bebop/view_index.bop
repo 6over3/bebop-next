@@ -1,51 +1,101 @@
-// View index for an independently encoded Bebop payload.
+// view_index.bop
+//
+// Copyright 2026 6OVER3 INSTITUTE. All rights reserved.
+//
+// Optional companion record for a Bebop payload. An encoder can write both
+// buffers together so views can locate fields and collection elements directly.
+// Keep the exact payload and its index together and immutable while viewing.
+//
+// WIRE FORMAT
+//
+// Payload offsets are byte positions from the start of the payload. The root
+// block offset is from the start of the index. Child offsets are forward byte
+// distances from the child_offset field to the start of the child block.
+// The value 0xffffffff marks an absent field, root block, or child block.
+//
+// Blocks are stored depth-first, with each parent before its children. The
+// first block, if present, starts after the 28-byte index header. Indexed maps
+// store entries in ascending key order in the payload, using UTF-8 byte order
+// for strings and RFC byte order for UUIDs.
 
 edition = "2026"
 package bebop
 
 /// Locates a value and its optional child block.
 struct RecordOffset {
+    /// Start of the value, or 0xffffffff for an absent field.
     payload_offset: uint32;
+
+    /// Forward byte distance to the child block, or 0xffffffff if absent.
     child_offset: uint32;
 }
 
 /// Locates a map key, its value, and the value's optional child block.
 struct MapEntryOffset {
+    /// Start of the encoded key in the payload.
     key_offset: uint32;
+
+    /// Start of the encoded value in the payload.
     value_offset: uint32;
+
+    /// Forward byte distance to the value's child block, or 0xffffffff if absent.
     child_offset: uint32;
 }
 
-/// Payload offsets in declaration or element order, followed by the end offset.
+/// Offsets for a collection whose entries need no child blocks.
 struct OffsetRun {
+    /// Starts in payload order, followed by the end offset of the collection.
     offsets: uint32[];
 }
 
+/// Offsets and child links for a record or an array.
 struct RecordOffsets {
+    /// Struct fields use declaration order, message fields use tag order,
+    /// arrays use element order, and a union has one row for the selected branch.
+    /// The final row stores the end offset in payload_offset.
     entries: RecordOffset[];
 }
 
+/// Offsets and child links for map entries in ascending key order.
 struct MapOffsets {
+    /// One row per entry, followed by a row with the end offset in key_offset.
     entries: MapEntryOffset[];
 }
 
-/// First key in each block of eight consecutive 32-bit integer keys.
-/// Signed keys have their sign bit flipped.
+/// Search keys for a fixed-stride map with 32-bit integer keys.
 struct IntegerFences {
+    /// First key of each group of up to eight entries. Signed keys have their
+    /// sign bit flipped so the stored keys can be compared as unsigned integers.
     first_keys: uint32[];
 }
 
+/// Index block for a single record or collection.
 union ViewIndexBlock {
+    /// Starts for a variable-width array or a map whose values need no child blocks.
     Offsets(1): OffsetRun;
+
+    /// Starts and child links for a record or array.
     Records(2): RecordOffsets;
+
+    /// Key starts, value starts, and child links for a map.
     MapEntries(3): MapOffsets;
+
+    /// Search keys for a fixed-stride integer-keyed map.
     Fences(4): IntegerFences;
 }
 
-/// Optional metadata stored alongside an ordinary Bebop payload.
+/// Portable index for one encoded Bebop record.
 struct ViewIndex {
+    /// Identifies the resolved wire layout, including referenced types.
     schema_id: uint128;
+
+    /// Exact size in bytes of the matching payload.
     payload_size: uint32;
+
+    /// Byte offset of the root block from the start of the index.
+    /// A fixed-width root uses 0xffffffff and has no blocks.
     root_block_offset: uint32;
+
+    /// Blocks in depth-first order, starting with the root block if present.
     blocks: ViewIndexBlock[];
 }

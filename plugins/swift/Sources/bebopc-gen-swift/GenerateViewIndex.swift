@@ -1,22 +1,35 @@
 import BebopPlugin
 
 enum GenerateViewIndex {
-    static func viewInitializers(record: String, visibility: String) -> [String] {
-        [
+    static func viewInitializers(
+        record: String, visibility: String, open: [String]? = nil
+    ) -> [String] {
+        let open = open ?? [
+            "var reader = try BebopViewReader(",
+            "    encoded, index: index, schemaID: \(record).viewIndexID, mapLookup: mapLookup, limits: limits)",
+            "self = try \(record).readView(from: &reader)",
+            "if mapLookup == .hash {",
+            "    try reader.finishIndexed()",
+            "} else {",
+            "    try reader.finish()",
+            "}",
+        ]
+        let openBody = open.map { indent($0) }.joined(separator: "\n")
+        return [
             """
             \(visibility)init(
-                _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+                _ bytes: [UInt8], index: BebopViewIndexInput? = nil,
+                mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
             ) throws {
-                try self.init(BebopView(bytes), index: index, limits: limits)
+                try self.init(BebopView(bytes), index: index, mapLookup: mapLookup, limits: limits)
             }
             """,
             """
             \(visibility)init(
-                _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+                _ encoded: BebopView, index: BebopViewIndexInput? = nil,
+                mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
             ) throws {
-                var reader = try BebopViewReader(encoded, index: index, schemaID: \(record).viewIndexID, limits: limits)
-                self = try \(record).readView(from: &reader)
-                try reader.finish()
+            \(openBody)
             }
             """,
         ]
@@ -163,7 +176,7 @@ enum GenerateViewIndex {
             "writer.writeMapLength(UInt32(count))",
         ]
         let fences = mapFences(key: key, value: element)
-        let keyWrite = try TypeMapper.writeExpression(for: key, value: "\(entry).key")
+        let keyWrite = try TypeMapper.writeMapKey(key, value: "\(entry).key")
         let leafValues = !hasBlock(element)
         let body: [String]
         if let fences {
@@ -198,8 +211,6 @@ enum GenerateViewIndex {
         switch key.kind {
         case .bool:
             compare = "!$0.key && $1.key"
-        case .string:
-            compare = "$0.key.utf8.lexicographicallyPrecedes($1.key.utf8)"
         case .uuid:
             compare = "BebopIndexEncoding.uuidLess($0.key, $1.key)"
         case .defined:
@@ -207,7 +218,11 @@ enum GenerateViewIndex {
         default:
             compare = "$0.key < $1.key"
         }
-        let loop = "for (\(row), \(entry)) in \(value).sorted(by: { \(compare) }).enumerated() {\n"
+        var call = "BebopIndexEncoding.forEachSortedEntry"
+        if fences == nil {
+            call = "try " + call
+        }
+        let loop = "\(call)(\(value), orderedBy: { \(compare) }) { \(row), \(entry) in\n"
         lines.append(loop + body.map { indent($0) }.joined(separator: "\n") + "\n}")
         if fences == nil {
             lines.append("state.word(block, row: count, member: 0, value: try state.position(writer.position), in: &index)")

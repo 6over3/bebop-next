@@ -3,6 +3,8 @@
 
 #include "bebop_wire.h"
 
+#include <string.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -42,6 +44,33 @@ struct Bebop_Reader {
   const uint8_t* end;
   Bebop_Context* context;
 };
+
+struct Bebop_Writer {
+  uint8_t* buffer;
+  uint8_t* current;
+  uint8_t* end;
+  Bebop_Context* context;
+};
+
+static inline Bebop_Result bebop_wire_writer_take(
+    Bebop_Writer* writer, size_t size, uint8_t** destination
+)
+{
+  if (!writer) {
+    return BEBOP_RESULT_NULL;
+  }
+  if (BEBOP_WIRE_UNLIKELY(size > (size_t)(writer->end - writer->current))) {
+    const Bebop_Result result = bebop_writer_reserve(writer, size);
+    if (result != BEBOP_RESULT_OK) {
+      return result;
+    }
+  }
+  *destination = writer->current;
+  writer->current += size;
+  return BEBOP_RESULT_OK;
+}
+
+BEBOP_API bool bebop_wire_reserve_map(Bebop_Map* map, size_t count);
 
 BEBOP_API Bebop_Result bebop_reader_init(Bebop_Reader* rd, Bebop_Context* ctx, Bebop_View source);
 BEBOP_API Bebop_Result bebop_reader_read_message_index(Bebop_Reader* rd, Bebop_MessageIndex* out);
@@ -89,6 +118,8 @@ typedef enum : uint8_t {
 
 #define BEBOP_VIEW_INDEX_NONE UINT32_MAX
 
+enum { BEBOP_VIEW_INDEX_BLOCK_HEADER_BYTES = 9 };
+
 typedef struct Bebop_ViewIndexScratch Bebop_ViewIndexScratch;
 
 struct Bebop_ViewIndexBuilder {
@@ -112,6 +143,28 @@ typedef struct {
   uint32_t count;
   Bebop_ViewIndexKind kind;
 } Bebop_ViewIndexTable;
+
+typedef struct {
+  const Bebop_ViewIndexReader* reader;
+  uint32_t next;
+  uint32_t count;
+} Bebop_ViewIndexCheck;
+
+typedef union {
+  bool boolean;
+  int8_t i8;
+  uint8_t u8;
+  int16_t i16;
+  uint16_t u16;
+  int32_t i32;
+  uint32_t u32;
+  int64_t i64;
+  uint64_t u64;
+  Bebop_Int128 i128;
+  Bebop_UInt128 u128;
+  Bebop_String string;
+  Bebop_UUID uuid;
+} Bebop_ViewMapKey;
 
 typedef struct {
   Bebop_MapSlot local[8];
@@ -161,6 +214,12 @@ BEBOP_API Bebop_Result bebop_view_index_sort_map(
 BEBOP_API void bebop_view_index_release_map(
     Bebop_ViewIndexBuilder* builder, const Bebop_ViewIndexMapOrder* order
 );
+BEBOP_API Bebop_Result bebop_view_index_write_map_u32(
+    Bebop_ViewIndexBuilder* builder,
+    const Bebop_ViewIndexMapOrder* order,
+    const Bebop_ViewIndexReservation* block,
+    uint32_t sign
+);
 BEBOP_API Bebop_Result bebop_view_index_finish(
     Bebop_ViewIndexBuilder* builder, uint32_t root_offset
 );
@@ -170,6 +229,14 @@ BEBOP_API Bebop_Result bebop_view_index_open(
 );
 BEBOP_API Bebop_Result bebop_view_index_read_block(
     const Bebop_ViewIndexReader* index, uint32_t offset, Bebop_ViewIndexTable* block
+);
+BEBOP_API Bebop_Result bebop_view_index_check_block(
+    Bebop_ViewIndexCheck* check, Bebop_ViewIndexKind kind, size_t count, Bebop_ViewIndexTable* out
+);
+BEBOP_API Bebop_Result bebop_view_index_check_finish(const Bebop_ViewIndexCheck* check);
+BEBOP_API Bebop_Result bebop_view_index_read_ordered_key(
+    Bebop_Reader* reader, Bebop_ViewMapTable* lookup, Bebop_MapKeyKind kind,
+    uint32_t row, Bebop_ViewMapKey* previous
 );
 BEBOP_API Bebop_Result bebop_view_index_get(
     const Bebop_ViewIndexTable* block, size_t entry, unsigned member, uint32_t* value
@@ -193,6 +260,141 @@ BEBOP_API Bebop_Result bebop_view_index_sequence(
 BEBOP_API Bebop_Result bebop_view_index_union(
     Bebop_ViewIndexCursor cursor, Bebop_View branch, Bebop_ViewIndexCursor* child
 );
+BEBOP_API Bebop_Result bebop_view_prepare_maps(
+    Bebop_ViewIndexReader* index, Bebop_Reader* reader, Bebop_Context* context
+);
+BEBOP_API void bebop_view_finish_maps(Bebop_Reader* reader);
+BEBOP_API Bebop_Result bebop_view_prepare_map(
+    Bebop_Reader* reader, uint32_t count, Bebop_MapKeyKind kind, Bebop_ViewMapTable** table
+);
+BEBOP_API Bebop_Result bebop_view_read_map_u32(
+    Bebop_Reader* reader, uint32_t count, Bebop_MapKeyKind kind, uint32_t stride,
+    const Bebop_ViewIndexTable* fences
+);
+BEBOP_API Bebop_Result bebop_view_prepare_map_key(
+    Bebop_Reader* reader, Bebop_ViewMapTable* table, uint32_t row
+);
+BEBOP_API Bebop_Result bebop_view_finish_map(Bebop_Reader* reader, Bebop_ViewMapTable* table);
+BEBOP_API const Bebop_ViewMapTable* bebop_view_map_lookup(
+    Bebop_ViewIndexCursor cursor, Bebop_View entries
+);
+BEBOP_API bool bebop_view_read_prepared_map(
+    Bebop_Reader* reader, Bebop_ViewIndexCursor cursor, Bebop_MapView* map
+);
+BEBOP_API Bebop_Result bebop_view_map_range(
+    const Bebop_MapView* map, uint32_t row, Bebop_View* range
+);
+
+static inline bool bebop_view_has_portable_index(Bebop_ViewIndexCursor cursor)
+{
+  return cursor.reader && cursor.block != BEBOP_VIEW_INDEX_NONE;
+}
+
+static inline uint32_t bebop_view_index_word(const uint8_t* bytes)
+{
+#if BEBOP_WIRE_ASSUME_LE
+  uint32_t value;
+  memcpy(&value, bytes, sizeof(value));
+  return value;
+#else
+  return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16)
+      | ((uint32_t)bytes[3] << 24);
+#endif
+}
+
+static inline bool bebop_view_index_check_offset(
+    const Bebop_ViewIndexCheck* check, const uint8_t* word, const uint8_t* payload
+)
+{
+  uint32_t expected = BEBOP_VIEW_INDEX_NONE;
+  if (payload) {
+    expected = (uint32_t)(payload - check->reader->payload.data);
+  }
+  return bebop_view_index_word(word) == expected;
+}
+
+static inline bool bebop_view_index_check_child(
+    const Bebop_ViewIndexCheck* check, const uint8_t* word, bool present
+)
+{
+  uint32_t expected = BEBOP_VIEW_INDEX_NONE;
+  if (present) {
+    const size_t position = (size_t)(word - check->reader->encoded.data);
+    if (position >= check->next) {
+      return false;
+    }
+    expected = check->next - (uint32_t)position;
+  }
+  return bebop_view_index_word(word) == expected;
+}
+
+
+static inline Bebop_Result bebop_view_map_scan_u32(
+    const Bebop_MapView* map, uint32_t target, uint32_t stride, uint32_t* index, bool* found
+)
+{
+  *found = false;
+  if (!map->entries.data && map->entries.length != 0) {
+    return BEBOP_RESULT_NULL;
+  }
+  if (stride < 4 || map->count > map->entries.length / stride) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  const uint8_t* entry = map->entries.data;
+  for (uint32_t row = 0; row < map->count; ++row, entry += stride) {
+    if (bebop_view_index_word(entry) == target) {
+      *index = row;
+      *found = true;
+      break;
+    }
+  }
+  return BEBOP_RESULT_OK;
+}
+
+static inline Bebop_Result bebop_view_index_search_fences(
+    const Bebop_MapView* map, uint32_t target, uint32_t sign_bit, uint32_t stride,
+    uint32_t* index, bool* found
+)
+{
+  *found = false;
+  if (map->count == 0) {
+    return BEBOP_RESULT_OK;
+  }
+  if (!map->entries.data || stride < 4 || map->count > map->entries.length / stride) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  const uint8_t* fences = map->index.reader->encoded.data + map->index.block
+      + BEBOP_VIEW_INDEX_BLOCK_HEADER_BYTES;
+  uint32_t groups = (uint32_t)(((uint64_t)map->count + 7) / 8);
+  target ^= sign_bit;
+  uint32_t group = 0;
+  while (groups > 1) {
+    const uint32_t half = groups / 2;
+    if (bebop_view_index_word(fences + (group + half) * 4) <= target) {
+      group += half;
+    }
+    groups -= half;
+  }
+  uint32_t row = group * 8;
+  const uint32_t remaining = map->count - row;
+  uint32_t end = map->count;
+  if (remaining > 8) {
+    end = row + 8;
+  }
+  const uint8_t* entries = map->entries.data;
+  for (uint32_t step = 4; step != 0; step >>= 1) {
+    if (row + step < end
+        && (bebop_view_index_word(entries + (size_t)(row + step) * stride) ^ sign_bit) <= target) {
+      row += step;
+    }
+  }
+  if ((bebop_view_index_word(entries + (size_t)row * stride) ^ sign_bit) == target) {
+    *index = row;
+    *found = true;
+  }
+  return BEBOP_RESULT_OK;
+}
+
 BEBOP_API Bebop_Result bebop_view_index_map_key(
     const Bebop_MapView* map,
     Bebop_MapKeyKind key_kind,
@@ -200,6 +402,15 @@ BEBOP_API Bebop_Result bebop_view_index_map_key(
     uint32_t stride,
     uint32_t* index,
     bool* found
+);
+BEBOP_API Bebop_Result bebop_view_index_map_value(
+    const Bebop_MapView* map,
+    Bebop_MapKeyKind key_kind,
+    const void* key,
+    uint32_t stride,
+    uint32_t* index,
+    bool* found,
+    Bebop_View* value
 );
 BEBOP_API int bebop_view_compare_map_key(
     Bebop_MapKeyKind kind, const void* left, const void* right

@@ -45,7 +45,7 @@ public struct BatchResults: Sendable {
         }
     }
 
-    public func metadata(for ref: CallRef<some BebopRecord>) throws -> [String: String] {
+    public func metadata(for ref: CallRef<some BebopRecord>) throws -> [BebopStringKey: String] {
         switch try outcome(for: ref.callId) {
         case let .success(success):
             return success.metadata
@@ -56,7 +56,7 @@ public struct BatchResults: Sendable {
         }
     }
 
-    public func metadata(for ref: StreamRef<some BebopRecord>) throws -> [String: String] {
+    public func metadata(for ref: StreamRef<some BebopRecord>) throws -> [BebopStringKey: String] {
         switch try outcome(for: ref.callId) {
         case let .success(success):
             return success.metadata

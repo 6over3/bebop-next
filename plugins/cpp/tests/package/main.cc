@@ -1,10 +1,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
-#include <memory_resource>
 #include <type_traits>
-#include <utility>
-#include <vector>
 
 #include "package.bb.hpp"
 
@@ -41,30 +38,36 @@ int main() {
   volatile float input = 1.5f;
   const auto half = static_cast<bebop::Float16>(input);
   const auto bfloat = static_cast<bebop::BFloat16>(input);
-  if (static_cast<float>(half) != 1.5f ||
-      static_cast<float>(bfloat) != 1.5f) {
+  if (static_cast<float>(half) != 1.5f || static_cast<float>(bfloat) != 1.5f) {
     return 1;
   }
   packaging::Entity entity;
   entity.id = bebop::MakeUInt128(42, 7);
   entity.half = bebop::Float16FromBits(0x3555);
   entity.bfloat = bebop::BFloat16FromBits(0x3f81);
-  entity.labels = {"first", "last"};
+  const std::array<std::string_view, 2> labels{"first", "last"};
+  entity.labels = labels;
+  const std::array entity_list{entity};
+  std::array<std::byte, 8192> source_storage;
+  bebop::Arena source_arena(source_storage);
   packaging::Snapshot snapshot;
-  snapshot.groups.emplace();
-  snapshot.groups->emplace(9, std::vector{std::move(entity)});
+  using Groups = decltype(snapshot.groups)::value_type;
+  const std::array<Groups::value_type, 1> groups_entries{{{9, entity_list}}};
+  auto groups_map = Groups::Build(groups_entries, source_arena);
+  if (!groups_map) {
+    return 1;
+  }
+  snapshot.groups = *groups_map;
 
   auto bytes = bebop::Encode(snapshot);
   if (!bytes) {
     return 1;
   }
   std::array<std::byte, 8192> arena_storage;
-  std::pmr::monotonic_buffer_resource arena(arena_storage.data(),
-      arena_storage.size(),
-      std::pmr::null_memory_resource());
-  auto decoded = bebop::Decode<packaging::pmr::Snapshot>(*bytes, arena);
+  bebop::Arena arena(arena_storage);
+  auto decoded = bebop::Decode<packaging::Snapshot>(*bytes, arena);
   if (!decoded || !decoded->groups ||
-      decoded->groups->values().get_allocator().resource() != &arena) {
+      decoded->groups->find(9) == decoded->groups->end()) {
     return 1;
   }
   auto view = packaging::SnapshotView::Parse(*bytes);

@@ -129,6 +129,16 @@ void test_view_index_reuse(void)
   TEST_ASSERT_EQUAL_UINT32(4, position);
   TEST_ASSERT_EQUAL(BEBOP_RESULT_INVALID, bebop_view_index_get(&block, 1024, 0, &position));
 
+  Bebop_ViewIndexReader truncated = index;
+  truncated.encoded.length = (size_t)(block.entries.data - index.encoded.data) - 1;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED, bebop_view_index_read_block(&truncated, child.offset, &block)
+  );
+  truncated.encoded.length = index.encoded.length - 1;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED, bebop_view_index_read_block(&truncated, child.offset, &block)
+  );
+
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(metadata, 0));
   const Bebop_View trailing = bebop_writer_view(metadata);
   input.bytes = bebop_view(trailing.data + 1, trailing.length - 1);
@@ -2156,6 +2166,27 @@ void test_string_null_terminator(void)
   TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_read_string(reader, &view));
   TEST_ASSERT_EQUAL(5, view.length);
   TEST_ASSERT_EQUAL_STRING("world", view.data);
+
+  char text[65];
+  for (size_t i = 0; i < sizeof(text); ++i) {
+    text[i] = (char)('a' + i % 26);
+  }
+  for (size_t size = 0; size < sizeof(text); ++size) {
+    bebop_writer_reset(writer);
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_writer_write_byte(writer, 0));
+    TEST_ASSERT_EQUAL(
+        BEBOP_RESULT_OK, bebop_writer_write_string(writer, bebop_string_view(text + 1, size))
+    );
+    const Bebop_View wire = bebop_writer_view(writer);
+    TEST_ASSERT_EQUAL_UINT64(size + 6, wire.length);
+    bebop_reader_reset(reader, bebop_view(wire.data + 1, wire.length - 1));
+    TEST_ASSERT_EQUAL(BEBOP_RESULT_OK, bebop_reader_read_string(reader, &view));
+    TEST_ASSERT_EQUAL_UINT64(size, view.length);
+    if (size != 0) {
+      TEST_ASSERT_EQUAL_MEMORY(text + 1, view.data, size);
+    }
+    TEST_ASSERT_EQUAL_UINT8(0, (uint8_t)view.data[size]);
+  }
 
   bebop_context_free(ctx);
 }

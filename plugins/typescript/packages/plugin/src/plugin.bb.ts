@@ -231,35 +231,35 @@ export class CodeGeneratorRequestView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()));
     }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()));
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()), this._indexReader);
   }
 
   get parameter(): BebopStringView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView());
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get compilerVersion(): VersionView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readNestedView(VersionView));
     }
-    return readMessageField(this.message, 3, (_r) => _r.readNestedView(VersionView));
+    return readMessageField(this.message, 3, (_r) => _r.readNestedView(VersionView), this._indexReader);
   }
 
   get schemas(): BebopArrayView<SchemaDescriptorView> | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView)));
     }
-    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView)));
+    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView)), this._indexReader);
   }
 
   get hostOptions(): BebopMapView<BebopStringView, BebopStringView> | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString(), { leafValues: true, stringKeys: true }));
     }
-    return readMessageField(this.message, 5, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString(), { leafValues: true, stringKeys: true }));
+    return readMessageField(this.message, 5, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString(), { leafValues: true, stringKeys: true }), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): CodeGeneratorRequestView {
@@ -609,35 +609,35 @@ export class DiagnosticView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte() as DiagnosticSeverity);
     }
-    return readMessageField(this.message, 1, (_r) => _r.readByte() as DiagnosticSeverity);
+    return readMessageField(this.message, 1, (_r) => _r.readByte() as DiagnosticSeverity, this._indexReader);
   }
 
   get text(): BebopStringView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView());
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get hint(): BebopStringView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 3, (_r) => _r.readStringView());
+    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get file(): BebopStringView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 4, (_r) => _r.readStringView());
+    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get span(): BebopArrayView<number> | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4));
     }
-    return readMessageField(this.message, 5, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4));
+    return readMessageField(this.message, 5, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): DiagnosticView {
@@ -917,28 +917,28 @@ export class GeneratedFileView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView());
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get insertionPoint(): BebopStringView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView());
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get content(): BebopStringView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 3, (_r) => _r.readStringView());
+    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get generatedCodeInfo(): SourceCodeInfoView | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readNestedView(SourceCodeInfoView));
     }
-    return readMessageField(this.message, 4, (_r) => _r.readNestedView(SourceCodeInfoView));
+    return readMessageField(this.message, 4, (_r) => _r.readNestedView(SourceCodeInfoView), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): GeneratedFileView {
@@ -1180,21 +1180,21 @@ export class CodeGeneratorResponseView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView());
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
   }
 
   get files(): BebopArrayView<GeneratedFileView> | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(GeneratedFileView), undefined, (_r) => _r.skipNestedView(GeneratedFileView)));
     }
-    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(GeneratedFileView), undefined, (_r) => _r.skipNestedView(GeneratedFileView)));
+    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(GeneratedFileView), undefined, (_r) => _r.skipNestedView(GeneratedFileView)), this._indexReader);
   }
 
   get diagnostics(): BebopArrayView<DiagnosticView> | undefined {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(DiagnosticView), undefined, (_r) => _r.skipNestedView(DiagnosticView)));
     }
-    return readMessageField(this.message, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(DiagnosticView), undefined, (_r) => _r.skipNestedView(DiagnosticView)));
+    return readMessageField(this.message, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(DiagnosticView), undefined, (_r) => _r.skipNestedView(DiagnosticView)), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): CodeGeneratorResponseView {

@@ -800,11 +800,20 @@ function writeIndexedValue(
 function writeRecordView(
   out: IndentedStringBuilder,
   name: string,
-  fields: readonly FieldInfo[],
+  recordFields: readonly FieldInfo[],
   kind: "struct" | "message",
   imports: ImportState,
   indexed: boolean,
 ): void {
+  const reserved = new Set(["constructor", "encoded", "decoded", "field", "message", "readFrom", "skip", "_indexReader", "_viewIndex"]);
+  const used = new Set(recordFields.map((field) => field.name));
+  const fields = recordFields.map((field) => {
+    if (!reserved.has(field.name)) return field;
+    let name = field.name + "Field";
+    while (used.has(name) || reserved.has(name)) name += "Field";
+    used.add(name);
+    return { ...field, name };
+  });
   imports.runtimeValues.add("BebopViewReader");
   if (kind === "message") {
     imports.runtimeValues.add("readMessageField");
@@ -837,7 +846,9 @@ function writeRecordView(
               body.line(`return this._indexReader.indexedMessageField(this.message, this._viewIndex, ${field.index}, ${slot}, (_r) => ${viewReadExpression(field.type, "_r", imports)});`);
             });
           }
-          getter.line(`return readMessageField(this.message, ${field.index}, (_r) => ${viewReadExpression(field.type, "_r", imports)});`);
+          let parent = "";
+          if (indexed) parent = ", this._indexReader";
+          getter.line(`return readMessageField(this.message, ${field.index}, (_r) => ${viewReadExpression(field.type, "_r", imports)}${parent});`);
         });
       }
       view.line();
@@ -1750,6 +1761,7 @@ function viewReadExpression(type: TypeDescriptor, reader: string, imports: Impor
       const value = required(type.mapValue, "map missing value");
       const fences = mapIndexFences(type, imports);
       let geometry = `{ leafValues: ${!indexedChild(value, imports)}, stringKeys: ${key.kind === TypeKind.STRING}`;
+      if (key.kind === TypeKind.UUID) geometry += ", uuidKeys: true";
       if (fences !== undefined) {
         const scalar = mapValueScalar(value.kind);
         geometry += `, fences: { stride: ${fences.stride}, signed: ${fences.signed}${scalar} }`;
@@ -2090,12 +2102,18 @@ function writeStatement(
         imports,
       );
       return;
-    case TypeKind.MAP:
+    case TypeKind.MAP: {
+      const key = required(type.mapKey, "map missing key");
+      if (key.kind === TypeKind.UUID) {
+        imports.runtimeValues.add("requireUniqueUUIDKeys");
+        out.line(`requireUniqueUUIDKeys(${value});`);
+      }
       out.block(`${writer}.writeDynamicMap(${value}, (_w, _k, _v) =>`, (body) => {
-        writeStatement(body, required(type.mapKey, "map missing key"), "_w", "_k", imports);
+        writeStatement(body, key, "_w", "_k", imports);
         writeStatement(body, required(type.mapValue, "map missing value"), "_w", "_v", imports);
       }, "});");
       return;
+    }
     case TypeKind.DEFINED:
       writeDefinedStatement(out, required(type.definedFqn, "defined type missing fqn"), writer, value, imports);
       return;
@@ -2485,7 +2503,7 @@ const runtimeModuleSymbols = {
   "rpc/protocol": ["MethodType"],
   "rpc/service": ["Awaitable", "StreamSource", "defineService"],
   temporal: ["BebopDuration", "BebopTimestamp"],
-  uuid: ["BebopUUID"],
+  uuid: ["BebopUUID", "requireUniqueUUIDKeys"],
   view: ["BebopArrayView", "BebopMapView", "BebopStringView", "BebopViewOptions", "BebopViewReader", "BebopIndexBlock", "readMessageField"],
   wire: ["BebopReader", "BebopReaderOptions", "BebopWriter", "utf8ByteLength"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;

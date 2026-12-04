@@ -5,6 +5,7 @@
 #include <source_location>
 #include <type_traits>
 
+#include "arena_fixture.h"
 #include "cpp.bb.h"
 #include "cpp.bb.hpp"
 #include "numeric.bb.hpp"
@@ -26,8 +27,8 @@ static_assert(sizeof(game::EntityState) == 24);
 static_assert(((game::Access::kRead | game::Access::kWrite) &
                   game::Access::kRead) == game::Access::kRead);
 static_assert(std::is_aggregate_v<game::WorldSnapshotRef>);
-static_assert(
-    std::is_same_v<decltype(game::Metadata{}.label()), const std::string&>);
+static_assert(std::is_same_v<decltype(game::Metadata{}.label()),
+    const std::string_view&>);
 static_assert(numeric::kMinI64 == std::numeric_limits<std::int64_t>::min());
 static_assert(numeric::kMaxU64 == std::numeric_limits<std::uint64_t>::max());
 static_assert(numeric::kMaxU128 ==
@@ -65,6 +66,7 @@ static_assert(bebop::BFloat16Bits(numeric::kBf16Tie) == 0x3f80);
 static_assert(bebop::BFloat16Bits(numeric::kBf16AboveTie) == 0x3f81);
 
 void CheckEnumExpressions() {
+  ArenaFixture decoded_storage;
   numeric::ExpressionValues value;
   value.flags = numeric::BitExpressions::kAll;
   value.delta = numeric::SignedExpressions::kHalf;
@@ -73,7 +75,8 @@ void CheckEnumExpressions() {
   const std::array<std::uint8_t, 12> expected{
       255, 255, 255, 255, 252, 255, 255, 255, 255, 255, 255, 255};
   Check(std::ranges::equal(*bytes, std::as_bytes(std::span(expected))));
-  auto decoded = bebop::Decode<numeric::ExpressionValues>(*bytes);
+  auto decoded =
+      bebop::Decode<numeric::ExpressionValues>(*bytes, decoded_storage.arena);
   Check(decoded && *decoded == value);
   auto view = numeric::ExpressionValuesView::Parse(*bytes);
   Check(view && view->flags() == value.flags && view->delta() == value.delta);
@@ -84,18 +87,20 @@ void CheckEnumExpressions() {
       255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127};
   Check(
       std::ranges::equal(*maximum, std::as_bytes(std::span(expected_maximum))));
-  auto decoded_maximum = bebop::Decode<numeric::ExpressionValues>(*maximum);
+  auto decoded_maximum =
+      bebop::Decode<numeric::ExpressionValues>(*maximum, decoded_storage.arena);
   Check(decoded_maximum && *decoded_maximum == value);
 }
 
 void CheckHalfEquality() {
+  ArenaFixture decoded_storage;
   const game::HalfValues value{
       .exact = static_cast<bebop::Float16>(1.5f),
       .approximate = static_cast<bebop::BFloat16>(2.5f),
   };
   auto bytes = bebop::Encode(value);
   Check(bytes && bytes->size() == 4);
-  auto decoded = bebop::Decode<game::HalfValues>(*bytes);
+  auto decoded = bebop::Decode<game::HalfValues>(*bytes, decoded_storage.arena);
   Check(decoded && *decoded == value);
   auto negative_zero = value;
   negative_zero.exact = bebop::Float16FromBits(0x8000);
@@ -108,6 +113,7 @@ void CheckHalfEquality() {
 }
 
 void CheckEntity() {
+  ArenaFixture decoded_storage;
   const game::EntityState entity{
       .id = 42,
       .position = {1.0f, -2.0f, 3.5f},
@@ -117,7 +123,8 @@ void CheckEntity() {
   auto encoded = bebop::Encode(entity);
   Check(encoded.has_value());
   Check(encoded->size() == 22);
-  auto decoded = bebop::Decode<game::EntityState>(*encoded);
+  auto decoded =
+      bebop::Decode<game::EntityState>(*encoded, decoded_storage.arena);
   Check(decoded.has_value() && *decoded == entity);
   const game::EntityStateRef borrowed{
       .enabled = entity.enabled,
@@ -145,29 +152,44 @@ void CheckEntity() {
   Check(c_bytes.length == encoded->size());
   Check(std::memcmp(c_bytes.data, encoded->data(), c_bytes.length) == 0);
   bebop_context_free(context);
+
+  std::array<std::byte, 1> prefix{};
+  const auto short_write = bebop::EncodeTo(entity, prefix);
+  Check(!short_write && short_write.error() ==
+                            bebop::Error{bebop::ErrorCode::kBufferTooSmall, 1});
+  Check(prefix.front() == std::byte{1});
+  const auto short_read =
+      bebop::Decode<game::EntityState>(prefix, decoded_storage.arena);
+  Check(!short_read &&
+        short_read.error() == bebop::Error{bebop::ErrorCode::kTruncated, 1});
 }
 
 void CheckSnapshot() {
+  ArenaFixture decoded_storage;
   game::WorldSnapshot snapshot;
   snapshot.tick = 9001;
   snapshot.class_id = 0x8877665544332211ULL;
-  snapshot.entities = {{.id = 7, .position = {1, 2, 3}, .enabled = true}};
-  snapshot.metadata = game::Metadata({.label = std::string("scene\0name", 10),
-      .created = {
-          .seconds = 10, .nanoseconds = 20, .offset_milliseconds = 30}});
-  snapshot.tables.emplace();
-  (*snapshot.tables)["living"][7] = snapshot.entities->front();
-  snapshot.grids.emplace(1);
-  snapshot.grids->front().emplace(7, snapshot.entities->front());
-  snapshot.names.emplace();
-  snapshot.names->emplace("main", "village");
-  snapshot.flags = {true, false, true};
+  snapshot.entities = decoded_storage.MakeArray<game::EntityState>(
+      {{.id = 7, .position = {1, 2, 3}, .enabled = true}});
+  snapshot.metadata = game::Metadata({
+      .label = std::string_view("scene\0name", 10),
+      .created = {.seconds = 10, .nanoseconds = 20, .offset_milliseconds = 30},
+  });
+  using Grid = decltype(snapshot.grids)::value_type::value_type;
+  const auto grid =
+      decoded_storage.MakeMap<Grid>({{7, snapshot.entities->front()}});
+  decoded_storage.SetMap(snapshot.tables, {{"living", grid}});
+  snapshot.grids = decoded_storage.MakeArray<Grid>({grid});
+  decoded_storage.SetMap(snapshot.names, {{"main", "village"}});
+  snapshot.flags = decoded_storage.MakeArray<bool>({true, false, true});
   auto encoded = bebop::Encode(snapshot);
   Check(encoded.has_value());
-  auto decoded = bebop::Decode<game::WorldSnapshot>(*encoded);
+  auto decoded =
+      bebop::Decode<game::WorldSnapshot>(*encoded, decoded_storage.arena);
   Check(decoded.has_value() && *decoded == snapshot);
   for (std::size_t size = 0; size < encoded->size(); ++size) {
-    Check(!bebop::Decode<game::WorldSnapshot>(std::span(*encoded).first(size)));
+    Check(!bebop::Decode<game::WorldSnapshot>(
+        std::span(*encoded).first(size), decoded_storage.arena));
   }
   game::WorldSnapshotRef borrowed{
       .tick = snapshot.tick,
@@ -190,11 +212,16 @@ void CheckSnapshot() {
   const auto opaque = std::string("\x80\xff\0\xc0", 4);
   auto strings = bebop::Encode(game::Metadata({.label = opaque}));
   Check(strings.has_value());
-  auto string_result = bebop::Decode<game::Metadata>(*strings);
+  auto string_result =
+      bebop::Decode<game::Metadata>(*strings, decoded_storage.arena);
   Check(string_result.has_value() && string_result->label() == opaque);
+  const auto string_view = game::MetadataView::Parse(*strings);
+  Check(string_view &&
+        string_result->label().data() == string_view->label().data());
 }
 
 void CheckNested() {
+  ArenaFixture decoded_storage;
   const game::Outer outer{
       .inner = game::Outer::Inner({.value = 51}),
       .mode = game::Outer::Mode::kSecond,
@@ -202,21 +229,24 @@ void CheckNested() {
   auto encoded = bebop::Encode(outer);
   Check(encoded.has_value());
   Check(encoded->size() == 5);
-  auto decoded = bebop::Decode<game::Outer>(*encoded);
+  auto decoded = bebop::Decode<game::Outer>(*encoded, decoded_storage.arena);
   Check(decoded.has_value() && decoded->inner.value() == 51);
   Check(decoded->mode == game::Outer::Mode::kSecond);
 }
 
 void CheckUnions() {
+  ArenaFixture decoded_storage;
   auto variant = game::Variant::FromEntity({.id = 7});
   static_assert(
       std::same_as<decltype(variant.value), game::Variant::VariantType>);
   auto variant_bytes = bebop::Encode(variant);
   Check(variant_bytes.has_value());
-  auto variant_decoded = bebop::Decode<game::Variant>(*variant_bytes);
+  auto variant_decoded =
+      bebop::Decode<game::Variant>(*variant_bytes, decoded_storage.arena);
   Check(variant_decoded && *variant_decoded == variant);
 
   const game::EntityState entity{.id = 17, .position = {1, 2, 3}};
+  const std::array raw{std::byte{0xff}, std::byte{0}, std::byte{0x81}};
   const std::array events{
       game::Event::FromMoved(entity),
       game::Event::FromCaption(game::Metadata({.label = "caption"})),
@@ -224,17 +254,17 @@ void CheckUnions() {
       game::Event::FromBounce({.velocity = {3, 2, 1}}),
       game::Event::FromPrompt({.text = "hello"}),
       game::Event{
-          .value = bebop::UnknownUnion{.discriminator = 222,
-              .payload = {std::byte{0xff}, std::byte{0}, std::byte{0x81}}}},
+          .value = bebop::UnknownUnion{.discriminator = 222, .payload = raw}},
   };
   for (const auto& event : events) {
     auto encoded = bebop::Encode(event);
     Check(encoded.has_value());
-    auto decoded = bebop::Decode<game::Event>(*encoded);
+    auto decoded = bebop::Decode<game::Event>(*encoded, decoded_storage.arena);
     Check(decoded.has_value() && *decoded == event);
     Check(decoded->kind() == event.kind());
     for (std::size_t size = 0; size < encoded->size(); ++size) {
-      Check(!bebop::Decode<game::Event>(std::span(*encoded).first(size)));
+      Check(!bebop::Decode<game::Event>(
+          std::span(*encoded).first(size), decoded_storage.arena));
     }
   }
   auto moved = bebop::Encode(events[0]);
@@ -248,16 +278,42 @@ void CheckUnions() {
   auto rejected = bebop::Encode(invalid);
   Check(!rejected && rejected.error().code == bebop::ErrorCode::kInvalidUnion);
   const std::array<std::byte, 5> zero_tag{std::byte{1}};
-  Check(!bebop::Decode<game::Event>(zero_tag));
+  Check(!bebop::Decode<game::Event>(zero_tag, decoded_storage.arena));
 }
 
 void CheckEmpty() {
+  ArenaFixture decoded_storage;
   auto encoded = bebop::Encode(game::Empty{});
   Check(encoded && encoded->empty());
-  Check(bebop::Decode<game::Empty>(*encoded).has_value());
+  Check(
+      bebop::Decode<game::Empty>(*encoded, decoded_storage.arena).has_value());
   auto message = bebop::Encode(game::EmptyMessage{});
   Check(message && message->size() == 5);
-  Check(bebop::Decode<game::EmptyMessage>(*message).has_value());
+  Check(bebop::Decode<game::EmptyMessage>(*message, decoded_storage.arena)
+          .has_value());
+}
+
+void CheckBorrowedChunks() {
+  ArenaFixture decoded_storage;
+  const std::array<std::uint8_t, 3> first{0, 1, 255};
+  const std::array<std::uint8_t, 2> second{11, 22};
+  game::BlobBatch value;
+  value.kind = 7;
+  value.chunks = decoded_storage.MakeArray<bebop::Bytes>({first, second});
+  value.marker = {8, 9};
+  value.samples = decoded_storage.MakeArray<std::uint32_t>({17, 123});
+
+  auto bytes = bebop::Encode(value);
+  Check(bytes.has_value());
+  auto decoded = bebop::Decode<game::BlobBatch>(*bytes, decoded_storage.arena);
+  Check(decoded && *decoded == value);
+  const auto* input = reinterpret_cast<const std::uint8_t*>(bytes->data());
+  Check(decoded->chunks[0].data() == input + 9);
+  Check(decoded->chunks[1].data() == input + 16);
+
+  auto truncated = bebop::Decode<game::BlobBatch>(
+      std::span(*bytes).first(10), decoded_storage.arena);
+  Check(!truncated && truncated.error().code == bebop::ErrorCode::kTruncated);
 }
 
 }  // namespace
@@ -268,6 +324,7 @@ int main() {
   CheckEntity();
   CheckSnapshot();
   CheckEmpty();
+  CheckBorrowedChunks();
   CheckNested();
   CheckUnions();
 }

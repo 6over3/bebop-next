@@ -37,7 +37,7 @@ static_assert(
     Describe<game::Activity>().underlying_type->kind == TypeKind::kByte);
 static_assert(Describe<recursion::Node>().fields[1].type->definition ==
               &Describe<recursion::Node>());
-static_assert(Describe<game::pmr::WorldSnapshot>().is_pmr);
+static_assert(Describe<game::WorldSnapshot>().is_borrowed);
 static_assert(
     bebop::reflection::TypeOf<std::array<std::array<std::uint16_t, 4>, 2>>()
         .FixedSize() == 16);

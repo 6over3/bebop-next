@@ -80,7 +80,7 @@ extension BebopRouter {
         ctx: RpcContext
     ) async -> BatchOutcome {
         let resolvedPayload: [UInt8]
-        var upstreamMeta: [String: String] = [:]
+        var upstreamMeta: [BebopStringKey: String] = [:]
 
         if call.hasDependency {
             guard let depOutcome = dependency else {

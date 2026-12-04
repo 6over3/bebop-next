@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <source_location>
 
+#include "arena_fixture.h"
 #include "naming.bb.hpp"
 
 struct ExpectedLayout {
@@ -24,6 +25,7 @@ void Check(bool condition,
 }
 
 void CheckNames() {
+  ArenaFixture decoded_storage;
   static_assert(naming::kFields == 17);
   const naming::Fields fields(naming::Fields::FieldsType{.value = 42});
   Check(fields.value() == 42);
@@ -31,7 +33,7 @@ void CheckNames() {
   Check(kind.kind() == naming::Kind::KindType::kData);
   auto bytes = bebop::Encode(kind);
   Check(bytes.has_value());
-  auto decoded = bebop::Decode<naming::Kind>(*bytes);
+  auto decoded = bebop::Decode<naming::Kind>(*bytes, decoded_storage.arena);
   Check(decoded && *decoded == kind);
   auto view = naming::KindView::Parse(*bytes);
   Check(view && view->kind() == naming::KindView::Kind::kData);
@@ -46,22 +48,8 @@ void CheckNames() {
   Check(std::get<naming::Variant::Data>(variant.value).value() == 42);
 }
 
-void CheckPmrNames() {
-  static_assert(naming::pmr::kFields == 17);
-  const naming::pmr::Fields fields(
-      naming::pmr::Fields::FieldsType{.value = 17});
-  auto kind = naming::pmr::Kind::FromData(fields);
-  Check(kind.kind() == naming::pmr::Kind::KindType::kData);
-  auto bytes = bebop::Encode(kind);
-  Check(bytes.has_value());
-  auto decoded = bebop::Decode<naming::pmr::Kind>(
-      *bytes, *std::pmr::null_memory_resource());
-  Check(decoded && *decoded == kind);
-  auto view = naming::pmr::KindView::Parse(*bytes);
-  Check(view && view->kind() == naming::pmr::KindView::Kind::kData);
-}
-
 void CheckMemberNames() {
+  ArenaFixture decoded_storage;
   const naming::MemberNamesRef source{
       .http_server_id = 42,
       .health_points = 100,
@@ -72,7 +60,8 @@ void CheckMemberNames() {
   };
   auto bytes = bebop::Encode(source);
   Check(bytes.has_value());
-  auto decoded = bebop::Decode<naming::MemberNames>(*bytes);
+  auto decoded =
+      bebop::Decode<naming::MemberNames>(*bytes, decoded_storage.arena);
   Check(decoded.has_value());
   Check(decoded->http_server_id == 42);
   Check(decoded->health_points == 100);
@@ -90,7 +79,8 @@ void CheckMemberNames() {
 void CheckViewNames() {
   naming::ViewNames source;
   source.encoded = "packet";
-  source.view_index_ = {"first", "last"};
+  const std::array<std::string_view, 2> names{"first", "last"};
+  source.view_index_ = names;
   source.Index = 19;
   auto bytes = bebop::Encode(source);
   Check(bytes.has_value());
@@ -105,42 +95,10 @@ void CheckViewNames() {
   Check(cached->Index_field() == 19);
 }
 
-void CheckAllocatorNames() {
-  std::pmr::monotonic_buffer_resource source_resource;
-  std::pmr::monotonic_buffer_resource target_resource;
-  const std::pmr::polymorphic_allocator<std::byte> allocator(&target_resource);
-  naming::pmr::AllocatorNames source(&source_resource);
-  source.allocator = "first";
-  source.other = "second";
-  naming::pmr::AllocatorNames copy(std::allocator_arg, allocator, source);
-  Check(copy.allocator == "first" && copy.other == "second");
-  Check(copy.allocator.get_allocator().resource() == &target_resource);
-  Check(copy.other.get_allocator().resource() == &target_resource);
-  naming::pmr::AllocatorNames moved(
-      std::allocator_arg, allocator, std::move(source));
-  Check(moved.allocator == "first" && moved.other == "second");
-  Check(moved.allocator.get_allocator().resource() == &target_resource);
-  Check(moved.other.get_allocator().resource() == &target_resource);
-
-  naming::pmr::ImmutableAllocatorNames immutable({
-      .allocator = std::pmr::string("first", &source_resource),
-      .other = std::pmr::string("second", &source_resource),
-  });
-  naming::pmr::ImmutableAllocatorNames immutable_moved(
-      std::allocator_arg, allocator, std::move(immutable));
-  Check(immutable_moved.allocator() == "first" &&
-        immutable_moved.other() == "second");
-  Check(immutable_moved.allocator().get_allocator().resource() ==
-        &target_resource);
-  Check(immutable_moved.other().get_allocator().resource() == &target_resource);
-}
-
 }  // namespace
 
 int main() {
   CheckNames();
-  CheckPmrNames();
   CheckMemberNames();
   CheckViewNames();
-  CheckAllocatorNames();
 }

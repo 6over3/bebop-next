@@ -96,10 +96,6 @@ function requireBigInt(value: bigint, minimum: bigint, maximum: bigint, type: st
   }
 }
 
-function fatalTextDecoder(): TextDecoder {
-  return (sharedFatalTextDecoder ??= new TextDecoder("utf-8", { fatal: true }));
-}
-
 /** Validates UTF-8 without allocating a JavaScript string. */
 export function validateUtf8(bytes: Uint8Array): void {
   let index = 0;
@@ -132,7 +128,8 @@ export function decodeUtf8(bytes: Uint8Array): string {
   if (bytes.length === 0) return emptyString;
   if (bytes.length >= textDecoderThreshold) {
     try {
-      return fatalTextDecoder().decode(bytes);
+      sharedFatalTextDecoder ??= new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      return sharedFatalTextDecoder.decode(bytes);
     } catch (error) {
       if (error instanceof TypeError) invalidUtf8(error);
       throw error;
@@ -449,15 +446,7 @@ export class BebopReader {
   }
 
   readString(): string {
-    const lengthBytes = this.readUint32();
-    this.require(lengthBytes + 1);
-    const start = this.index;
-    const end = start + lengthBytes;
-    if (this.buffer[end] !== 0) {
-      throw new BebopRuntimeError("string missing NUL terminator");
-    }
-    this.index = end + 1;
-    return decodeUtf8(this.buffer.subarray(start, end));
+    return decodeUtf8(this.readStringBytes());
   }
 
   /** Reads a string's bytes without copying. Aggregate view readers validate them. */
@@ -854,7 +843,18 @@ export class BebopWriter {
     const writeStart = start + 4;
     let writeIndex = writeStart;
 
-    for (let i = 0; i < stringLength; i++) {
+    if (writeStart + stringLength + 1 > this.buffer.length) {
+      this.guaranteeBufferLength(writeStart + stringLength + 1);
+    }
+    const buffer = this.buffer;
+    let i = 0;
+    for (; i < stringLength; i++) {
+      const byte = value.charCodeAt(i);
+      if (byte >= 0x80) break;
+      buffer[writeIndex++] = byte;
+    }
+
+    for (; i < stringLength; i++) {
       const a = value.charCodeAt(i);
       let codePoint = a;
       if (a >= 0xd800 && a <= 0xdbff) {

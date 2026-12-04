@@ -6,14 +6,14 @@ public protocol AttachmentKey {
 
 public final class RpcContext: Sendable {
     public let methodId: UInt32
-    public let metadata: [String: String]
+    public let metadata: [BebopStringKey: String]
     public let deadline: BebopTimestamp?
     public let cursor: UInt64
 
     private struct MutableState: Sendable {
         var cancelled = false
         var decodeLimits = BebopDecodeLimits.default
-        var responseMetadata: [String: String] = [:]
+        var responseMetadata: [BebopStringKey: String] = [:]
         var attachments: [ObjectIdentifier: any Sendable] = [:]
         var cursorQueue: [UInt64] = []
         var cursorIndex = 0
@@ -23,12 +23,12 @@ public final class RpcContext: Sendable {
     private let cancellationParent: RpcContext?
 
     public convenience init(
-        metadata: [String: String] = [:], deadline: BebopTimestamp? = nil, cursor: UInt64 = 0
+        metadata: [BebopStringKey: String] = [:], deadline: BebopTimestamp? = nil, cursor: UInt64 = 0
     ) {
         self.init(methodId: 0, metadata: metadata, deadline: deadline, cursor: cursor, parent: nil)
     }
 
-    public convenience init(metadata: [String: String] = [:], timeout: Duration, cursor: UInt64 = 0)
+    public convenience init(metadata: [BebopStringKey: String] = [:], timeout: Duration, cursor: UInt64 = 0)
     {
         self.init(
             methodId: 0, metadata: metadata, deadline: BebopTimestamp(fromNow: timeout),
@@ -36,14 +36,14 @@ public final class RpcContext: Sendable {
     }
 
     public convenience init(
-        methodId: UInt32, metadata: [String: String], deadline: BebopTimestamp?, cursor: UInt64 = 0
+        methodId: UInt32, metadata: [BebopStringKey: String], deadline: BebopTimestamp?, cursor: UInt64 = 0
     ) {
         self.init(
             methodId: methodId, metadata: metadata, deadline: deadline, cursor: cursor, parent: nil)
     }
 
     private init(
-        methodId: UInt32, metadata: [String: String], deadline: BebopTimestamp?, cursor: UInt64,
+        methodId: UInt32, metadata: [BebopStringKey: String], deadline: BebopTimestamp?, cursor: UInt64,
         parent: RpcContext?
     ) {
         self.methodId = methodId
@@ -75,10 +75,10 @@ public final class RpcContext: Sendable {
     // MARK: - Response metadata (handler -> transport)
 
     public func setResponseMetadata(_ key: String, _ value: String) {
-        _state.withLock { $0.responseMetadata[key] = value }
+        _state.withLock { $0.responseMetadata[BebopStringKey(key)] = value }
     }
 
-    public var responseMetadata: [String: String] {
+    public var responseMetadata: [BebopStringKey: String] {
         _state.withLock { $0.responseMetadata }
     }
 
@@ -110,7 +110,7 @@ public final class RpcContext: Sendable {
 
     // MARK: - Derivation
 
-    public func deriving(appending extra: [String: String]) -> RpcContext {
+    public func deriving(appending extra: [BebopStringKey: String]) -> RpcContext {
         let context = RpcContext(
             methodId: methodId,
             metadata: metadata.merging(extra) { _, new in new },
@@ -147,7 +147,7 @@ public final class RpcContext: Sendable {
 
     func makeBatchContext(
         methodId: UInt32,
-        upstreamMetadata: [String: String] = [:]
+        upstreamMetadata: [BebopStringKey: String] = [:]
     ) -> RpcContext {
         let context = RpcContext(
             methodId: methodId,

@@ -181,6 +181,58 @@ describe("bebopc-gen-typescript bootstrap", () => {
     expect(response.files?.[0]?.content).not.toContain("package_");
   });
 
+  test("generates UUID maps and fields that share names with view members", async () => {
+    const response = generate({
+      filesToGenerate: ["names.bop"],
+      schemas: [{
+        path: "names.bop",
+        definitions: [{
+          name: "Names",
+          fqn: "Names",
+          kind: DefinitionKind.STRUCT,
+          viewIndexId: 74n,
+          structDef: { fields: [
+            { name: "encoded", type: { kind: TypeKind.UINT32 } },
+            { name: "encodedField", type: { kind: TypeKind.UINT32 } },
+            { name: "ids", type: {
+              kind: TypeKind.MAP,
+              mapKey: { kind: TypeKind.UUID },
+              mapValue: { kind: TypeKind.UINT32 },
+            } },
+          ] },
+        }],
+      }],
+    });
+    expect(response.error).toBeUndefined();
+    await mkdir(tempDir, { recursive: true });
+    const file = new URL("names.bb.ts", tempDir);
+    await writeFile(file, response.files?.[0]?.content ?? "");
+    const { Names } = await import(file.href);
+
+    const lower = "01234567-89ab-cdef-0123-456789abcdef";
+    const upper = lower.toUpperCase();
+    const source = { encoded: 11, encodedField: 17, ids: new Map([[upper, 42]]) };
+    const plain = Names.encode(source);
+    const indexed = Names.encode(source, { index: true });
+    expect(Names.decode(plain).ids.get(lower)).toBe(42);
+    for (const options of [
+      undefined, { mapLookup: "hash" }, { index: indexed.index },
+      { index: indexed.index, mapLookup: "hash" },
+    ]) {
+      const bytes = options?.index ? indexed.payload : plain;
+      const view = Names.view(bytes, options);
+      expect(view.encodedFieldField).toBe(11);
+      expect(view.encodedField).toBe(17);
+      expect(view.ids.get(lower)).toBe(42);
+      expect(view.ids.get(upper)).toBe(42);
+      expect(view.ids.has(upper)).toBe(true);
+    }
+
+    source.ids.set(lower, 43);
+    expect(() => Names.encode(source)).toThrow("duplicate UUID");
+    expect(() => Names.encode(source, { index: true })).toThrow("duplicate UUID");
+  });
+
   test("returns protocol errors instead of throwing", () => {
     const response = decode(CodeGeneratorResponse, runGenerator(new Uint8Array()));
 

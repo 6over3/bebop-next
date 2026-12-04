@@ -91,7 +91,7 @@ enum ReflectionGenerator {
                     ])
                 }
                 let exports = try (usage.exportData ?? [:]).sorted { $0.key < $1.key }.map { name, value in
-                    call("BebopLiteralEntry", ["name: \(quoted(name))", "value: \(try literal(value))"])
+                    call("BebopLiteralEntry", ["name: \(quoted(name.string))", "value: \(try literal(value))"])
                 }
                 return call("BebopDecoratorReflection", [
                     "fqn: \(quoted(fqn))", "arguments: \(array(inputs))", "exports: \(array(exports))",

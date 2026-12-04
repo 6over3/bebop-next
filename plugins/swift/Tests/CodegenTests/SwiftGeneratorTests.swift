@@ -43,6 +43,20 @@ struct SwiftGeneratorTests {
         #expect(code.contains("import SwiftBebop"))
     }
 
+    @Test func generatedViewFieldsAvoidRuntimeNames() throws {
+        let fields = ["encoded", "encoded_field", "decoded"].map {
+            FieldDescriptor(name: $0, type: TypeDescriptor(kind: .uint32))
+        }
+        let code = try generate(
+            DefinitionDescriptor(
+                kind: .struct, name: "Names", fqn: "test.Names",
+                structDef: StructDef(fields: fields, isMutable: false)
+            ))
+        #expect(code.contains("public let encoded: UInt32"))
+        #expect(code.contains("let encodedFieldField: UInt32"))
+        #expect(code.contains("let decodedField: UInt32"))
+    }
+
     @Test func missingSchemaPathIsRejected() {
         let generator = SwiftGenerator(options: GeneratorOptions(), compilerVersion: nil)
         #expect(throws: CodegenError.self) {
@@ -361,7 +375,7 @@ struct SwiftGeneratorTests {
                     ], isMutable: false
                 )
             ))
-        #expect(code.contains("public let data: [String: UInt32]"))
+        #expect(code.contains("public let data: [BebopStringKey: UInt32]"))
     }
 
     @Test func structDefinedTypeField() throws {

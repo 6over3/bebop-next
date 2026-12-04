@@ -285,6 +285,28 @@ describe("Bebop wire primitives", () => {
     expect(decode(BebopUUID, writer.toArray())).toBe(uuid);
   });
 
+  test("rolls back the buffer and open message stack when encoding fails", () => {
+    const writer = new BebopWriter(new Uint8Array(24));
+    writer.writeByte(7);
+    const codec = {
+      encodedSize: () => 8,
+      readFrom: (reader: BebopReader) => reader.readUint32(),
+      writeInto(out: BebopWriter, fail: boolean) {
+        const message = out.beginMessage();
+        out.markMessageField(message, 1);
+        out.writeUint32(42);
+        if (fail) out.writeBytes(new Uint8Array(32));
+        out.endMessage(message);
+      },
+    };
+    expect(() => encodeInto(codec, true, writer)).toThrow("too small");
+    expect(writer.toArray()).toEqual(Uint8Array.of(7));
+    expect(encodeInto(codec, false, writer)).toBeGreaterThan(0);
+    expect(writer.toArray()[0]).toBe(7);
+    const view = new BebopViewReader(writer.toArray().subarray(1)).readMessage();
+    expect(new BebopReader(view.field(1)!).readUint32()).toBe(42);
+  });
+
   test("round-trips dynamic maps without tuple entry callbacks", () => {
     const values = new Map<string, number>([
       ["one", 1],

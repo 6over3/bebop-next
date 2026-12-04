@@ -5,6 +5,7 @@
 #include <source_location>
 #include <type_traits>
 
+#include "arena_fixture.h"
 #include "recursive_wire.bb.h"
 #include "recursive_wire.bb.hpp"
 
@@ -24,24 +25,32 @@ void Check(bool condition,
 }
 
 void CheckCppToC() {
-  recursive_wire::Node root;
+  using Node = recursive_wire::Node;
+  ArenaFixture source;
+  Node root;
   root.value = 42;
-  root.next = std::make_unique<recursive_wire::Node>();
-  root.next->value = 99;
-  root.children.emplace(2);
-  (*root.children)[0].value = 11;
-  (*root.children)[1].value = 22;
-  root.pair = std::make_unique<std::array<recursive_wire::Node, 2>>();
-  (*root.pair)[1].value = 31;
-  root.grid =
-      std::make_unique<std::array<std::array<recursive_wire::Node, 2>, 3>>();
-  (*root.grid)[2][1].value = 32;
-  root.groups.emplace(2);
-  (*root.groups)[1][0].value = 33;
-  root.matrices.emplace(1);
-  (*root.matrices)[0][2][1].value = 34;
-  root.lookup.emplace();
-  (*root.lookup)[7][1][0].value = 35;
+  Node next;
+  next.value = 99;
+  root.next = &next;
+  auto children = source.Allocate<Node>(2);
+  children[0].value = 11;
+  children[1].value = 22;
+  root.children = bebop::Array<Node>(children);
+  std::array<Node, 2> pair;
+  pair[1].value = 31;
+  root.pair = &pair;
+  std::array<std::array<Node, 2>, 3> grid;
+  grid[2][1].value = 32;
+  root.grid = &grid;
+  auto groups = source.Allocate<std::array<Node, 2>>(2);
+  groups[1][0].value = 33;
+  root.groups = bebop::Array<std::array<Node, 2>>(groups);
+  auto matrices = source.Allocate<decltype(grid)>(1);
+  matrices[0][2][1].value = 34;
+  root.matrices = bebop::Array<decltype(grid)>(matrices);
+  std::array<std::array<Node, 2>, 3> mapped;
+  mapped[1][0].value = 35;
+  source.SetMap(root.lookup, {{7, mapped}});
   auto bytes = bebop::Encode(root);
   Check(bytes.has_value());
 
@@ -88,12 +97,12 @@ void CheckCppToC() {
   std::array<std::byte, 4096> payload;
   std::array<std::byte, 4096> index;
   const auto written =
-      bebop::EncodeTo(root, payload, bebop::ViewIndexOutput(index));
+      bebop::EncodeTo(root, payload, bebop::IndexOutput(index));
   Check(written.has_value());
   const auto body = std::span(payload).first(written->payload);
   const auto metadata = std::span(index).first(written->index);
   const auto indexed =
-      recursive_wire::NodeView::Parse(body, bebop::ViewIndexInput(metadata));
+      recursive_wire::NodeView::Parse(body, bebop::IndexInput(metadata));
   Check(indexed.has_value());
   Check(indexed->next()->value() == 99u);
   Check(indexed->lookup()->Find(7)->At(1)->At(0)->value() == 35u);
@@ -113,6 +122,7 @@ void CheckCppToC() {
 }
 
 void CheckCToCpp() {
+  ArenaFixture decoded_storage;
   Recursive_wire_Node tail{};
   tail.value = {true, 17};
   std::array<Recursive_wire_Node, 2> children{};
@@ -143,8 +153,10 @@ void CheckCToCpp() {
   Check(writer != nullptr);
   Check(Recursive_wire_Node_encode(writer, &root) == BEBOP_RESULT_OK);
   const auto encoded = bebop_writer_view(writer);
-  auto decoded = bebop::Decode<recursive_wire::Node>(std::span(
-      reinterpret_cast<const std::byte*>(encoded.data), encoded.length));
+  auto decoded = bebop::Decode<recursive_wire::Node>(
+      std::span(
+          reinterpret_cast<const std::byte*>(encoded.data), encoded.length),
+      decoded_storage.arena);
   Check(decoded.has_value());
   Check(!decoded->value);
   Check(decoded->next->value == 17u);
@@ -160,8 +172,10 @@ void CheckCToCpp() {
 
 void CheckPrimitiveMatrices() {
   recursive_wire::Numbers source;
-  source.matrices.emplace(2);
-  (*source.matrices)[1][2][1] = 123;
+  using Matrix = std::array<std::array<std::uint32_t, 2>, 3>;
+  std::array<Matrix, 2> matrices{};
+  matrices[1][2][1] = 123;
+  source.matrices = bebop::Array<Matrix>(matrices);
   const auto bytes = bebop::Encode(source);
   Check(bytes.has_value());
   Bebop_Context* context = bebop_context_new(nullptr);
@@ -183,6 +197,7 @@ void CheckPrimitiveMatrices() {
 }
 
 void CheckRecursiveUnionArray() {
+  ArenaFixture decoded_storage;
   Recursive_wire_Tree root{};
   root.discriminator = RECURSIVE_WIRE_TREE_BRANCH;
   std::remove_pointer_t<decltype(root.branch.children.value)> children{};
@@ -207,8 +222,10 @@ void CheckRecursiveUnionArray() {
   Check(writer != nullptr);
   Check(Recursive_wire_Tree_encode(writer, &root) == BEBOP_RESULT_OK);
   const auto encoded = bebop_writer_view(writer);
-  auto decoded = bebop::Decode<recursive_wire::Tree>(std::span(
-      reinterpret_cast<const std::byte*>(encoded.data), encoded.length));
+  auto decoded = bebop::Decode<recursive_wire::Tree>(
+      std::span(
+          reinterpret_cast<const std::byte*>(encoded.data), encoded.length),
+      decoded_storage.arena);
   Check(decoded.has_value());
   const auto& branch = std::get<0>(decoded->value);
   Check(std::get<1>((*branch.children)[1].value).value == 19);

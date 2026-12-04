@@ -11,7 +11,13 @@ import { BebopReader, type BebopReaderOptions, type BebopWriter } from "./wire.j
  * Locates a value and its optional child block.
  */
 export type RecordOffset = {
+  /**
+   * Start of the value, or 0xffffffff for an absent field.
+   */
   readonly payloadOffset: number;
+  /**
+   * Forward byte distance to the child block, or 0xffffffff if absent.
+   */
   readonly childOffset: number;
 };
 
@@ -108,12 +114,14 @@ export const RecordOffset = {
           index: 0,
           typeName: "number",
           type: { kind: "uint32" },
+          documentation: "Start of the value, or 0xffffffff for an absent field.",
         },
         {
           name: "child_offset",
           index: 0,
           typeName: "number",
           type: { kind: "uint32" },
+          documentation: "Forward byte distance to the child block, or 0xffffffff if absent.",
         },
       ],
       isMutable: false,
@@ -125,8 +133,17 @@ export const RecordOffset = {
  * Locates a map key, its value, and the value's optional child block.
  */
 export type MapEntryOffset = {
+  /**
+   * Start of the encoded key in the payload.
+   */
   readonly keyOffset: number;
+  /**
+   * Start of the encoded value in the payload.
+   */
   readonly valueOffset: number;
+  /**
+   * Forward byte distance to the value's child block, or 0xffffffff if absent.
+   */
   readonly childOffset: number;
 };
 
@@ -234,18 +251,21 @@ export const MapEntryOffset = {
           index: 0,
           typeName: "number",
           type: { kind: "uint32" },
+          documentation: "Start of the encoded key in the payload.",
         },
         {
           name: "value_offset",
           index: 0,
           typeName: "number",
           type: { kind: "uint32" },
+          documentation: "Start of the encoded value in the payload.",
         },
         {
           name: "child_offset",
           index: 0,
           typeName: "number",
           type: { kind: "uint32" },
+          documentation: "Forward byte distance to the value's child block, or 0xffffffff if absent.",
         },
       ],
       isMutable: false,
@@ -254,9 +274,12 @@ export const MapEntryOffset = {
 } satisfies BebopRecordCodec<MapEntryOffset, MapEntryOffsetView>;
 
 /**
- * Payload offsets in declaration or element order, followed by the end offset.
+ * Offsets for a collection whose entries need no child blocks.
  */
 export type OffsetRun = {
+  /**
+   * Starts in payload order, followed by the end offset of the collection.
+   */
   readonly offsets: Uint32Array;
 };
 
@@ -288,7 +311,7 @@ export class OffsetRunView {
 }
 
 /**
- * Payload offsets in declaration or element order, followed by the end offset.
+ * Offsets for a collection whose entries need no child blocks.
  */
 export const OffsetRun = {
   schemaId: 0xd6383999502ff6db7778df1dca811f8an,
@@ -338,7 +361,7 @@ export const OffsetRun = {
     name: "OffsetRun",
     fqn: "bebop.OffsetRun",
     kind: "struct",
-    documentation: "Payload offsets in declaration or element order, followed by the end offset.",
+    documentation: "Offsets for a collection whose entries need no child blocks.",
     detail: {
       fields: [
         {
@@ -349,6 +372,7 @@ export const OffsetRun = {
             kind: "array",
             element: { kind: "uint32" },
           },
+          documentation: "Starts in payload order, followed by the end offset of the collection.",
         },
       ],
       isMutable: false,
@@ -356,7 +380,15 @@ export const OffsetRun = {
   } as const,
 } satisfies BebopRecordCodec<OffsetRun, OffsetRunView>;
 
+/**
+ * Offsets and child links for a record or an array.
+ */
 export type RecordOffsets = {
+  /**
+   * Struct fields use declaration order, message fields use tag order,
+   * arrays use element order, and a union has one row for the selected branch.
+   * The final row stores the end offset in payload_offset.
+   */
   readonly entries: ReadonlyArray<RecordOffset>;
 };
 
@@ -387,6 +419,9 @@ export class RecordOffsetsView {
   }
 }
 
+/**
+ * Offsets and child links for a record or an array.
+ */
 export const RecordOffsets = {
   schemaId: 0x64d0808e6f84d7fe99f18f99b19083fan,
   encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<RecordOffsets>, ...options: Options): BebopEncoding<Options[0]> {
@@ -443,6 +478,7 @@ export const RecordOffsets = {
     name: "RecordOffsets",
     fqn: "bebop.RecordOffsets",
     kind: "struct",
+    documentation: "Offsets and child links for a record or an array.",
     detail: {
       fields: [
         {
@@ -453,6 +489,7 @@ export const RecordOffsets = {
             kind: "array",
             element: { kind: "defined", fqn: "bebop.RecordOffset" },
           },
+          documentation: "Struct fields use declaration order, message fields use tag order,\narrays use element order, and a union has one row for the selected branch.\nThe final row stores the end offset in payload_offset.",
         },
       ],
       isMutable: false,
@@ -460,7 +497,13 @@ export const RecordOffsets = {
   } as const,
 } satisfies BebopRecordCodec<RecordOffsets, RecordOffsetsView>;
 
+/**
+ * Offsets and child links for map entries in ascending key order.
+ */
 export type MapOffsets = {
+  /**
+   * One row per entry, followed by a row with the end offset in key_offset.
+   */
   readonly entries: ReadonlyArray<MapEntryOffset>;
 };
 
@@ -491,6 +534,9 @@ export class MapOffsetsView {
   }
 }
 
+/**
+ * Offsets and child links for map entries in ascending key order.
+ */
 export const MapOffsets = {
   schemaId: 0x109d33665902eb65f0451a437d87ea16n,
   encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<MapOffsets>, ...options: Options): BebopEncoding<Options[0]> {
@@ -547,6 +593,7 @@ export const MapOffsets = {
     name: "MapOffsets",
     fqn: "bebop.MapOffsets",
     kind: "struct",
+    documentation: "Offsets and child links for map entries in ascending key order.",
     detail: {
       fields: [
         {
@@ -557,6 +604,7 @@ export const MapOffsets = {
             kind: "array",
             element: { kind: "defined", fqn: "bebop.MapEntryOffset" },
           },
+          documentation: "One row per entry, followed by a row with the end offset in key_offset.",
         },
       ],
       isMutable: false,
@@ -565,10 +613,13 @@ export const MapOffsets = {
 } satisfies BebopRecordCodec<MapOffsets, MapOffsetsView>;
 
 /**
- * First key in each block of eight consecutive 32-bit integer keys.
- * Signed keys have their sign bit flipped.
+ * Search keys for a fixed-stride map with 32-bit integer keys.
  */
 export type IntegerFences = {
+  /**
+   * First key of each group of up to eight entries. Signed keys have their
+   * sign bit flipped so the stored keys can be compared as unsigned integers.
+   */
   readonly firstKeys: Uint32Array;
 };
 
@@ -600,8 +651,7 @@ export class IntegerFencesView {
 }
 
 /**
- * First key in each block of eight consecutive 32-bit integer keys.
- * Signed keys have their sign bit flipped.
+ * Search keys for a fixed-stride map with 32-bit integer keys.
  */
 export const IntegerFences = {
   schemaId: 0x9a7100a10b7cb72db90f5acb9765706bn,
@@ -651,7 +701,7 @@ export const IntegerFences = {
     name: "IntegerFences",
     fqn: "bebop.IntegerFences",
     kind: "struct",
-    documentation: "First key in each block of eight consecutive 32-bit integer keys.\nSigned keys have their sign bit flipped.",
+    documentation: "Search keys for a fixed-stride map with 32-bit integer keys.",
     detail: {
       fields: [
         {
@@ -662,6 +712,7 @@ export const IntegerFences = {
             kind: "array",
             element: { kind: "uint32" },
           },
+          documentation: "First key of each group of up to eight entries. Signed keys have their\nsign bit flipped so the stored keys can be compared as unsigned integers.",
         },
       ],
       isMutable: false,
@@ -669,21 +720,36 @@ export const IntegerFences = {
   } as const,
 } satisfies BebopRecordCodec<IntegerFences, IntegerFencesView>;
 
+/**
+ * Index block for a single record or collection.
+ */
 export type ViewIndexBlock =
   | { readonly kind: "unknown"; readonly discriminator: number; readonly data: Uint8Array }
   | {
+    /**
+     * Starts for a variable-width array or a map whose values need no child blocks.
+     */
     readonly kind: "offsets";
     readonly value: OffsetRun;
   }
   | {
+    /**
+     * Starts and child links for a record or array.
+     */
     readonly kind: "records";
     readonly value: RecordOffsets;
   }
   | {
+    /**
+     * Key starts, value starts, and child links for a map.
+     */
     readonly kind: "mapEntries";
     readonly value: MapOffsets;
   }
   | {
+    /**
+     * Search keys for a fixed-stride integer-keyed map.
+     */
     readonly kind: "fences";
     readonly value: IntegerFences;
   };
@@ -698,24 +764,36 @@ export type ViewIndexBlockView =
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * Starts for a variable-width array or a map whose values need no child blocks.
+     */
     readonly kind: "offsets";
     readonly value: OffsetRunView;
     decoded(options?: BebopReaderOptions): ViewIndexBlock;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * Starts and child links for a record or array.
+     */
     readonly kind: "records";
     readonly value: RecordOffsetsView;
     decoded(options?: BebopReaderOptions): ViewIndexBlock;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * Key starts, value starts, and child links for a map.
+     */
     readonly kind: "mapEntries";
     readonly value: MapOffsetsView;
     decoded(options?: BebopReaderOptions): ViewIndexBlock;
   }
   | {
     readonly encoded: Uint8Array;
+    /**
+     * Search keys for a fixed-stride integer-keyed map.
+     */
     readonly kind: "fences";
     readonly value: IntegerFencesView;
     decoded(options?: BebopReaderOptions): ViewIndexBlock;
@@ -746,6 +824,9 @@ export const ViewIndexBlockView = {
   },
 } as const;
 
+/**
+ * Index block for a single record or collection.
+ */
 export const ViewIndexBlock = {
   schemaId: 0x9a4798315bca7b5f6e9c4d2b1adf9de1n,
   encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<ViewIndexBlock>, ...options: Options): BebopEncoding<Options[0]> {
@@ -851,6 +932,7 @@ export const ViewIndexBlock = {
     name: "ViewIndexBlock",
     fqn: "bebop.ViewIndexBlock",
     kind: "union",
+    documentation: "Index block for a single record or collection.",
     detail: {
       branches: [
         {
@@ -858,24 +940,28 @@ export const ViewIndexBlock = {
           name: "Offsets",
           typeName: "OffsetRun",
           fqn: "bebop.OffsetRun",
+          documentation: "Starts for a variable-width array or a map whose values need no child blocks.",
         },
         {
           discriminator: 2,
           name: "Records",
           typeName: "RecordOffsets",
           fqn: "bebop.RecordOffsets",
+          documentation: "Starts and child links for a record or array.",
         },
         {
           discriminator: 3,
           name: "MapEntries",
           typeName: "MapOffsets",
           fqn: "bebop.MapOffsets",
+          documentation: "Key starts, value starts, and child links for a map.",
         },
         {
           discriminator: 4,
           name: "Fences",
           typeName: "IntegerFences",
           fqn: "bebop.IntegerFences",
+          documentation: "Search keys for a fixed-stride integer-keyed map.",
         },
       ],
     },
@@ -883,12 +969,25 @@ export const ViewIndexBlock = {
 } satisfies BebopGeneratedCodec<ViewIndexBlock, ViewIndexBlockView>;
 
 /**
- * Optional metadata stored alongside an ordinary Bebop payload.
+ * Portable index for one encoded Bebop record.
  */
 export type ViewIndex = {
+  /**
+   * Identifies the resolved wire layout, including referenced types.
+   */
   readonly schemaId: bigint;
+  /**
+   * Exact size in bytes of the matching payload.
+   */
   readonly payloadSize: number;
+  /**
+   * Byte offset of the root block from the start of the index.
+   * A fixed-width root uses 0xffffffff and has no blocks.
+   */
   readonly rootBlockOffset: number;
+  /**
+   * Blocks in depth-first order, starting with the root block if present.
+   */
   readonly blocks: ReadonlyArray<ViewIndexBlock>;
 };
 
@@ -938,7 +1037,7 @@ export class ViewIndexView {
 }
 
 /**
- * Optional metadata stored alongside an ordinary Bebop payload.
+ * Portable index for one encoded Bebop record.
  */
 export const ViewIndex = {
   schemaId: 0xae4ca1dcf2115f67a90b96795df22940n,
@@ -1021,7 +1120,7 @@ export const ViewIndex = {
     name: "ViewIndex",
     fqn: "bebop.ViewIndex",
     kind: "struct",
-    documentation: "Optional metadata stored alongside an ordinary Bebop payload.",
+    documentation: "Portable index for one encoded Bebop record.",
     detail: {
       fields: [
         {
@@ -1029,18 +1128,21 @@ export const ViewIndex = {
           index: 0,
           typeName: "bigint",
           type: { kind: "uint128" },
+          documentation: "Identifies the resolved wire layout, including referenced types.",
         },
         {
           name: "payload_size",
           index: 0,
           typeName: "number",
           type: { kind: "uint32" },
+          documentation: "Exact size in bytes of the matching payload.",
         },
         {
           name: "root_block_offset",
           index: 0,
           typeName: "number",
           type: { kind: "uint32" },
+          documentation: "Byte offset of the root block from the start of the index.\nA fixed-width root uses 0xffffffff and has no blocks.",
         },
         {
           name: "blocks",
@@ -1050,6 +1152,7 @@ export const ViewIndex = {
             kind: "array",
             element: { kind: "defined", fqn: "bebop.ViewIndexBlock" },
           },
+          documentation: "Blocks in depth-first order, starting with the root block if present.",
         },
       ],
       isMutable: false,

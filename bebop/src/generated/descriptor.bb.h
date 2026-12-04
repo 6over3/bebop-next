@@ -886,10 +886,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_TypeDescriptor_decode(Bebop_Context *ctx, Bebo
 BEBOP_WIRE_HOT Bebop_Result Bebop_TypeDescriptor_view_read(Bebop_Reader *rd, Bebop_TypeDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_TypeDescriptor_view_read_depth(Bebop_Reader *rd, Bebop_TypeDescriptor_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_TypeDescriptor_view_read_index(Bebop_Reader *rd, Bebop_TypeDescriptor_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_TypeDescriptor_view_read_index_depth(Bebop_Reader *rd, Bebop_TypeDescriptor_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_TypeDescriptor_view(Bebop_View encoded, Bebop_TypeDescriptor_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_TypeDescriptor_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_TypeDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_TypeKind Bebop_TypeDescriptor_kind(Bebop_TypeDescriptor_View view);
 BEBOP_WIRE_HOT bool Bebop_TypeDescriptor_has_kind(Bebop_TypeDescriptor_View view);
@@ -923,7 +927,7 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_IntegerValue_view_read(Bebop_Reader *rd, Bebop
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_IntegerValue_view(Bebop_View encoded, Bebop_IntegerValue_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_IntegerValue_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_IntegerValue_View *out);
 BEBOP_WIRE_HOT Bebop_UInt128 Bebop_IntegerValue_magnitude(Bebop_IntegerValue_View view);
 BEBOP_WIRE_HOT bool Bebop_IntegerValue_negative(Bebop_IntegerValue_View view);
@@ -942,10 +946,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_LiteralValue_decode(Bebop_Context *ctx, Bebop_
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_LiteralValue_view_read(Bebop_Reader *rd, Bebop_LiteralValue_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_LiteralValue_view_read_index(Bebop_Reader *rd, Bebop_LiteralValue_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_LiteralValue_view(Bebop_View encoded, Bebop_LiteralValue_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_LiteralValue_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_LiteralValue_View *out);
 BEBOP_WIRE_HOT Bebop_LiteralKind Bebop_LiteralValue_kind(Bebop_LiteralValue_View view);
 BEBOP_WIRE_HOT bool Bebop_LiteralValue_has_kind(Bebop_LiteralValue_View view);
@@ -984,10 +991,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorArg_decode(Bebop_Context *ctx, Bebop_
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorArg_view_read(Bebop_Reader *rd, Bebop_DecoratorArg_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorArg_view_read_index(Bebop_Reader *rd, Bebop_DecoratorArg_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_DecoratorArg_view(Bebop_View encoded, Bebop_DecoratorArg_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_DecoratorArg_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_DecoratorArg_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_DecoratorArg_name(Bebop_DecoratorArg_View view);
 BEBOP_WIRE_HOT Bebop_LiteralValue_View Bebop_DecoratorArg_value(Bebop_DecoratorArg_View view);
@@ -1006,10 +1016,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorUsage_decode(Bebop_Context *ctx, Bebo
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorUsage_view_read(Bebop_Reader *rd, Bebop_DecoratorUsage_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorUsage_view_read_index(Bebop_Reader *rd, Bebop_DecoratorUsage_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_DecoratorUsage_view(Bebop_View encoded, Bebop_DecoratorUsage_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_DecoratorUsage_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_DecoratorUsage_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_DecoratorUsage_fqn(Bebop_DecoratorUsage_View view);
 BEBOP_WIRE_HOT bool Bebop_DecoratorUsage_has_fqn(Bebop_DecoratorUsage_View view);
@@ -1048,10 +1061,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_FieldDescriptor_decode(Bebop_Context *ctx, Beb
 BEBOP_WIRE_HOT Bebop_Result Bebop_FieldDescriptor_view_read(Bebop_Reader *rd, Bebop_FieldDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_FieldDescriptor_view_read_depth(Bebop_Reader *rd, Bebop_FieldDescriptor_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_FieldDescriptor_view_read_index(Bebop_Reader *rd, Bebop_FieldDescriptor_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_FieldDescriptor_view_read_index_depth(Bebop_Reader *rd, Bebop_FieldDescriptor_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_FieldDescriptor_view(Bebop_View encoded, Bebop_FieldDescriptor_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_FieldDescriptor_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_FieldDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_FieldDescriptor_name(Bebop_FieldDescriptor_View view);
 BEBOP_WIRE_HOT bool Bebop_FieldDescriptor_has_name(Bebop_FieldDescriptor_View view);
@@ -1083,10 +1100,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_EnumMemberDescriptor_decode(Bebop_Context *ctx
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_EnumMemberDescriptor_view_read(Bebop_Reader *rd, Bebop_EnumMemberDescriptor_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_EnumMemberDescriptor_view_read_index(Bebop_Reader *rd, Bebop_EnumMemberDescriptor_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_EnumMemberDescriptor_view(Bebop_View encoded, Bebop_EnumMemberDescriptor_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_EnumMemberDescriptor_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_EnumMemberDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_EnumMemberDescriptor_name(Bebop_EnumMemberDescriptor_View view);
 BEBOP_WIRE_HOT bool Bebop_EnumMemberDescriptor_has_name(Bebop_EnumMemberDescriptor_View view);
@@ -1118,10 +1138,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_UnionBranchDescriptor_decode(Bebop_Context *ct
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_UnionBranchDescriptor_view_read(Bebop_Reader *rd, Bebop_UnionBranchDescriptor_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_UnionBranchDescriptor_view_read_index(Bebop_Reader *rd, Bebop_UnionBranchDescriptor_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_UnionBranchDescriptor_view(Bebop_View encoded, Bebop_UnionBranchDescriptor_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_UnionBranchDescriptor_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_UnionBranchDescriptor_View *out);
 BEBOP_WIRE_HOT uint8_t Bebop_UnionBranchDescriptor_discriminator(Bebop_UnionBranchDescriptor_View view);
 BEBOP_WIRE_HOT bool Bebop_UnionBranchDescriptor_has_discriminator(Bebop_UnionBranchDescriptor_View view);
@@ -1156,10 +1179,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_MethodDescriptor_decode(Bebop_Context *ctx, Be
 BEBOP_WIRE_HOT Bebop_Result Bebop_MethodDescriptor_view_read(Bebop_Reader *rd, Bebop_MethodDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_MethodDescriptor_view_read_depth(Bebop_Reader *rd, Bebop_MethodDescriptor_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_MethodDescriptor_view_read_index(Bebop_Reader *rd, Bebop_MethodDescriptor_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_MethodDescriptor_view_read_index_depth(Bebop_Reader *rd, Bebop_MethodDescriptor_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_MethodDescriptor_view(Bebop_View encoded, Bebop_MethodDescriptor_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_MethodDescriptor_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_MethodDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_MethodDescriptor_name(Bebop_MethodDescriptor_View view);
 BEBOP_WIRE_HOT bool Bebop_MethodDescriptor_has_name(Bebop_MethodDescriptor_View view);
@@ -1195,10 +1222,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_EnumDef_decode(Bebop_Context *ctx, Bebop_View 
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_EnumDef_view_read(Bebop_Reader *rd, Bebop_EnumDef_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_EnumDef_view_read_index(Bebop_Reader *rd, Bebop_EnumDef_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_EnumDef_view(Bebop_View encoded, Bebop_EnumDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_EnumDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_EnumDef_View *out);
 BEBOP_WIRE_HOT Bebop_TypeKind Bebop_EnumDef_base_type(Bebop_EnumDef_View view);
 BEBOP_WIRE_HOT bool Bebop_EnumDef_has_base_type(Bebop_EnumDef_View view);
@@ -1227,10 +1257,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_StructDef_decode(Bebop_Context *ctx, Bebop_Vie
 BEBOP_WIRE_HOT Bebop_Result Bebop_StructDef_view_read(Bebop_Reader *rd, Bebop_StructDef_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_StructDef_view_read_depth(Bebop_Reader *rd, Bebop_StructDef_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_StructDef_view_read_index(Bebop_Reader *rd, Bebop_StructDef_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_StructDef_view_read_index_depth(Bebop_Reader *rd, Bebop_StructDef_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_StructDef_view(Bebop_View encoded, Bebop_StructDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_StructDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_StructDef_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_StructDef_fields(Bebop_StructDef_View view);
 BEBOP_WIRE_HOT bool Bebop_StructDef_has_fields(Bebop_StructDef_View view);
@@ -1259,10 +1293,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_MessageDef_decode(Bebop_Context *ctx, Bebop_Vi
 BEBOP_WIRE_HOT Bebop_Result Bebop_MessageDef_view_read(Bebop_Reader *rd, Bebop_MessageDef_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_MessageDef_view_read_depth(Bebop_Reader *rd, Bebop_MessageDef_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_MessageDef_view_read_index(Bebop_Reader *rd, Bebop_MessageDef_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_MessageDef_view_read_index_depth(Bebop_Reader *rd, Bebop_MessageDef_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_MessageDef_view(Bebop_View encoded, Bebop_MessageDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_MessageDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_MessageDef_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_MessageDef_fields(Bebop_MessageDef_View view);
 BEBOP_WIRE_HOT bool Bebop_MessageDef_has_fields(Bebop_MessageDef_View view);
@@ -1286,10 +1324,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_UnionDef_decode(Bebop_Context *ctx, Bebop_View
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_UnionDef_view_read(Bebop_Reader *rd, Bebop_UnionDef_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_UnionDef_view_read_index(Bebop_Reader *rd, Bebop_UnionDef_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_UnionDef_view(Bebop_View encoded, Bebop_UnionDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_UnionDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_UnionDef_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_UnionDef_branches(Bebop_UnionDef_View view);
 BEBOP_WIRE_HOT bool Bebop_UnionDef_has_branches(Bebop_UnionDef_View view);
@@ -1314,10 +1355,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_ServiceDef_decode(Bebop_Context *ctx, Bebop_Vi
 BEBOP_WIRE_HOT Bebop_Result Bebop_ServiceDef_view_read(Bebop_Reader *rd, Bebop_ServiceDef_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_ServiceDef_view_read_depth(Bebop_Reader *rd, Bebop_ServiceDef_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_ServiceDef_view_read_index(Bebop_Reader *rd, Bebop_ServiceDef_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_ServiceDef_view_read_index_depth(Bebop_Reader *rd, Bebop_ServiceDef_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_ServiceDef_view(Bebop_View encoded, Bebop_ServiceDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_ServiceDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_ServiceDef_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_ServiceDef_methods(Bebop_ServiceDef_View view);
 BEBOP_WIRE_HOT bool Bebop_ServiceDef_has_methods(Bebop_ServiceDef_View view);
@@ -1342,10 +1387,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_ConstDef_decode(Bebop_Context *ctx, Bebop_View
 BEBOP_WIRE_HOT Bebop_Result Bebop_ConstDef_view_read(Bebop_Reader *rd, Bebop_ConstDef_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_ConstDef_view_read_depth(Bebop_Reader *rd, Bebop_ConstDef_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_ConstDef_view_read_index(Bebop_Reader *rd, Bebop_ConstDef_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_ConstDef_view_read_index_depth(Bebop_Reader *rd, Bebop_ConstDef_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_ConstDef_view(Bebop_View encoded, Bebop_ConstDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_ConstDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_ConstDef_View *out);
 BEBOP_WIRE_HOT Bebop_TypeDescriptor_View Bebop_ConstDef_type(Bebop_ConstDef_View view);
 BEBOP_WIRE_HOT bool Bebop_ConstDef_has_type(Bebop_ConstDef_View view);
@@ -1366,10 +1415,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorParamDef_decode(Bebop_Context *ctx, B
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorParamDef_view_read(Bebop_Reader *rd, Bebop_DecoratorParamDef_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorParamDef_view_read_index(Bebop_Reader *rd, Bebop_DecoratorParamDef_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_DecoratorParamDef_view(Bebop_View encoded, Bebop_DecoratorParamDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_DecoratorParamDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_DecoratorParamDef_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_DecoratorParamDef_name(Bebop_DecoratorParamDef_View view);
 BEBOP_WIRE_HOT bool Bebop_DecoratorParamDef_has_name(Bebop_DecoratorParamDef_View view);
@@ -1403,10 +1455,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorDef_decode(Bebop_Context *ctx, Bebop_
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorDef_view_read(Bebop_Reader *rd, Bebop_DecoratorDef_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorDef_view_read_index(Bebop_Reader *rd, Bebop_DecoratorDef_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_DecoratorDef_view(Bebop_View encoded, Bebop_DecoratorDef_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_DecoratorDef_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_DecoratorDef_View *out);
 BEBOP_WIRE_HOT Bebop_DecoratorTarget Bebop_DecoratorDef_targets(Bebop_DecoratorDef_View view);
 BEBOP_WIRE_HOT bool Bebop_DecoratorDef_has_targets(Bebop_DecoratorDef_View view);
@@ -1439,10 +1494,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_DefinitionDescriptor_decode(Bebop_Context *ctx
 BEBOP_WIRE_HOT Bebop_Result Bebop_DefinitionDescriptor_view_read(Bebop_Reader *rd, Bebop_DefinitionDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DefinitionDescriptor_view_read_depth(Bebop_Reader *rd, Bebop_DefinitionDescriptor_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_DefinitionDescriptor_view_read_index(Bebop_Reader *rd, Bebop_DefinitionDescriptor_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_DefinitionDescriptor_view_read_index_depth(Bebop_Reader *rd, Bebop_DefinitionDescriptor_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_DefinitionDescriptor_view(Bebop_View encoded, Bebop_DefinitionDescriptor_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_DefinitionDescriptor_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_DefinitionDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_DefinitionKind Bebop_DefinitionDescriptor_kind(Bebop_DefinitionDescriptor_View view);
 BEBOP_WIRE_HOT bool Bebop_DefinitionDescriptor_has_kind(Bebop_DefinitionDescriptor_View view);
@@ -1499,10 +1558,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Location_decode(Bebop_Context *ctx, Bebop_View
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Location_view_read(Bebop_Reader *rd, Bebop_Location_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_Location_view_read_index(Bebop_Reader *rd, Bebop_Location_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Location_view(Bebop_View encoded, Bebop_Location_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_Location_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Location_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_Location_path(Bebop_Location_View view);
 BEBOP_WIRE_HOT bool Bebop_Location_has_path(Bebop_Location_View view);
@@ -1544,10 +1606,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_SourceCodeInfo_decode(Bebop_Context *ctx, Bebo
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_SourceCodeInfo_view_read(Bebop_Reader *rd, Bebop_SourceCodeInfo_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_SourceCodeInfo_view_read_index(Bebop_Reader *rd, Bebop_SourceCodeInfo_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_SourceCodeInfo_view(Bebop_View encoded, Bebop_SourceCodeInfo_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_SourceCodeInfo_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_SourceCodeInfo_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_SourceCodeInfo_locations(Bebop_SourceCodeInfo_View view);
 BEBOP_WIRE_HOT bool Bebop_SourceCodeInfo_has_locations(Bebop_SourceCodeInfo_View view);
@@ -1572,10 +1637,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_SchemaDescriptor_decode(Bebop_Context *ctx, Be
 BEBOP_WIRE_HOT Bebop_Result Bebop_SchemaDescriptor_view_read(Bebop_Reader *rd, Bebop_SchemaDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_SchemaDescriptor_view_read_depth(Bebop_Reader *rd, Bebop_SchemaDescriptor_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_SchemaDescriptor_view_read_index(Bebop_Reader *rd, Bebop_SchemaDescriptor_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_SchemaDescriptor_view_read_index_depth(Bebop_Reader *rd, Bebop_SchemaDescriptor_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_SchemaDescriptor_view(Bebop_View encoded, Bebop_SchemaDescriptor_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_SchemaDescriptor_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_SchemaDescriptor_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_SchemaDescriptor_path(Bebop_SchemaDescriptor_View view);
 BEBOP_WIRE_HOT bool Bebop_SchemaDescriptor_has_path(Bebop_SchemaDescriptor_View view);
@@ -1615,10 +1684,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_DescriptorSet_decode(Bebop_Context *ctx, Bebop
 BEBOP_WIRE_HOT Bebop_Result Bebop_DescriptorSet_view_read(Bebop_Reader *rd, Bebop_DescriptorSet_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DescriptorSet_view_read_depth(Bebop_Reader *rd, Bebop_DescriptorSet_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_DescriptorSet_view_read_index(Bebop_Reader *rd, Bebop_DescriptorSet_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_DescriptorSet_view_read_index_depth(Bebop_Reader *rd, Bebop_DescriptorSet_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_DescriptorSet_view(Bebop_View encoded, Bebop_DescriptorSet_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_DescriptorSet_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_DescriptorSet_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_DescriptorSet_schemas(Bebop_DescriptorSet_View view);
 BEBOP_WIRE_HOT bool Bebop_DescriptorSet_has_schemas(Bebop_DescriptorSet_View view);

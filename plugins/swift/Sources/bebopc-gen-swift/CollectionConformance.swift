@@ -27,6 +27,10 @@ enum CollectionConformance {
         }
     }
 
+    static func requiresCustomCoding(_ type: TypeDescriptor) -> Bool {
+        containsFixedArray(type) || containsStringMap(type)
+    }
+
     static let dictionaryKey = """
     private struct _BebopDictionaryKey: CodingKey {
         let stringValue: Swift.String
@@ -116,7 +120,7 @@ enum CollectionConformance {
     static func encodeLines(
         type: TypeDescriptor, value: String, encoder: String, depth: Int = 0
     ) throws -> [String] {
-        guard containsFixedArray(type) else {
+        guard requiresCustomCoding(type) else {
             return ["try \(value).encode(to: \(encoder))"]
         }
         let container = "_container\(depth)"
@@ -137,10 +141,17 @@ enum CollectionConformance {
         let item = "_value\(depth)"
         var lines: [String]
         if keyType.kind == .string {
+            let seen = "_keys\(depth)"
+            let spelling = "_spelling\(depth)"
             lines = [
                 "var \(container) = \(encoder).container(keyedBy: _BebopDictionaryKey.self)",
+                "var \(seen) = Set<Swift.String>(minimumCapacity: \(value).count)",
                 "for (\(key), \(item)) in \(value) {",
-                "    let \(nested) = \(container).superEncoder(forKey: _BebopDictionaryKey(stringValue: \(key)))",
+                "    let \(spelling) = \(key).string",
+                "    guard \(seen).insert(\(spelling)).inserted else {",
+                "        throw EncodingError.invalidValue(\(spelling), .init(codingPath: \(container).codingPath, debugDescription: \"Bebop map keys collide as Swift strings\"))",
+                "    }",
+                "    let \(nested) = \(container).superEncoder(forKey: _BebopDictionaryKey(stringValue: \(spelling)))",
             ]
         } else {
             lines = [
@@ -156,7 +167,7 @@ enum CollectionConformance {
 
     static func decodeExpression(type: TypeDescriptor, decoder: String, depth: Int = 0) throws -> String {
         let swiftType = try TypeMapper.swiftType(for: type)
-        guard containsFixedArray(type) else {
+        guard requiresCustomCoding(type) else {
             return "\(swiftType)(from: \(decoder))"
         }
         let container = "_container\(depth)"
@@ -198,7 +209,7 @@ enum CollectionConformance {
                     "result.reserveCapacity(\(container).allKeys.count)",
                     "for key in \(container).allKeys {",
                     "    let \(nested) = try \(container).superDecoder(forKey: key)",
-                    "    result[key.stringValue] = try \(item)",
+                    "    result[BebopStringKey(key.stringValue)] = try \(item)",
                     "}",
                 ]
             } else {

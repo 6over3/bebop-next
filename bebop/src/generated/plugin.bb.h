@@ -236,10 +236,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Version_decode(Bebop_Context *ctx, Bebop_View 
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Version_view_read(Bebop_Reader *rd, Bebop_Version_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_Version_view_read_index(Bebop_Reader *rd, Bebop_Version_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Version_view(Bebop_View encoded, Bebop_Version_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_Version_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Version_View *out);
 BEBOP_WIRE_HOT int32_t Bebop_Version_major(Bebop_Version_View view);
 BEBOP_WIRE_HOT int32_t Bebop_Version_minor(Bebop_Version_View view);
@@ -261,10 +264,14 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_decode(Bebop_Context *ctx
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read(Bebop_Reader *rd, Bebop_CodeGeneratorRequest_View *out);
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read_depth(Bebop_Reader *rd, Bebop_CodeGeneratorRequest_View *out, uint32_t view_depth);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read_index(Bebop_Reader *rd, Bebop_CodeGeneratorRequest_View *out, Bebop_ViewIndexCheck *check);
+BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_view_read_index_depth(Bebop_Reader *rd, Bebop_CodeGeneratorRequest_View *out, Bebop_ViewIndexCheck *check, uint32_t view_depth);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_CodeGeneratorRequest_view(Bebop_View encoded, Bebop_CodeGeneratorRequest_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_CodeGeneratorRequest_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_CodeGeneratorRequest_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Bebop_CodeGeneratorRequest_files_to_generate(Bebop_CodeGeneratorRequest_View view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorRequest_has_files_to_generate(Bebop_CodeGeneratorRequest_View view);
@@ -311,10 +318,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_view_read(Bebop_Reader *rd, Bebop_Diagnostic_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_view_read_index(Bebop_Reader *rd, Bebop_Diagnostic_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_Diagnostic_view(Bebop_View encoded, Bebop_Diagnostic_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_Diagnostic_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_Diagnostic_View *out);
 BEBOP_WIRE_HOT Bebop_DiagnosticSeverity Bebop_Diagnostic_severity(Bebop_Diagnostic_View view);
 BEBOP_WIRE_HOT bool Bebop_Diagnostic_has_severity(Bebop_Diagnostic_View view);
@@ -346,10 +356,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_decode(Bebop_Context *ctx, Bebop
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_view_read(Bebop_Reader *rd, Bebop_GeneratedFile_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_view_read_index(Bebop_Reader *rd, Bebop_GeneratedFile_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_GeneratedFile_view(Bebop_View encoded, Bebop_GeneratedFile_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_GeneratedFile_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_GeneratedFile_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_GeneratedFile_name(Bebop_GeneratedFile_View view);
 BEBOP_WIRE_HOT bool Bebop_GeneratedFile_has_name(Bebop_GeneratedFile_View view);
@@ -374,10 +387,13 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_decode(Bebop_Context *ct
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_view_read(Bebop_Reader *rd, Bebop_CodeGeneratorResponse_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_view_read_index(Bebop_Reader *rd, Bebop_CodeGeneratorResponse_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Bebop_CodeGeneratorResponse_view(Bebop_View encoded, Bebop_CodeGeneratorResponse_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Bebop_CodeGeneratorResponse_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Bebop_CodeGeneratorResponse_View *out);
 BEBOP_WIRE_HOT Bebop_String Bebop_CodeGeneratorResponse_error(Bebop_CodeGeneratorResponse_View view);
 BEBOP_WIRE_HOT bool Bebop_CodeGeneratorResponse_has_error(Bebop_CodeGeneratorResponse_View view);

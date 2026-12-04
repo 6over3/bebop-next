@@ -2,12 +2,12 @@
 public struct BebopRpcError: Error, Sendable, CustomStringConvertible {
     public let code: StatusCode
     public let detail: String?
-    public let metadata: [String: String]?
+    public let metadata: [BebopStringKey: String]?
 
     public init(
         code: StatusCode,
         detail: String? = nil,
-        metadata: [String: String]? = nil
+        metadata: [BebopStringKey: String]? = nil
     ) {
         self.code = code
         self.detail = detail

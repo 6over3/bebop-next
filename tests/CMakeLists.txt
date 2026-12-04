@@ -178,55 +178,48 @@ elseif(MSVC)
 endif()
 add_test(NAME cpp_traversal COMMAND test_cpp_traversal)
 
-add_executable(test_cpp_allocator ../plugins/cpp/tests/allocator_test.cc)
-target_link_libraries(test_cpp_allocator PRIVATE bebop::cpp)
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
-    target_compile_options(test_cpp_allocator PRIVATE -fno-exceptions -fno-rtti)
-endif()
-add_test(NAME cpp_allocator COMMAND test_cpp_allocator)
-
-set(BEBOP_CPP_PMR_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/cpp_pmr")
+set(BEBOP_CPP_ARENA_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/cpp_arena")
 add_custom_command(
-    OUTPUT "${BEBOP_CPP_PMR_DIR}/cpp.bb.hpp" "${BEBOP_CPP_PMR_DIR}/recursive.bb.hpp"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_CPP_PMR_DIR}"
+    OUTPUT "${BEBOP_CPP_ARENA_DIR}/cpp.bb.hpp" "${BEBOP_CPP_ARENA_DIR}/recursive.bb.hpp"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_CPP_ARENA_DIR}"
     COMMAND $<TARGET_FILE:bebopc> build
             "${CMAKE_CURRENT_SOURCE_DIR}/schemas/cpp.bop"
             "${CMAKE_CURRENT_SOURCE_DIR}/schemas/recursive.bop"
             -I "${BEBOP_STD_DIR}"
             --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
-            --cpp_out=${BEBOP_CPP_PMR_DIR} -D emit_pmr=true --quiet
+            --cpp_out=${BEBOP_CPP_ARENA_DIR} --quiet
     DEPENDS bebopc bebopc-gen-cpp
             "${CMAKE_CURRENT_SOURCE_DIR}/schemas/cpp.bop"
             "${CMAKE_CURRENT_SOURCE_DIR}/schemas/recursive.bop"
             "${BEBOP_STD_DIR}/bebop/cpp.bop"
     VERBATIM
 )
-add_custom_target(cpp_pmr_headers DEPENDS
-    "${BEBOP_CPP_PMR_DIR}/cpp.bb.hpp" "${BEBOP_CPP_PMR_DIR}/recursive.bb.hpp")
-add_executable(test_cpp_pmr ../plugins/cpp/tests/pmr_test.cc
-    "${BEBOP_CPP_PMR_DIR}/cpp.bb.hpp" "${BEBOP_CPP_PMR_DIR}/recursive.bb.hpp")
-add_dependencies(test_cpp_pmr cpp_pmr_headers)
-target_link_libraries(test_cpp_pmr PRIVATE bebop::cpp)
-target_include_directories(test_cpp_pmr PRIVATE "${BEBOP_CPP_PMR_DIR}")
+add_custom_target(cpp_arena_headers DEPENDS
+    "${BEBOP_CPP_ARENA_DIR}/cpp.bb.hpp" "${BEBOP_CPP_ARENA_DIR}/recursive.bb.hpp")
+add_executable(test_cpp_arena ../plugins/cpp/tests/arena_test.cc
+    "${BEBOP_CPP_ARENA_DIR}/cpp.bb.hpp" "${BEBOP_CPP_ARENA_DIR}/recursive.bb.hpp")
+add_dependencies(test_cpp_arena cpp_arena_headers)
+target_link_libraries(test_cpp_arena PRIVATE bebop::cpp)
+target_include_directories(test_cpp_arena PRIVATE "${BEBOP_CPP_ARENA_DIR}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
-    target_compile_options(test_cpp_pmr PRIVATE -fno-exceptions -fno-rtti)
+    target_compile_options(test_cpp_arena PRIVATE -fno-exceptions -fno-rtti)
 endif()
-add_test(NAME cpp_pmr COMMAND test_cpp_pmr)
+add_test(NAME cpp_arena COMMAND test_cpp_arena)
 
-add_executable(test_cpp_pmr_fallback ../plugins/cpp/tests/pmr_test.cc
-    "${BEBOP_CPP_PMR_DIR}/cpp.bb.hpp" "${BEBOP_CPP_PMR_DIR}/recursive.bb.hpp")
-add_dependencies(test_cpp_pmr_fallback test_cpp_pmr)
-target_link_libraries(test_cpp_pmr_fallback PRIVATE bebop::cpp)
-target_include_directories(test_cpp_pmr_fallback PRIVATE "${BEBOP_CPP_PMR_DIR}")
-target_compile_definitions(test_cpp_pmr_fallback PRIVATE
+add_executable(test_cpp_arena_fallback ../plugins/cpp/tests/arena_test.cc
+    "${BEBOP_CPP_ARENA_DIR}/cpp.bb.hpp" "${BEBOP_CPP_ARENA_DIR}/recursive.bb.hpp")
+add_dependencies(test_cpp_arena_fallback test_cpp_arena)
+target_link_libraries(test_cpp_arena_fallback PRIVATE bebop::cpp)
+target_include_directories(test_cpp_arena_fallback PRIVATE "${BEBOP_CPP_ARENA_DIR}")
+target_compile_definitions(test_cpp_arena_fallback PRIVATE
     BEBOP_CPP_NO_NATIVE_INT128=1
     BEBOP_CPP_NO_NATIVE_FLOAT16=1
     BEBOP_CPP_NO_NATIVE_BFLOAT16=1
 )
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
-    target_compile_options(test_cpp_pmr_fallback PRIVATE -fno-exceptions -fno-rtti)
+    target_compile_options(test_cpp_arena_fallback PRIVATE -fno-exceptions -fno-rtti)
 endif()
-add_test(NAME cpp_pmr_fallback COMMAND test_cpp_pmr_fallback)
+add_test(NAME cpp_arena_fallback COMMAND test_cpp_arena_fallback)
 
 set(BEBOP_CPP_REFLECTION_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/cpp_reflection")
 add_custom_command(
@@ -235,17 +228,17 @@ add_custom_command(
     COMMAND $<TARGET_FILE:bebopc> build "${CMAKE_CURRENT_SOURCE_DIR}/schemas/reflection.bop"
             -I "${BEBOP_STD_DIR}"
             --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
-            --cpp_out=${BEBOP_CPP_REFLECTION_DIR} -D emit_pmr=true --quiet
+            --cpp_out=${BEBOP_CPP_REFLECTION_DIR} --quiet
     DEPENDS bebopc bebopc-gen-cpp "${CMAKE_CURRENT_SOURCE_DIR}/schemas/reflection.bop"
     VERBATIM
 )
 add_executable(test_cpp_reflection ../plugins/cpp/tests/reflection_test.cc
     "${BEBOP_CPP_REFLECTION_DIR}/reflection.bb.hpp"
-    "${BEBOP_CPP_PMR_DIR}/cpp.bb.hpp" "${BEBOP_CPP_PMR_DIR}/recursive.bb.hpp")
-add_dependencies(test_cpp_reflection cpp_pmr_headers)
+    "${BEBOP_CPP_ARENA_DIR}/cpp.bb.hpp" "${BEBOP_CPP_ARENA_DIR}/recursive.bb.hpp")
+add_dependencies(test_cpp_reflection cpp_arena_headers)
 target_link_libraries(test_cpp_reflection PRIVATE bebop::cpp)
 target_include_directories(test_cpp_reflection PRIVATE
-    "${BEBOP_CPP_REFLECTION_DIR}" "${BEBOP_CPP_PMR_DIR}")
+    "${BEBOP_CPP_REFLECTION_DIR}" "${BEBOP_CPP_ARENA_DIR}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
     target_compile_options(test_cpp_reflection PRIVATE -fno-exceptions -fno-rtti)
 endif()
@@ -253,11 +246,11 @@ add_test(NAME cpp_reflection COMMAND test_cpp_reflection)
 
 add_executable(test_cpp_reflection_fallback ../plugins/cpp/tests/reflection_test.cc
     "${BEBOP_CPP_REFLECTION_DIR}/reflection.bb.hpp"
-    "${BEBOP_CPP_PMR_DIR}/cpp.bb.hpp" "${BEBOP_CPP_PMR_DIR}/recursive.bb.hpp")
+    "${BEBOP_CPP_ARENA_DIR}/cpp.bb.hpp" "${BEBOP_CPP_ARENA_DIR}/recursive.bb.hpp")
 add_dependencies(test_cpp_reflection_fallback test_cpp_reflection)
 target_link_libraries(test_cpp_reflection_fallback PRIVATE bebop::cpp)
 target_include_directories(test_cpp_reflection_fallback PRIVATE
-    "${BEBOP_CPP_REFLECTION_DIR}" "${BEBOP_CPP_PMR_DIR}")
+    "${BEBOP_CPP_REFLECTION_DIR}" "${BEBOP_CPP_ARENA_DIR}")
 target_compile_definitions(test_cpp_reflection_fallback PRIVATE
     BEBOP_CPP_NO_NATIVE_INT128=1
     BEBOP_CPP_NO_NATIVE_FLOAT16=1
@@ -281,7 +274,7 @@ add_custom_command(
     COMMAND $<TARGET_FILE:bebopc> build ${BEBOP_CPP_WELL_KNOWN_SCHEMAS}
             -I "${BEBOP_STD_DIR}"
             --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
-            --cpp_out=${BEBOP_CPP_WELL_KNOWN_DIR} -D emit_pmr=true --quiet
+            --cpp_out=${BEBOP_CPP_WELL_KNOWN_DIR} --quiet
     DEPENDS bebopc bebopc-gen-cpp ${BEBOP_CPP_WELL_KNOWN_SCHEMAS}
             "${BEBOP_STD_DIR}/bebop/decorators.bop"
     VERBATIM
@@ -317,7 +310,7 @@ add_custom_command(
     COMMAND $<TARGET_FILE:bebopc> build "${CMAKE_CURRENT_SOURCE_DIR}/schemas/deprecated.bop"
             -I "${BEBOP_STD_DIR}"
             --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
-            --cpp_out=${BEBOP_CPP_DEPRECATED_DIR} -D emit_pmr=true --quiet
+            --cpp_out=${BEBOP_CPP_DEPRECATED_DIR} --quiet
     DEPENDS bebopc bebopc-gen-cpp "${CMAKE_CURRENT_SOURCE_DIR}/schemas/deprecated.bop"
             "${BEBOP_STD_DIR}/bebop/decorators.bop"
     VERBATIM
@@ -374,7 +367,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_CPP_NAMING_DIR}"
     COMMAND $<TARGET_FILE:bebopc> build "${CMAKE_CURRENT_SOURCE_DIR}/schemas/naming.bop"
             --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
-            --cpp_out=${BEBOP_CPP_NAMING_DIR} -D emit_pmr=true --quiet
+            --cpp_out=${BEBOP_CPP_NAMING_DIR} --quiet
     DEPENDS bebopc bebopc-gen-cpp "${CMAKE_CURRENT_SOURCE_DIR}/schemas/naming.bop"
     VERBATIM
 )
@@ -653,7 +646,7 @@ add_custom_command(
             --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
             --cpp_out=${BEBOP_CPP_OPTIONS_DIR}
             -D cpp_standard=c++23 -D namespace=test::options -D prefix=Option
-            -D emit_ref=false -D emit_view=false -D emit_pmr=true -D emit_reflection=false
+            -D emit_ref=false -D emit_view=false -D emit_reflection=false
             -D runtime_header=custom/bebop.hpp -D services=none --quiet
     DEPENDS bebopc bebopc-gen-cpp "${BEBOP_CPP_SCHEMA}" "${BEBOP_NUMERIC_SCHEMA}"
             "${CMAKE_SOURCE_DIR}/plugins/cpp/include/bebop.hpp"
@@ -662,7 +655,8 @@ add_custom_command(
 add_executable(test_cpp_options ../plugins/cpp/tests/options_test.cc
     "${BEBOP_CPP_OPTIONS_DIR}/cpp.bb.hpp" "${BEBOP_CPP_OPTIONS_DIR}/numeric.bb.hpp")
 target_compile_features(test_cpp_options PRIVATE cxx_std_23)
-target_include_directories(test_cpp_options PRIVATE "${BEBOP_CPP_OPTIONS_DIR}")
+target_include_directories(test_cpp_options PRIVATE "${BEBOP_CPP_OPTIONS_DIR}"
+    "${CMAKE_SOURCE_DIR}/plugins/cpp/include")
 add_test(NAME cpp_options COMMAND test_cpp_options)
 add_test(NAME cpp_option_diagnostics COMMAND ${CMAKE_COMMAND}
     -Dcompiler=$<TARGET_FILE:bebopc>
@@ -788,7 +782,7 @@ add_custom_command(
             "${BEBOP_TEST_FIXTURES_DIR}/valid/codegen_all.bop"
             -I "${BEBOP_TEST_FIXTURES_DIR}/valid"
             --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
-            --cpp_out=${BEBOP_CPP_FULL_SCHEMA_DIR} -D emit_pmr=true --quiet
+            --cpp_out=${BEBOP_CPP_FULL_SCHEMA_DIR} --quiet
     DEPENDS bebopc bebopc-gen-cpp
             "${BEBOP_TEST_FIXTURES_DIR}/valid/codegen_base.bop"
             "${BEBOP_TEST_FIXTURES_DIR}/valid/codegen_all.bop"
@@ -815,9 +809,8 @@ add_custom_target(cpp_tests DEPENDS
     test_cpp_runtime
     test_cpp_runtime_fallback
     test_cpp_traversal
-    test_cpp_allocator
-    test_cpp_pmr
-    test_cpp_pmr_fallback
+    test_cpp_arena
+    test_cpp_arena_fallback
     test_cpp_reflection
     test_cpp_reflection_fallback
     test_cpp_well_known

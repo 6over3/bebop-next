@@ -1,0 +1,129 @@
+edition = "2026"
+package bench
+
+import "bebop/any.bop"
+
+enum Team : byte {
+    NEUTRAL = 0;
+    BLUE = 1;
+    RED = 2;
+}
+
+struct Motion {
+    position: float32[3];
+    velocity: int16[3];
+    rotation: int16[4];
+    heading: float16;
+    grounded: bool;
+}
+
+struct Actor {
+    id: uint32;
+    team: Team;
+    health: uint16;
+    motion: Motion;
+    name: string;
+    effects: uint16[];
+}
+
+union GameEvent {
+    Hit(1): { attacker: uint32; target: uint32; damage: uint16; };
+    Spawn(2): { actor: uint32; position: float32[3]; };
+    Chat(3): { sender: uint32; text: string; };
+}
+
+message GameFrame {
+    tick(1): uint64;
+    sent_at(2): timestamp;
+    actors(3): Actor[];
+    events(4): GameEvent[];
+    scores(5): map[uint32, int32];
+    map_name(9): string;
+}
+
+struct Sample {
+    channel: uint16;
+    drift: int8;
+    flags: byte;
+    valid: bool;
+    tick_offset: uint32;
+    milliamps: int32;
+    voltage: float32;
+    watts: float64;
+    temperature: bfloat16;
+    vibration: float16;
+    counter_delta: int64;
+}
+
+struct Channel {
+    device: uuid;
+    unit: string;
+    period: duration;
+}
+
+message Alert {
+    channel(1): uint16;
+    code(3): uint16;
+    description(8): string;
+}
+
+mut struct TelemetryBatch {
+    captured_at: timestamp;
+    sequence: uint64;
+    samples: Sample[];
+    channels: map[uint16, Channel];
+    alerts: Alert[];
+}
+
+enum AssetKind : uint16 {
+    MESH = 0;
+    TEXTURE = 1;
+    AUDIO = 2;
+}
+
+struct LevelOfDetail {
+    minimum: float32[3];
+    maximum: float32[3];
+    vertices: uint32;
+    triangle_count: uint32;
+}
+
+union Resource {
+    Mesh(1): { levels: LevelOfDetail[]; surfaces: string[]; };
+    Texture(2): { width: uint16; height: uint16; channels: byte; };
+    Audio(3): { sample_rate: uint32; duration: duration; channels: byte; };
+}
+
+message AssetMetadata {
+    author(1): string;
+    size_delta(4): int128;
+    source(8): string;
+    reimport(11): bool;
+}
+
+struct Asset {
+    id: uuid;
+    digest: uint128;
+    kind: AssetKind;
+    path: string;
+    preview: byte[];
+    dependencies: uuid[];
+    properties: map[string, string];
+    resource: Resource;
+    metadata: AssetMetadata;
+}
+
+message Directory {
+    name(1): string;
+    children(2): Directory[];
+    asset_ids(3): uint32[];
+}
+
+message AssetManifest {
+    revision(1): uint64;
+    generated_at(2): timestamp;
+    assets(3): Asset[];
+    by_path(6): map[string, uint32];
+    root(9): Directory;
+    importer_data(12): bebop.Any;
+}

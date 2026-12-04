@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import Testing
 
@@ -53,6 +54,39 @@ private final class DecodeCounter: Sendable {
     #expect(indexed.map(\.string) == view.map(\.string))
 }
 
+@Test func arrayViewValidationDoesNotMaterializeElements() throws {
+    var writer = BebopWriter()
+    writer.writeUInt32(2)
+    writer.writeString("first")
+    writer.writeString("second")
+    let counter = DecodeCounter()
+    let validate: @Sendable (inout BebopViewReader) throws -> Void = {
+        let _: BebopStringView = try $0.readStringView()
+    }
+    let decode: @Sendable (inout BebopViewReader) throws -> BebopStringView = {
+        counter.increment()
+        return try $0.readStringView()
+    }
+
+    var bytes = writer.toBytes()
+    var reader = BebopViewReader(BebopView(bytes))
+    let array = try reader.readArrayView(validating: validate, decode)
+    #expect(counter.count == 0)
+    #expect(array[1].string == "second")
+    #expect(counter.count == 1)
+    var offsets: [Int] = []
+    let indexed = try array.index(into: &offsets)
+    #expect(counter.count == 1)
+    #expect(indexed[1].string == "second")
+
+    bytes[bytes.count - 2] = 0xff
+    var invalid = BebopViewReader(BebopView(bytes))
+    #expect(throws: BebopDecodingError.invalidUTF8) {
+        try invalid.readArrayView(validating: validate, decode)
+    }
+    #expect(counter.count == 2)
+}
+
 @Test func fixedAndEmptyArrayIndexesPreserveTheirBounds() throws {
     var writer = BebopWriter()
     writer.writeString("first")
@@ -75,58 +109,194 @@ private final class DecodeCounter: Sendable {
     #expect(offsets == [4])
 }
 
-@Test func mapIndexesPreserveKeyEqualityAndDecodeOneValue() throws {
-    var writer = BebopWriter()
-    writer.writeMapLength(64)
-    for index in 0..<64 {
-        writer.writeString("key-\(index)")
-        writer.writeUInt32(UInt32(index))
+private func stringMap(
+    _ pairs: [(String, UInt32)]
+) throws -> (payload: [UInt8], index: [UInt8]) {
+    var payload = BebopWriter()
+    var index = BebopWriter()
+    var state = BebopIndexEncoding(payloadStart: 0, indexStart: 0)
+    index.writeUInt128(29)
+    index.writeUInt32(0)
+    index.writeUInt32(BebopIndexEncoding.none)
+    index.writeUInt32(0)
+    payload.writeMapLength(UInt32(pairs.count))
+    let root = try state.reserve(.offsets, count: pairs.count + 1, in: &index)
+    for (row, entry) in pairs.enumerated() {
+        state.word(root, row: row, member: 0, value: try state.position(payload.position), in: &index)
+        payload.writeString(entry.0)
+        payload.writeUInt32(entry.1)
     }
-    let counter = DecodeCounter()
-    var reader = BebopViewReader(BebopView(writer.toBytes()))
-    let view = try reader.readMapView(
-        key: { try $0.readStringView() },
-        value: { reader in
-            counter.increment()
-            return try reader.readUInt32()
-        }
-    )
-    var strings: [String: Int] = [:]
-    strings.reserveCapacity(view.count)
-    let indexed = try view.index(into: &strings)
-    counter.reset()
-    #expect(indexed["key-63"] == 63)
-    #expect(indexed["missing"] == nil)
-    #expect(counter.count == 1)
-    let key = try #require(view.first?.key)
-    #expect(indexed[key] == 0)
-    strings.removeAll()
-    #expect(indexed["key-63"] == 63)
-
-    var keys: [BebopStringView: Int] = [:]
-    let keyed = try view.index(into: &keys)
-    counter.reset()
-    #expect(keyed["key-63"] == 63)
-    #expect(keyed[key] == 0)
-    #expect(counter.count == 2)
-    #expect(indexed.map(\.value) == view.map(\.value))
+    state.word(root, row: pairs.count, member: 0, value: try state.position(payload.position), in: &index)
+    try state.finish(payload: payload.position, index: &index, root: root.offset)
+    return (payload.toBytes(), index.toBytes())
 }
 
-@Test func mapIndexesRejectDuplicateKeys() throws {
-    var writer = BebopWriter()
-    writer.writeMapLength(2)
-    for _ in 0..<2 {
-        writer.writeString("same")
-        writer.writeUInt32(1)
+@Test func mapKeyOrderUsesUTF8Bytes() {
+    let keys = ["\u{1F600}", "é", "\u{E000}", "e\u{301}", "prefix-more", "prefix", ""]
+    let expected = keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+    let actual = keys.sorted(by: BebopIndexEncoding._utf8Less)
+    #expect(actual.map { Array($0.utf8) } == expected.map { Array($0.utf8) })
+}
+
+@Test func mapLookupsBorrowKeysAndPreserveByteEquality() throws {
+    let bytes = try stringMap([("e\u{301}", 1), ("oak", 2), ("é", 3)])
+    for validation in [BebopViewIndexInput.Validation.checked, .trusted] {
+        let counter = DecodeCounter()
+        var reader = try BebopViewReader(
+            BebopView(bytes.payload), index: .init(bytes.index, validation: validation),
+            schemaID: 29, mapLookup: .hash
+        )
+        let view = try reader.readMapView(
+            orderedBy: (<),
+            leafValues: true, key: { try $0.readStringKey() },
+            value: {
+                counter.increment()
+                return try $0.readUInt32()
+            }
+        )
+        try reader.finishIndexed()
+        if validation == .trusted { #expect(counter.count == 0) }
+        else { #expect(counter.count == 3) }
+        counter.reset()
+        #expect(view["e\u{301}"] == 1)
+        #expect(view["é"] == 3)
+        #expect(view["missing"] == nil)
+        #expect(counter.count == 2)
+        let key = try #require(view.first?.key)
+        #expect(view[key] == 1)
     }
-    var reader = BebopViewReader(BebopView(writer.toBytes()))
-    let view = try reader.readMapView(key: { try $0.readStringView() }, value: { try $0.readUInt32() })
-    var strings: [String: Int] = [:]
-    #expect(throws: BebopDecodingError.duplicateMapKey) {
-        try view.index(into: &strings)
+}
+
+@Test func checkedHashLookupRejectsDuplicateKeys() throws {
+    let bytes = try stringMap([("same", 1), ("same", 2)])
+    var reader = try BebopViewReader(
+        BebopView(bytes.payload), index: .init(bytes.index), schemaID: 29, mapLookup: .hash
+    )
+    #expect(throws: BebopIndexError.malformedIndex) {
+        try reader.readMapView(
+            orderedBy: (<),
+            leafValues: true, key: { try $0.readStringKey() }, value: { try $0.readUInt32() }
+        )
     }
-    var keys: [BebopStringView: Int] = [:]
-    #expect(throws: BebopDecodingError.duplicateMapKey) {
-        try view.index(into: &keys)
+}
+
+@Test func checkedMessageIndexRejectsAnInvalidLeafOffset() throws {
+    let payload = DeprecationWire(current: 42).encode()
+    var index = BebopWriter()
+    var state = BebopIndexEncoding(payloadStart: 0, indexStart: 0)
+    index.writeUInt128(DeprecationWire.viewIndexID)
+    index.writeUInt32(0)
+    index.writeUInt32(BebopIndexEncoding.none)
+    index.writeUInt32(0)
+    let root = try state.reserve(.records, count: 5, in: &index)
+    state.record(root, row: 1, offset: 5, child: BebopIndexEncoding.none, in: &index)
+    state.record(root, row: 4, offset: UInt32(payload.count), child: BebopIndexEncoding.none, in: &index)
+    try state.finish(payload: payload.count, index: &index, root: root.offset)
+
+    #expect(throws: BebopIndexError.malformedIndex) {
+        try DeprecationWire.View(payload, index: BebopViewIndexInput(index.toBytes()))
     }
+
+    var rootless = BebopWriter()
+    rootless.writeUInt128(DeprecationWire.viewIndexID)
+    rootless.writeUInt32(UInt32(payload.count))
+    rootless.writeUInt32(BebopIndexEncoding.none)
+    rootless.writeUInt32(0)
+    #expect(throws: BebopIndexError.malformedIndex) {
+        try DeprecationWire.View(payload, index: BebopViewIndexInput(rootless.toBytes()))
+    }
+}
+
+@Test func nestedMessageViewRollsBackOnFailure() throws {
+    let payload = DeprecationWire(current: 42).encode()
+    var reader = BebopViewReader(BebopView(payload))
+    #expect(throws: BebopIndexError.malformedIndex) {
+        try reader.readNestedMessageView { _ in throw BebopIndexError.malformedIndex }
+    }
+    #expect(reader.position == 0)
+    #expect(try DeprecationWire.readView(from: &reader, nested: true).current == 42)
+    #expect(reader.position == payload.count)
+
+    var limited = BebopViewReader(BebopView(payload), limits: .init(maxDepth: 0))
+    #expect(throws: BebopDecodingError.limitExceeded) {
+        try DeprecationWire.readView(from: &limited, nested: true)
+    }
+    #expect(limited.position == 0)
+}
+
+@Test func mapValidationDoesNotMaterializeValues() throws {
+    let bytes = try stringMap([("ash", 1), ("oak", 2)])
+    for index in [nil, BebopViewIndexInput(bytes.index)] {
+        let counter = DecodeCounter()
+        var reader = try BebopViewReader(
+            BebopView(bytes.payload), index: index, schemaID: 29, mapLookup: .hash
+        )
+        let view = try reader.readMapView(
+            orderedBy: (<),
+            leafValues: true, validatingValue: { try $0.skipBytes(count: 4) },
+            key: { try $0.readStringKey() },
+            value: {
+                counter.increment()
+                return try $0.readUInt32()
+            }
+        )
+        try reader.finishIndexed()
+        #expect(counter.count == 0)
+        #expect(view["oak"] == 2)
+        #expect(counter.count == 1)
+    }
+}
+
+@Test func stringMapsUseTheSameByteEqualityInRecordsAndViews() throws {
+    let composed = "é"
+    let decomposed = "e\u{301}"
+    let bytes = try stringMap([(decomposed, 1), ("oak", 7), (composed, 9)])
+    let decoded = try bytes.payload.withUnsafeBytes { buffer in
+        var reader = BebopReader(data: buffer)
+        return try reader.readDynamicMap { reader in
+            (BebopStringKey(try reader.readString()), try reader.readUInt32())
+        }
+    }
+    #expect(decoded.count == 3)
+    #expect(decoded[BebopStringKey(decomposed)] == 1)
+    #expect(decoded[BebopStringKey(composed)] == 9)
+
+    for index in [nil, BebopViewIndexInput(bytes.index), .init(bytes.index, validation: .trusted)] {
+        for lookup in [nil, .hash] as [BebopMapLookup?] {
+            var reader = try BebopViewReader(
+                BebopView(bytes.payload), index: index, schemaID: 29, mapLookup: lookup
+            )
+            let view = try reader.readMapView(
+                orderedBy: (<), leafValues: true,
+                key: { try $0.readStringKey() }, value: { try $0.readUInt32() }
+            )
+            try reader.finishIndexed()
+            #expect(view[composed] == 9)
+            #expect(view[decomposed] == 1)
+            #expect(view["missing"] == nil)
+        }
+    }
+}
+
+
+@Test func generatedStringMapPreservesBothWireKeys() throws {
+    let composed = BebopStringKey("é")
+    let decomposed = BebopStringKey("e\u{301}")
+    let object = Object(fields: [
+        composed: .number(.init(value: 9)), decomposed: .number(.init(value: 1)),
+    ])
+    let bytes = object.encode()
+    let view = try Object.View(BebopView(bytes), mapLookup: .hash)
+    let decoded = try view.decoded()
+    #expect(decoded == object)
+    #expect(decoded.fields?.count == 2)
+    #expect(throws: EncodingError.self) {
+        try JSONEncoder().encode(object)
+    }
+
+    let ordinary = Object(fields: ["woody": .number(.init(value: 7))])
+    let json = try JSONEncoder().encode(ordinary)
+    let fields = try #require((JSONSerialization.jsonObject(with: json) as? [String: Any])?["fields"])
+    #expect(fields is [String: Any])
+    #expect(try JSONDecoder().decode(Object.self, from: json) == ordinary)
 }

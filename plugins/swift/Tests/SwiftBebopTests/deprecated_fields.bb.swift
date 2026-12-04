@@ -242,7 +242,7 @@ public struct DeprecationWire: BebopIndexedRecord, BebopFieldVisitable {
 
         public var oldText: BebopStringView? {
             get throws {
-                try message.decodeField(1, slot: 0, fields: 4) { fieldReader in
+                try message.decodeField(1, slot: 0, fields: 4, hasChildIndex: false) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -250,7 +250,7 @@ public struct DeprecationWire: BebopIndexedRecord, BebopFieldVisitable {
 
         public var current: UInt32? {
             get throws {
-                try message.decodeField(2, slot: 1, fields: 4) { fieldReader in
+                try message.decodeField(2, slot: 1, fields: 4, hasChildIndex: false) { fieldReader in
                     try fieldReader.readUInt32()
                 }
             }
@@ -258,7 +258,7 @@ public struct DeprecationWire: BebopIndexedRecord, BebopFieldVisitable {
 
         public var oldBlock: BebopStringView? {
             get throws {
-                try message.decodeField(33, slot: 2, fields: 4) { fieldReader in
+                try message.decodeField(33, slot: 2, fields: 4, hasChildIndex: false) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -266,7 +266,7 @@ public struct DeprecationWire: BebopIndexedRecord, BebopFieldVisitable {
 
         public var oldSparse: BebopStringView? {
             get throws {
-                try message.decodeField(255, slot: 3, fields: 4) { fieldReader in
+                try message.decodeField(255, slot: 3, fields: 4, hasChildIndex: false) { fieldReader in
                     try fieldReader.readStringView()
                 }
             }
@@ -281,20 +281,30 @@ public struct DeprecationWire: BebopIndexedRecord, BebopFieldVisitable {
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
 
         public init(
-            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ bytes: [UInt8], index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            try self.init(BebopView(bytes), index: index, limits: limits)
+            try self.init(BebopView(bytes), index: index, mapLookup: mapLookup, limits: limits)
         }
 
         public init(
-            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ encoded: BebopView, index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            var reader = try BebopViewReader(encoded, index: index, schemaID: DeprecationWire.viewIndexID, limits: limits)
-            self = try DeprecationWire.readView(from: &reader)
-            try reader.finish()
+            let message = try BebopMessageView.open(
+                encoded, index: index, schemaID: DeprecationWire.viewIndexID, mapLookup: mapLookup, limits: limits
+            )
+            if mapLookup == nil, index?.validation != .checked {
+                self = View(indexed: message)
+                return
+            }
+            self = try DeprecationWire.readView(message)
+            if mapLookup == .hash {
+                self.message.finishMapLookups()
+            }
         }
 
-        fileprivate init(indexed message: BebopMessageView) {
+        fileprivate init(indexed message: consuming BebopMessageView) {
             self.message = message
         }
 
@@ -306,17 +316,23 @@ public struct DeprecationWire: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
-    public static func readView(from reader: inout BebopViewReader) throws -> View {
-        let message = try reader.readMessageView()
-        let view = View(indexed: message)
+    public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
+        if nested {
+            return try reader.readNestedMessageView(readView)
+        }
+        return try readView(reader.readMessageView())
+    }
+
+    private static func readView(_ message: consuming BebopMessageView) throws -> View {
         if message.needsViewIndexValidation {
+            let view = View(indexed: copy message)
             let _: BebopStringView? = try view.oldText
             let _: UInt32? = try view.current
             let _: BebopStringView? = try view.oldBlock
             let _: BebopStringView? = try view.oldSparse
             return View(indexed: message.withValidatedViewIndex())
         }
-        return view
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -547,7 +563,7 @@ public struct DeprecationCurrent: BebopIndexedRecord, BebopFieldVisitable {
 
         public var current: UInt32? {
             get throws {
-                try message.decodeField(2, slot: 1, fields: 4) { fieldReader in
+                try message.decodeField(2, slot: 1, fields: 4, hasChildIndex: false) { fieldReader in
                     try fieldReader.readUInt32()
                 }
             }
@@ -568,20 +584,30 @@ public struct DeprecationCurrent: BebopIndexedRecord, BebopFieldVisitable {
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
 
         public init(
-            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ bytes: [UInt8], index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            try self.init(BebopView(bytes), index: index, limits: limits)
+            try self.init(BebopView(bytes), index: index, mapLookup: mapLookup, limits: limits)
         }
 
         public init(
-            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ encoded: BebopView, index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            var reader = try BebopViewReader(encoded, index: index, schemaID: DeprecationCurrent.viewIndexID, limits: limits)
-            self = try DeprecationCurrent.readView(from: &reader)
-            try reader.finish()
+            let message = try BebopMessageView.open(
+                encoded, index: index, schemaID: DeprecationCurrent.viewIndexID, mapLookup: mapLookup, limits: limits
+            )
+            if mapLookup == nil, index?.validation != .checked {
+                self = View(indexed: message)
+                return
+            }
+            self = try DeprecationCurrent.readView(message)
+            if mapLookup == .hash {
+                self.message.finishMapLookups()
+            }
         }
 
-        fileprivate init(indexed message: BebopMessageView) {
+        fileprivate init(indexed message: consuming BebopMessageView) {
             self.message = message
         }
 
@@ -593,14 +619,20 @@ public struct DeprecationCurrent: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
-    public static func readView(from reader: inout BebopViewReader) throws -> View {
-        let message = try reader.readMessageView()
-        let view = View(indexed: message)
+    public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
+        if nested {
+            return try reader.readNestedMessageView(readView)
+        }
+        return try readView(reader.readMessageView())
+    }
+
+    private static func readView(_ message: consuming BebopMessageView) throws -> View {
         if message.needsViewIndexValidation {
+            let view = View(indexed: copy message)
             let _: UInt32? = try view.current
             return View(indexed: message.withValidatedViewIndex())
         }
-        return view
+        return View(indexed: message)
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -784,20 +816,26 @@ public struct DeprecationEmpty: BebopIndexedRecord, BebopFieldVisitable {
         public init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }
 
         public init(
-            _ bytes: [UInt8], index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ bytes: [UInt8], index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            try self.init(BebopView(bytes), index: index, limits: limits)
+            try self.init(BebopView(bytes), index: index, mapLookup: mapLookup, limits: limits)
         }
 
         public init(
-            _ encoded: BebopView, index: BebopViewIndexInput, limits: BebopDecodeLimits = .default
+            _ encoded: BebopView, index: BebopViewIndexInput? = nil,
+            mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            var reader = try BebopViewReader(encoded, index: index, schemaID: DeprecationEmpty.viewIndexID, limits: limits)
-            self = try DeprecationEmpty.readView(from: &reader)
-            try reader.finish()
+            let message = try BebopMessageView.open(
+                encoded, index: index, schemaID: DeprecationEmpty.viewIndexID, mapLookup: mapLookup, limits: limits
+            )
+            self = View(indexed: message)
+            if mapLookup == .hash {
+                self.message.finishMapLookups()
+            }
         }
 
-        fileprivate init(indexed message: BebopMessageView) {
+        fileprivate init(indexed message: consuming BebopMessageView) {
             self.message = message
         }
 
@@ -809,8 +847,11 @@ public struct DeprecationEmpty: BebopIndexedRecord, BebopFieldVisitable {
         }
     }
 
-    public static func readView(from reader: inout BebopViewReader) throws -> View {
-        try View(indexed: reader.readMessageView())
+    public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
+        if nested {
+            return try reader.readNestedMessageView { View(indexed: $0) }
+        }
+        return try View(indexed: reader.readMessageView())
     }
 
     public static let bebopReflection = BebopTypeReflection(

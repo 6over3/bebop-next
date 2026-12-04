@@ -10,7 +10,7 @@ public struct BebopFuture<Value: Sendable>: Sendable {
     }
 
     /// Includes response metadata set by the handler.
-    public var response: Response<Value, [String: String]> {
+    public var response: Response<Value, [BebopStringKey: String]> {
         get async throws {
             let outcome = try await resolver.await(id: id)
             switch outcome {

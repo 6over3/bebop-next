@@ -5,6 +5,7 @@
 #include <source_location>
 #include <type_traits>
 
+#include "arena_fixture.h"
 #include "cpp.bb.hpp"
 
 namespace {
@@ -34,20 +35,24 @@ static_assert(sizeof(game::WorldSnapshotView) ==
               sizeof(bebop::MessageIndex) + sizeof(const std::size_t*));
 
 void CheckSnapshot() {
+  ArenaFixture fixture;
   game::WorldSnapshot snapshot;
   snapshot.tick = 71;
-  snapshot.entities = {{.id = 19, .position = {1, 2, 3}, .enabled = true}};
-  snapshot.metadata = game::Metadata({.label = std::string("scene\0name", 10)});
-  snapshot.names.emplace();
-  snapshot.names->emplace("one", "value");
-  snapshot.names->emplace("two", std::string("\x80\xff", 2));
-  snapshot.tables.emplace();
-  (*snapshot.tables)["living"][19] = snapshot.entities->front();
-  snapshot.grids.emplace(1);
-  snapshot.grids->front().emplace(19, snapshot.entities->front());
-  snapshot.flags = {true, false, true};
-  snapshot.events = {game::Event::FromMoved(snapshot.entities->front()),
-      game::Event::FromPrompt({.text = "ready"})};
+  snapshot.entities = fixture.MakeArray<game::EntityState>(
+      {{.id = 19, .position = {1, 2, 3}, .enabled = true}});
+  snapshot.metadata =
+      game::Metadata({.label = std::string_view("scene\0name", 10)});
+  fixture.SetMap(snapshot.names,
+      {{"one", "value"}, {"two", std::string_view("\x80\xff", 2)}});
+  using Grid = decltype(snapshot.grids)::value_type::value_type;
+  const auto grid = fixture.MakeMap<Grid>({{19, snapshot.entities->front()}});
+  fixture.SetMap(snapshot.tables, {{"living", grid}});
+  snapshot.grids = fixture.MakeArray<Grid>({grid});
+  snapshot.flags = fixture.MakeArray<bool>({true, false, true});
+  snapshot.events = fixture.MakeArray<game::Event>({
+      game::Event::FromMoved(snapshot.entities->front()),
+      game::Event::FromPrompt({.text = "ready"}),
+  });
   auto encoded = bebop::Encode(snapshot);
   Check(encoded.has_value());
   WithoutAllocations([&] {
@@ -110,11 +115,15 @@ void CheckSnapshot() {
 }
 
 void CheckVariableStruct() {
+  ArenaFixture fixture;
   game::Inventory inventory;
   inventory.description = "equipment";
-  inventory.tags = {"weapon", "rare"};
-  inventory.slots[0][42] = {"sword", "shield"};
-  inventory.slots[1][7] = {"potion"};
+  inventory.tags = fixture.MakeArray<std::string_view>({"weapon", "rare"});
+  using Slot = decltype(inventory.slots)::value_type;
+  inventory.slots[0] = fixture.MakeMap<Slot>(
+      {{42, fixture.MakeArray<std::string_view>({"sword", "shield"})}});
+  inventory.slots[1] = fixture.MakeMap<Slot>(
+      {{7, fixture.MakeArray<std::string_view>({"potion"})}});
   inventory.revision = 91;
   auto encoded = bebop::Encode(inventory);
   Check(encoded.has_value());
@@ -172,12 +181,13 @@ void CheckNestedAndEmpty() {
 }
 
 void CheckUnions() {
+  const std::array raw{std::byte{0}, std::byte{0xff}};
   const std::array events{
       game::Event::FromMoved({.id = 33, .position = {1, 2, 3}}),
       game::Event::FromBounce({.velocity = {3, 2, 1}}),
       game::Event::FromPrompt({.text = "prompt"}),
-      game::Event{.value = bebop::UnknownUnion{.discriminator = 200,
-                      .payload = {std::byte{0}, std::byte{0xff}}}},
+      game::Event{
+          .value = bebop::UnknownUnion{.discriminator = 200, .payload = raw}},
   };
   for (const auto& event : events) {
     auto encoded = bebop::Encode(event);
@@ -194,7 +204,7 @@ void CheckUnions() {
       } else if (value.index() == 4) {
         Check(std::get<4>(value).text() == "prompt");
       } else {
-        const auto& unknown = std::get<bebop::UnknownUnionRef>(value);
+        const auto& unknown = std::get<bebop::UnknownUnion>(value);
         Check(unknown.discriminator == 200 && unknown.payload.size() == 2);
       }
     });

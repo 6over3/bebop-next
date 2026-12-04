@@ -43,3 +43,15 @@ mut struct MapCollections {
     fixed: map[uint32, uint64];
     variable: map[string, string];
 }
+
+message TimedReadings {
+    captured(1): timestamp;
+    samples(2): timestamp[];
+    deadlines(3): map[uint32, timestamp];
+}
+
+mut struct ViewNames {
+    items: string[];
+    items_index: uint32;
+    items_index_field: uint32;
+}

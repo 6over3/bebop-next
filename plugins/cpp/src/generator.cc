@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -416,22 +417,21 @@ class Generator {
     AnalyzeRecursion();
   }
 
-  void Generate(bebop::CodeGeneratorResponse& response) {
-    response.files.emplace();
+  void Generate(std::vector<bebop::GeneratedFile>& files,
+      std::deque<std::string>& output) {
     std::set<std::string> filenames;
     for (const auto& schema : descriptor::Items(request_.schemas)) {
       if (!Selected(std::addressof(schema)) ||
           !HasCode(std::addressof(schema))) {
         continue;
       }
-      const auto filename =
-          HeaderName(Text(descriptor::TextValue(schema.path)));
+      auto filename = HeaderName(descriptor::TextValue(schema.path));
       if (!filenames.insert(filename).second) {
         throw std::runtime_error("C++ output filename collision: " + filename);
       }
-      auto content = GenerateSchema(std::addressof(schema));
-      response.files->push_back(bebop::GeneratedFile{
-          .name = filename, .content = std::move(content)});
+      files.push_back(bebop::GeneratedFile{
+          .name = output.emplace_back(std::move(filename)),
+          .content = output.emplace_back(GenerateSchema(std::addressof(schema)))});
     }
   }
 
@@ -449,27 +449,8 @@ class Generator {
     return Namespace(descriptor::TextValue(schema->package), SnakeCase);
   }
 
-  std::string FamilyNamespace(Schema schema) const {
-    std::string name = SchemaNamespace(schema);
-    if (pmr_) {
-      if (!name.empty()) {
-        name += "::";
-      }
-      name += "pmr";
-    }
-    return name;
-  }
-
-  std::string Qualified(Definition definition) const {
-    const auto& info = Info(definition);
-    if (!pmr_ || !IsRecord(definition)) {
-      return info.qualified;
-    }
-    std::string name = "::" + FamilyNamespace(info.schema) + "::";
-    if (info.parent != nullptr) {
-      name += "internal::";
-    }
-    return name + info.name;
+  const std::string& Qualified(Definition definition) const {
+    return Info(definition).qualified;
   }
 
   std::string QualifiedType(Definition definition, bool borrowed) const {
@@ -594,20 +575,25 @@ class Generator {
 
   bool Selected(Schema schema) const {
     const auto files = descriptor::Items(request_.files_to_generate);
-    const std::string path = Text(descriptor::TextValue(schema->path));
+    const auto path = descriptor::TextValue(schema->path);
     if (files.empty()) {
       return true;
     }
     for (const auto& requested : files) {
-      if (path == requested || path.ends_with('/' + requested) ||
-          requested.ends_with('/' + path)) {
+      if (MatchesPath(path, requested) || MatchesPath(requested, path)) {
         return true;
       }
     }
     return false;
   }
 
-  static std::string HeaderName(const std::string& path) {
+  static bool MatchesPath(std::string_view path, std::string_view suffix) {
+    return path == suffix ||
+           (path.size() > suffix.size() && path.ends_with(suffix) &&
+               path[path.size() - suffix.size() - 1] == '/');
+  }
+
+  static std::string HeaderName(std::string_view path) {
     return std::filesystem::path(path).stem().string() + ".bb.hpp";
   }
 
@@ -631,43 +617,36 @@ class Generator {
     std::map<std::string, bool> names;
     RegisterGeneratedName(names, "::bebop::internal", true);
     RegisterGeneratedName(names, "::bebop::reflection", true);
-    for (bool resource_family : {false, true}) {
-      if (resource_family && !options_.emit_pmr) {
-        break;
+    for (const auto& entry : definitions_) {
+      const auto& info = entry.second;
+      const auto kind = descriptor::Kind(info.definition);
+      if (kind == DefinitionKind::kService ||
+          kind == DefinitionKind::kDecorator) {
+        continue;
       }
-      pmr_ = resource_family;
-      for (const auto& entry : definitions_) {
-        const auto& info = entry.second;
-        const auto kind = descriptor::Kind(info.definition);
-        if (kind == DefinitionKind::kService ||
-            kind == DefinitionKind::kDecorator) {
-          continue;
+      std::string scope = "::";
+      const auto name_space = SchemaNamespace(info.schema);
+      if (!name_space.empty()) {
+        scope += name_space + "::";
+      }
+      if (info.parent != nullptr) {
+        scope += "internal::";
+      }
+      std::string name = scope;
+      if (kind == DefinitionKind::kConst) {
+        name += 'k';
+      }
+      name += info.name;
+      RegisterGeneratedName(names, name);
+      if (IsRecord(info.definition)) {
+        if (options_.emit_ref) {
+          RegisterGeneratedName(names, name + "Ref");
         }
-        std::string scope = "::";
-        const auto name_space = FamilyNamespace(info.schema);
-        if (!name_space.empty()) {
-          scope += name_space + "::";
-        }
-        if (info.parent != nullptr) {
-          scope += "internal::";
-        }
-        std::string name = scope;
-        if (kind == DefinitionKind::kConst) {
-          name += 'k';
-        }
-        name += info.name;
-        RegisterGeneratedName(names, name);
-        if (IsRecord(info.definition)) {
-          if (options_.emit_ref) {
-            RegisterGeneratedName(names, name + "Ref");
-          }
-          if (options_.emit_view) {
-            RegisterGeneratedName(names, name + "View");
-          }
+        if (options_.emit_view) {
+          RegisterGeneratedName(names, name + "View");
         }
       }
     }
-    pmr_ = false;
   }
 
   const DefinitionInfo& Info(Definition definition) const {
@@ -693,17 +672,11 @@ class Generator {
         "float",
         "double",
         "::bebop::BFloat16",
-        "std::string",
+        "std::string_view",
         "::bebop::Uuid",
         "::bebop::Timestamp",
         "::bebop::Duration"};
     if (kind > TypeKind::kUnknown && kind <= TypeKind::kDuration) {
-      if (kind == TypeKind::kString && borrowed) {
-        return "std::string_view";
-      }
-      if (kind == TypeKind::kString && pmr_) {
-        return "std::pmr::string";
-      }
       return std::string(scalar[static_cast<std::size_t>(kind)]);
     }
     if (kind == TypeKind::kDefined) {
@@ -722,7 +695,12 @@ class Generator {
       return name;
     }
     if (kind == TypeKind::kArray || kind == TypeKind::kFixedArray) {
-      const auto element = TypeName(descriptor::Element(type), map_kind);
+      const auto element_type = descriptor::Element(type);
+      if (kind == TypeKind::kArray &&
+          descriptor::Kind(element_type) == TypeKind::kByte) {
+        return "::bebop::Bytes";
+      }
+      const auto element = TypeName(element_type, map_kind);
       if (borrowed) {
         std::string name = "std::span<const " + element;
         if (kind == TypeKind::kFixedArray) {
@@ -731,37 +709,22 @@ class Generator {
         return name + ">";
       }
       if (kind == TypeKind::kArray) {
-        if (pmr_) {
-          return "std::pmr::vector<" + element + ">";
-        }
-        return "std::vector<" + element + ">";
+        return "::bebop::Array<" + element + ">";
       }
       return "std::array<" + element + ", " +
              std::to_string(type->fixed_array_size.value_or(0)) + ">";
     }
     if (kind == TypeKind::kMap) {
-      const auto key = TypeName(type->map_key.get(), map_kind, borrowed);
-      const auto value = TypeName(type->map_value.get(), map_kind);
+      const auto key = TypeName(type->map_key, map_kind, borrowed);
+      const auto value = TypeName(type->map_value, map_kind);
       if (borrowed) {
         return "::bebop::MapRef<" + key + ", " + value + ">";
       }
-      if (map_kind == "unordered_map") {
-        if (pmr_) {
-          return "std::pmr::unordered_map<" + key + ", " + value +
-                 ", ::bebop::Hash<" + key + ">>";
-        }
-        return "std::unordered_map<" + key + ", " + value + ", ::bebop::Hash<" +
-               key + ">>";
+      std::string arguments = key + ", " + value;
+      if (map_kind != "unordered_map") {
+        arguments += ", ::bebop::MapOrder::kSorted";
       }
-      if (pmr_) {
-        if (map_kind == "flat_map") {
-          return "std::flat_map<" + key + ", " + value + ", std::less<" + key +
-                 ">, std::pmr::vector<" + key + ">, std::pmr::vector<" + value +
-                 ">>";
-        }
-        return "std::pmr::map<" + key + ", " + value + ">";
-      }
-      return "std::" + std::string(map_kind) + "<" + key + ", " + value + ">";
+      return "::bebop::Map<" + arguments + ">";
     }
     throw std::runtime_error("Unsupported C++ type");
   }
@@ -770,11 +733,7 @@ class Generator {
     std::string type =
         TypeName(descriptor::Pointer(field->type), MapKind(field), borrowed);
     if (RecursiveField(field) && !borrowed) {
-      if (pmr_) {
-        return "std::unique_ptr<" + type + ", ::bebop::ResourceDeleter<" +
-               type + ">>";
-      }
-      return "std::unique_ptr<" + type + '>';
+      return "const " + type + '*';
     }
     if (RecursiveField(field) && borrowed) {
       if (descriptor::Kind(descriptor::Pointer(field->type)) ==
@@ -816,7 +775,7 @@ class Generator {
         Dependencies(descriptor::Element(type), definitions);
         break;
       case TypeKind::kMap:
-        Dependencies(type->map_value.get(), definitions);
+        Dependencies(type->map_value, definitions);
         break;
       case TypeKind::kDefined: {
         const auto definition =
@@ -936,7 +895,7 @@ class Generator {
       case TypeKind::kFixedArray:
         return ContainsRecursion(descriptor::Element(type), visited);
       case TypeKind::kMap:
-        return ContainsRecursion(type->map_value.get(), visited);
+        return ContainsRecursion(type->map_value, visited);
       case TypeKind::kDefined:
         return ContainsRecursion(
             definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
@@ -988,8 +947,8 @@ class Generator {
         VisitType(descriptor::Element(type), schema, owner, states, ordered);
         break;
       case TypeKind::kMap:
-        VisitType(type->map_key.get(), schema, owner, states, ordered);
-        VisitType(type->map_value.get(), schema, owner, states, ordered);
+        VisitType(type->map_key, schema, owner, states, ordered);
+        VisitType(type->map_value, schema, owner, states, ordered);
         break;
       case TypeKind::kDefined: {
         const auto& info =
@@ -1053,13 +1012,6 @@ class Generator {
     std::unordered_map<Definition, std::vector<Field>> storage;
   };
 
-  LayoutCache& Layouts() const {
-    if (pmr_) {
-      return pmr_layouts_;
-    }
-    return owning_layouts_;
-  }
-
   std::size_t TypeAlignment(Type type, std::string_view map_kind) const {
     switch (descriptor::Kind(type)) {
       case TypeKind::kBool:
@@ -1086,31 +1038,13 @@ class Generator {
       case TypeKind::kUint128:
         return 16;
       case TypeKind::kString:
-        if (pmr_) {
-          return alignof(std::pmr::string);
-        }
-        return alignof(std::string);
+        return alignof(std::string_view);
       case TypeKind::kArray:
-        if (pmr_) {
-          return alignof(std::pmr::vector<int>);
-        }
-        return alignof(std::vector<int>);
+        return alignof(bebop::Array<int>);
       case TypeKind::kFixedArray:
         return TypeAlignment(descriptor::Element(type), map_kind);
       case TypeKind::kMap:
-        if (map_kind == "map") {
-          if (pmr_) {
-            return alignof(std::pmr::map<int, int>);
-          }
-          return alignof(std::map<int, int>);
-        }
-        if (map_kind == "flat_map") {
-          return alignof(std::vector<int>);
-        }
-        if (pmr_) {
-          return alignof(std::pmr::unordered_map<int, int>);
-        }
-        return alignof(std::unordered_map<int, int>);
+        return alignof(bebop::Map<int, int>);
       case TypeKind::kDefined:
         return DefinitionAlignment(
             definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
@@ -1121,7 +1055,7 @@ class Generator {
   }
 
   std::size_t DefinitionAlignment(Definition definition) const {
-    auto& cache = Layouts().definitions;
+    auto& cache = layouts_.definitions;
     if (const auto found = cache.find(definition); found != cache.end()) {
       return found->second;
     }
@@ -1137,9 +1071,6 @@ class Generator {
       }
     } else if (descriptor::Kind(definition) == DefinitionKind::kUnion) {
       alignment = alignof(bebop::UnknownUnion);
-      if (pmr_) {
-        alignment = alignof(bebop::PmrUnknownUnion);
-      }
       for (const auto& branch : descriptor::Branches(definition)) {
         alignment = std::max(alignment,
             DefinitionAlignment(BranchInfo(std::addressof(branch)).definition));
@@ -1154,7 +1085,7 @@ class Generator {
   }
 
   std::size_t FieldAlignment(Field field) const {
-    auto& cache = Layouts().fields;
+    auto& cache = layouts_.fields;
     if (const auto found = cache.find(field); found != cache.end()) {
       return found->second;
     }
@@ -1172,7 +1103,7 @@ class Generator {
     if (borrowed) {
       return Fields(definition);
     }
-    auto& cache = Layouts().storage;
+    auto& cache = layouts_.storage;
     if (const auto found = cache.find(definition); found != cache.end()) {
       return found->second;
     }
@@ -1232,9 +1163,6 @@ class Generator {
         reserved.insert("fields_");
         reserved.insert(FieldsTypeName(definition));
       }
-      if (pmr_) {
-        reserved.insert("allocator_type");
-      }
       for (const auto& child : descriptor::Items(definition->nested)) {
         const auto nested = std::addressof(child);
         const auto name = DefinitionName(nested);
@@ -1260,7 +1188,8 @@ class Generator {
             std::format("C++ field name collision: {}", name));
       }
       out.Documentation(descriptor::TextValue(field->documentation));
-      bool requires_value = !borrowed && RecursiveStorage(field);
+      bool requires_value =
+          !borrowed && !RecursiveField(field) && RecursiveStorage(field);
       if (borrowed && field->index.value_or(0) == 0) {
         requires_value = BorrowedNeedsValue(descriptor::Pointer(field->type));
       }
@@ -1309,53 +1238,12 @@ class Generator {
         });
   }
 
-  void EmitSpecialMemberDeclarations(
-      Output& out, std::string_view name, bool copyable = false) const {
-    out.Declaration("{}()", name);
-    out.Declaration("{}({}&&) noexcept", name, name);
-    if (pmr_) {
-      out.Declaration("{}& operator=({}&&)", name, name);
-    } else {
-      out.Declaration("{}& operator=({}&&) noexcept", name, name);
-    }
-    if (copyable) {
-      out.Declaration("{}(const {}&)", name, name);
-      out.Declaration("{}& operator=(const {}&)", name, name);
-    } else {
-      out.Declaration("{}(const {}&) = delete", name, name);
-      out.Declaration("{}& operator=(const {}&) = delete", name, name);
-    }
-    out.Declaration("~{}()", name);
-  }
-
-  void EmitAllocatorDeclarations(Output& out, Definition definition) const {
-    const auto& name = Info(definition).name;
-    out.Line(
-        "using allocator_type = std::pmr::polymorphic_allocator<std::byte>;");
-    out.Declaration("explicit {}(allocator_type allocator)", name);
-    out.Declaration("{}(std::allocator_arg_t, allocator_type allocator)", name);
-    out.Declaration(
-        "{}(std::allocator_arg_t, allocator_type allocator, {}&& other)",
-        name,
-        name);
-    if (!ContainsRecursion(definition)) {
-      out.Declaration(
-          "{}(std::allocator_arg_t, allocator_type allocator, const {}& other)",
-          name,
-          name);
-    }
-  }
-
   void EmitRecord(Output& out, Definition definition) const {
     const auto& info = Info(definition);
     const auto fields_type = FieldsTypeName(definition);
     out.Documentation(descriptor::TextValue(definition->documentation));
     std::string declaration =
         DeprecationPrefix(DeprecatedUsage(definition)) + info.name;
-    if (Recursive(definition)) {
-      declaration += " : private ::bebop::internal::OwnedNode<" +
-                     Qualified(definition) + ">";
-    }
     if (Immutable(definition)) {
       out.Class(declaration, [&] {
         out.Access("public:");
@@ -1370,20 +1258,11 @@ class Generator {
         if (!ContainsRecursion(definition)) {
           EmitEquality(out, info.name);
         }
-        if (Recursive(definition) || pmr_) {
-          EmitSpecialMemberDeclarations(
-              out, info.name, !ContainsRecursion(definition));
-          if (pmr_) {
-            EmitAllocatorDeclarations(out, definition);
-          }
-          out.Declaration("explicit {}({} fields)", info.name, fields_type);
-        } else {
-          out.Declaration("{}() = default", info.name);
-          out.Function("explicit {}({} fields) : fields_(std::move(fields))",
-                 info.name,
-                 fields_type)
-              .Body();
-        }
+        out.Declaration("{}() = default", info.name);
+        out.Function("explicit {}({} fields) : fields_(std::move(fields))",
+               info.name,
+               fields_type)
+            .Body();
         for (Field field : Fields(definition)) {
           const auto name = FieldName(field);
           const auto type = FieldType(field, false);
@@ -1401,10 +1280,6 @@ class Generator {
           out.Line("friend struct ::bebop::internal::ViewIndexEncoding<{}>;",
               Qualified(definition));
         }
-        if (ContainsRecursion(definition)) {
-          out.Line("friend struct ::bebop::internal::OwnershipFields<{}>;",
-              Qualified(definition));
-        }
         if (Recursive(definition)) {
           out.Line("friend struct ::bebop::internal::StructTraversal<{}>;",
               Qualified(definition));
@@ -1412,19 +1287,8 @@ class Generator {
       });
     } else {
       out.Struct(declaration, [&] {
-        if (Recursive(definition)) {
-          out.Line("friend struct ::bebop::internal::OwnershipFields<{}>;",
-              Qualified(definition));
-        }
         EmitAliases(out, definition);
         EmitFields(out, definition, false);
-        if (Recursive(definition) || pmr_) {
-          EmitSpecialMemberDeclarations(
-              out, info.name, !ContainsRecursion(definition));
-          if (pmr_) {
-            EmitAllocatorDeclarations(out, definition);
-          }
-        }
         if (!ContainsRecursion(definition)) {
           EmitFieldEquality(out, definition, info.name);
         }
@@ -1693,6 +1557,9 @@ class Generator {
         const bool fixed = HasFixedWireSize(definition);
         out.Line("static constexpr bool kViewIndexFixed = {};", fixed);
       }
+      if (ScalarRecord(definition)) {
+        EmitScalarRecordCodec(out, definition, borrowed);
+      }
       out.Line();
       out.Declaration(
           "[[nodiscard]] static Result<std::size_t> Size(const {}& "
@@ -1751,7 +1618,11 @@ class Generator {
   void ClearDeprecatedFields(Output& out, Definition definition) const {
     for (Field field : Fields(definition)) {
       if (DeprecatedUsage(field) != nullptr) {
-        out.Line("{}.reset();", Access(definition, field, false));
+        if (RecursiveField(field)) {
+          out.Line("{} = nullptr;", Access(definition, field, false));
+        } else {
+          out.Line("{}.reset();", Access(definition, field, false));
+        }
       }
     }
   }
@@ -1800,6 +1671,106 @@ class Generator {
     out.Line();
   }
 
+  bool ScalarWireType(Type type) const {
+    const auto kind = descriptor::Kind(type);
+    if (kind == TypeKind::kDefined) {
+      const auto definition =
+          definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
+              .definition;
+      return descriptor::Kind(definition) == DefinitionKind::kEnum;
+    }
+    return kind >= TypeKind::kBool && kind <= TypeKind::kBfloat16;
+  }
+
+  static constexpr std::size_t kMaxScalarRun = 128;
+
+  bool ScalarRecord(Definition definition) const {
+    if (descriptor::Kind(definition) != DefinitionKind::kStruct) {
+      return false;
+    }
+    const auto fields = WireFields(definition);
+    return fields.size() > 1 && fields.size() <= kMaxScalarRun &&
+           std::ranges::all_of(fields, [&](Field field) {
+             return ScalarWireType(descriptor::Pointer(field->type));
+           });
+  }
+
+  void EmitScalarRecordCodec(
+      Output& out, Definition definition, bool borrowed) const {
+    const auto type = QualifiedType(definition, borrowed);
+    std::string arguments;
+    for (Field field : WireFields(definition)) {
+      if (!arguments.empty()) {
+        arguments += ", ";
+      }
+      arguments += Access(definition, field, borrowed);
+    }
+    out.Line();
+    out.Line("template <typename T>");
+    out.Function("static auto ScalarFields(T& value) noexcept").Body([&] {
+      out.Return("std::tie({})", arguments);
+    });
+    out.Line();
+    out.Function("static bool TryEncodeRange(Writer& writer, "
+                 "std::span<const {}> values) noexcept", type)
+        .Body([&] {
+          out.Return(
+              "writer.TryWriteScalarRecords<kMinSize>(values, "
+              "ScalarFields<const {}>)", type);
+        });
+  }
+
+  void EmitStructCodecFields(
+      Output& out, Definition definition, bool borrowed, bool decode) const {
+    if (ScalarRecord(definition)) {
+      if (decode) {
+        out.Block("return std::apply([&](auto&... fields)",
+            [&] { out.Return("reader.ReadScalars(fields...)"); },
+            ", ScalarFields(value));");
+      } else {
+        out.Block("return std::apply([&](const auto&... fields)",
+            [&] { out.Return("writer.WriteScalars(fields...)"); },
+            ", ScalarFields(value));");
+      }
+      return;
+    }
+    const auto fields = WireFields(definition);
+    for (std::size_t first = 0; first < fields.size();) {
+      auto end = first;
+      while (end < fields.size() &&
+             end - first < kMaxScalarRun &&
+             ScalarWireType(descriptor::Pointer(fields[end]->type))) {
+        ++end;
+      }
+      const auto result = std::format("result{}", first);
+      if (end - first > 1) {
+        std::string arguments = Access(definition, fields[first], borrowed);
+        for (auto field = first + 1; field < end; ++field) {
+          arguments += ", ";
+          arguments += Access(definition, fields[field], borrowed);
+        }
+        if (decode) {
+          out.Line("auto {} = reader.ReadScalars({});", result, arguments);
+        } else {
+          out.Line("auto {} = writer.WriteScalars({});", result, arguments);
+        }
+        first = end;
+      } else {
+        const auto access = Access(definition, fields[first], borrowed);
+        if (decode) {
+          out.Line("auto {} = {}::Decode(reader, {}, context);",
+              result, FieldCodec(access), access);
+        } else {
+          out.Line("auto {} = {}::Encode(writer, {}, context);",
+              result, FieldCodec(access), access);
+        }
+        ++first;
+      }
+      CheckResult(out, result);
+    }
+    out.Return("{}");
+  }
+
   void EmitEncode(Output& out, Definition definition, bool borrowed) const {
     const auto type = QualifiedType(definition, borrowed);
     const auto fields = WireFields(definition);
@@ -1812,33 +1783,28 @@ class Generator {
            Parameter(std::format("const {}&", type), "value", !fields.empty()))
         .Body([&] {
           Enter(out);
-          if (IsMessage(definition)) {
-            out.Line("const std::size_t start = writer.position();");
-            out.Line("auto prefix = writer.Write(std::uint32_t{0});");
-            CheckResult(out, "prefix");
-            out.Line("std::array<std::uint8_t, {}> tags{{}};", fields.size());
-            out.Line(
-                "std::array<std::uint32_t, {}> offsets{{}};", fields.size());
-            out.Line("std::size_t count = 0;");
+          if (!IsMessage(definition)) {
+            EmitStructCodecFields(out, definition, borrowed, false);
+            return;
           }
+          out.Line("const std::size_t start = writer.position();");
+          out.Line("auto prefix = writer.Write(std::uint32_t{0});");
+          CheckResult(out, "prefix");
+          out.Line("std::array<std::uint8_t, {}> tags{{}};", fields.size());
+          out.Line("std::array<std::uint32_t, {}> offsets{{}};", fields.size());
+          out.Line("std::size_t count = 0;");
           PresentFields(out,
               definition,
               borrowed,
               [&](Field field, const std::string& access, std::size_t index) {
-                if (IsMessage(definition)) {
-                  out.Line(
-                      "const std::size_t offset = writer.position() - start - "
-                      "4;");
-                  out.If("offset > std::numeric_limits<std::uint32_t>::max()",
-                      [&] {
-                        out.Return(
-                            "std::unexpected(Error{ErrorCode::kOverflow, "
-                            "writer.position()})");
-                      });
-                  out.Line("tags[count] = {};", field->index.value_or(0));
-                  out.Line(
-                      "offsets[count++] = static_cast<std::uint32_t>(offset);");
-                }
+                out.Line("const std::size_t offset = writer.position() - start - 4;");
+                out.If("offset > std::numeric_limits<std::uint32_t>::max()", [&] {
+                  out.Return(
+                      "std::unexpected(Error{ErrorCode::kOverflow, "
+                      "writer.position()})");
+                });
+                out.Line("tags[count] = {};", field->index.value_or(0));
+                out.Line("offsets[count++] = static_cast<std::uint32_t>(offset);");
                 const auto result = std::format("result{}", index);
                 out.Line("auto {} = {}::Encode(writer, {}, context);",
                     result,
@@ -1846,13 +1812,9 @@ class Generator {
                     access);
                 CheckResult(out, result);
               });
-          if (IsMessage(definition)) {
-            out.Return(
-                "FinishMessage(writer, start, std::span(tags).first(count), "
-                "std::span(offsets).first(count))");
-          } else {
-            out.Return("{}");
-          }
+          out.Return(
+              "FinishMessage(writer, start, std::span(tags).first(count), "
+              "std::span(offsets).first(count))");
         });
     out.Line();
   }
@@ -1870,55 +1832,47 @@ class Generator {
         .Body([&] {
           Enter(out);
           ClearDeprecatedFields(out, definition);
-          if (IsMessage(definition)) {
-            out.Line("const auto bytes = reader.remaining_bytes();");
-            out.Line("const std::size_t start = reader.absolute_position();");
-            out.Line("auto length = reader.Read<std::uint32_t>();");
-            CheckResult(out, "length");
-            out.Line("auto body = reader.ReadBytes(*length);");
-            CheckResult(out, "body");
-            out.Line(
-                "auto index = MessageIndex::Parse(bytes.first(4 + "
-                "static_cast<std::size_t>(*length)));");
-            out.If("!index", [&] {
-              out.Line("Error error = index.error();");
-              out.Line("error.offset += start;");
-              out.Return("std::unexpected(error)");
-            });
+          if (!IsMessage(definition)) {
+            EmitStructCodecFields(out, definition, false, true);
+            return;
           }
+          out.Line("const auto bytes = reader.remaining_bytes();");
+          out.Line("const std::size_t start = reader.absolute_position();");
+          out.Line("auto length = reader.Read<std::uint32_t>();");
+          CheckResult(out, "length");
+          out.Line("auto body = reader.ReadBytes(*length);");
+          CheckResult(out, "body");
+          out.Line(
+              "auto index = MessageIndex::Parse(bytes.first(4 + "
+              "static_cast<std::size_t>(*length)));");
+          out.If("!index", [&] {
+            out.Line("Error error = index.error();");
+            out.Line("error.offset += start;");
+            out.Return("std::unexpected(error)");
+          });
           std::size_t index = 0;
           for (Field field : fields) {
             const auto access = Access(definition, field, false);
             const auto result = std::format("result{}", index++);
-            if (IsMessage(definition)) {
-              out.Line("{}.reset();", access);
-              out.If(std::format("auto field = index->Field({})",
-                         field->index.value_or(0)),
-                  [&] {
-                    out.Line(
-                        "Reader field_reader(*field, start + "
-                        "static_cast<std::size_t>(field->data() - "
-                        "bytes.data()));");
-                    out.Line("internal::EmplaceDecoded({}, context);", access);
-                    const auto target = '*' + access;
-                    out.Line("auto {} = {}::Decode(field_reader, {}, context);",
-                        result,
-                        FieldCodec(target),
-                        target);
-                    CheckResult(out, result);
-                    out.If("field_reader.remaining() != 0", [&] {
-                      out.Return(
-                          "std::unexpected(Error{ErrorCode::kTrailingData, "
-                          "field_reader.absolute_position()})");
-                    });
+            out.Line("{}.reset();", access);
+            out.If(std::format("auto field = index->Field({})",
+                       field->index.value_or(0)),
+                [&] {
+                  out.Line(
+                      "Reader field_reader(*field, start + "
+                      "static_cast<std::size_t>(field->data() - "
+                      "bytes.data()));");
+                  out.Line("{}.emplace();", access);
+                  const auto target = '*' + access;
+                  out.Line("auto {} = {}::Decode(field_reader, {}, context);",
+                      result, FieldCodec(target), target);
+                  CheckResult(out, result);
+                  out.If("field_reader.remaining() != 0", [&] {
+                    out.Return(
+                        "std::unexpected(Error{ErrorCode::kTrailingData, "
+                        "field_reader.absolute_position()})");
                   });
-            } else {
-              out.Line("auto {} = {}::Decode(reader, {}, context);",
-                  result,
-                  FieldCodec(access),
-                  access);
-              CheckResult(out, result);
-            }
+                });
           }
           out.Return("{}");
         });
@@ -1930,28 +1884,11 @@ class Generator {
     const auto variant = UnionVariantName(definition, borrowed);
     const auto kind_type = UnionKindName(definition, borrowed);
     const auto count = descriptor::Branches(definition).size();
-    std::string unknown = "::bebop::UnknownUnion";
-    if (borrowed) {
-      unknown += "Ref";
-    } else if (pmr_) {
-      unknown = "::bebop::PmrUnknownUnion";
-    }
     out.Documentation(descriptor::TextValue(definition->documentation));
     std::string declaration =
         DeprecationPrefix(DeprecatedUsage(definition)) + name;
-    if (!borrowed && Recursive(definition)) {
-      declaration += " : private ::bebop::internal::OwnedNode<" +
-                     Qualified(definition) + ">";
-    }
     out.Struct(declaration, [&] {
-      if (!borrowed && Recursive(definition)) {
-        out.Line("friend struct ::bebop::internal::OwnershipFields<{}>;",
-            Qualified(definition));
-      }
       std::set<std::string> names{variant, kind_type, name, "value", "kind"};
-      if (pmr_ && !borrowed) {
-        names.insert("allocator_type");
-      }
       for (std::uint32_t index = 0; index < count; ++index) {
         names.insert("From" + BranchName(std::addressof(
                                   descriptor::Branches(definition)[index])));
@@ -1977,21 +1914,9 @@ class Generator {
             BranchName(std::addressof(descriptor::Branches(definition)[i])) +
             ", ";
       }
-      alternatives += unknown;
+      alternatives += "::bebop::UnknownUnion";
       out.Line("using {} = std::variant<{}>;", variant, alternatives);
       out.Line("{} value;", variant);
-      if (!borrowed && (Recursive(definition) || pmr_)) {
-        EmitSpecialMemberDeclarations(
-            out, name, !ContainsRecursion(definition));
-        if (pmr_) {
-          EmitAllocatorDeclarations(out, definition);
-        }
-        out.Declaration("explicit {}({} value)", name, variant);
-        out.Line("template <std::size_t Index, typename... Args>");
-        out.Declaration(
-            "explicit {}(std::in_place_index_t<Index> index, Args&&... args)",
-            name);
-      }
       if (!borrowed && !ContainsRecursion(definition)) {
         EmitEquality(out, name);
       }
@@ -2028,14 +1953,6 @@ class Generator {
         const auto branch_name = BranchName(branch);
         const auto attribute = DeprecationPrefix(DeprecatedUsage(branch));
         out.Line();
-        if (!borrowed && (Recursive(definition) || pmr_)) {
-          out.Declaration("{}static {} From{}({} value)",
-              attribute,
-              name,
-              branch_name,
-              branch_name);
-          continue;
-        }
         out.Function("{}static {} From{}({} value)",
                attribute,
                name,
@@ -2215,10 +2132,7 @@ class Generator {
               const auto branch_type =
                   QualifiedType(BranchInfo(branch).definition, false);
               out.Case(std::to_string(branch->discriminator.value_or(0)), [&] {
-                out.Line(
-                    "auto& branch = "
-                    "internal::EmplaceDecoded<{}>(value.value, context);",
-                    i);
+                out.Line("auto& branch = value.value.emplace<{}>();", i);
                 out.Line(
                     "auto result = Codec<{}>::Decode(*region, branch, "
                     "context);",
@@ -2230,13 +2144,9 @@ class Generator {
             out.Default([&] {
               out.Line("auto consumed = context.Consume(region->remaining());");
               CheckResult(out, "consumed");
-              out.Line(
-                  "auto& unknown = internal::EmplaceDecoded<{}>(value.value, "
-                  "context);",
-                  count);
+              out.Line("auto& unknown = value.value.emplace<{}>();", count);
               out.Line("unknown.discriminator = *tag;");
-              out.Line("const auto bytes = region->remaining_bytes();");
-              out.Line("unknown.payload.assign(bytes.begin(), bytes.end());");
+              out.Line("unknown.payload = region->remaining_bytes();");
               out.Return("{}");
             });
           });
@@ -2468,16 +2378,18 @@ class Generator {
             }
           }
           out.Declaration(
-              "static ::bebop::Result<{}> Parse(std::span<const "
-              "std::byte> encoded, "
-              "::bebop::DecodeOptions options = {{}}, "
-              "std::span<std::size_t> scratch = {{}}) noexcept",
+              "static ::bebop::Result<{}> Parse(::bebop::internal::BorrowedBytes encoded, "
+              "::bebop::DecodeOptions options = {{}}) noexcept",
               name);
           if (definition->view_index_id) {
             out.Declaration(
-                "static ::bebop::Result<{}> Parse(std::span<const "
-                "std::byte> encoded, ::bebop::ViewIndexInput index, "
-                "::bebop::DecodeOptions options = {{}}) noexcept",
+                "static ::bebop::Result<{}> Parse(::bebop::internal::BorrowedBytes "
+                "encoded, ::bebop::IndexInput index) noexcept",
+                name);
+            out.Declaration(
+                "static ::bebop::Result<{}> Parse(::bebop::internal::BorrowedBytes "
+                "encoded, ::bebop::IndexInput index, "
+                "::bebop::DecodeOptions options) noexcept",
                 name);
           }
           out.Declaration(
@@ -2500,7 +2412,7 @@ class Generator {
                   QualifiedView(BranchInfo(branch).definition));
               alternatives += branch_name + ", ";
             }
-            alternatives += "::bebop::UnknownUnionRef";
+            alternatives += "::bebop::UnknownUnion";
             out.Line("using Variant = std::variant<{}>;", alternatives);
             out.Line("using Kind = {}::{};", owner, UnionKindName(definition));
             out.Declaration("Variant value() const noexcept");
@@ -2563,7 +2475,7 @@ class Generator {
               "ViewIndexRef index) noexcept");
           out.Declaration(
               "static Result<void> Push(IndexTraversal& machine, "
-              "std::span<const std::byte> encoded, std::size_t node)");
+              "Reader& reader, std::size_t node)");
         } else {
           out.Line("using Type = {};", QualifiedView(definition));
         }
@@ -2617,11 +2529,11 @@ class Generator {
         const auto owner = Qualified(definition);
         out.Function(
                "inline Result<void> IndexTraits<{}>::Push(IndexTraversal& "
-               "machine, std::span<const std::byte> encoded, std::size_t node)",
+               "machine, Reader& reader, std::size_t node)",
                owner)
             .Body([&] {
               out.Return(
-                  "machine.stack.Push<RecordIndexFrame<{}>>(encoded, node)",
+                  "machine.stack.Push<RecordIndexFrame<{}>>(reader, node)",
                   owner);
             });
         out.Function(
@@ -2639,7 +2551,7 @@ class Generator {
         out.Line();
       }
     });
-    out.Namespace(FamilyNamespace(schema), [&] {
+    out.Namespace(SchemaNamespace(schema), [&] {
       for (Definition definition : records) {
         InDefinitionNamespace(out, definition, [&] {
           const auto owner = Qualified(definition);
@@ -2680,6 +2592,12 @@ class Generator {
             return;
           }
           Enter(out);
+          if (ScalarRecord(definition)) {
+            out.Line("auto encoded = reader.ReadBytes(kFixedSize);");
+            CheckResult(out, "encoded");
+            out.Return("Type(*encoded)");
+            return;
+          }
           out.Line("const auto encoded = reader.remaining_bytes();");
           std::size_t index = 0;
           for (Field field : Fields(definition)) {
@@ -2898,21 +2816,29 @@ class Generator {
         const auto name = Info(definition).name + "View";
         const auto owner = Qualified(definition);
         out.Function(
-               "inline ::bebop::Result<{}> {}::Parse(std::span<const "
-               "std::byte> encoded, "
-               "::bebop::DecodeOptions options, "
-               "std::span<std::size_t> scratch) noexcept",
+               "inline ::bebop::Result<{}> {}::Parse("
+               "::bebop::internal::BorrowedBytes encoded, "
+               "::bebop::DecodeOptions options) noexcept",
                name,
                name)
             .Body([&] {
               out.Return(
-                  "::bebop::ParseView<{}>(encoded, options, scratch)", owner);
+                  "::bebop::ParseView<{}>(encoded, options)", owner);
             });
         out.Line();
         if (definition->view_index_id) {
           out.Function(
-                 "inline ::bebop::Result<{}> {}::Parse(std::span<const "
-                 "std::byte> encoded, ::bebop::ViewIndexInput index, "
+                 "inline ::bebop::Result<{}> {}::Parse("
+                 "::bebop::internal::BorrowedBytes encoded, ::bebop::IndexInput index) noexcept",
+                 name,
+                 name)
+              .Body([&] {
+                out.Return("::bebop::ParseView<{}>(encoded, index)", owner);
+              });
+          out.Line();
+          out.Function(
+                 "inline ::bebop::Result<{}> {}::Parse("
+                 "::bebop::internal::BorrowedBytes encoded, ::bebop::IndexInput index, "
                  "::bebop::DecodeOptions options) noexcept",
                  name,
                  name)
@@ -2968,7 +2894,9 @@ class Generator {
                                 "Variant(std::in_place_index<{}>, "
                                 "::bebop::internal::MakeView<{}>("
                                 "reader.remaining_bytes(), "
-                                "view_index_.Child({}, 0)))",
+                                "view_index_.Child({}, 0, "
+                                "::bebop::internal::ViewIndexBlockKind::"
+                                "kRecords)))",
                                 i,
                                 Qualified(branch_definition),
                                 slot);
@@ -2986,7 +2914,7 @@ class Generator {
                   out.Default([&] {
                     out.Return(
                         "Variant(std::in_place_index<{}>, "
-                        "::bebop::UnknownUnionRef{{tag, "
+                        "::bebop::UnknownUnion{{tag, "
                         "reader.remaining_bytes()}})",
                         descriptor::Branches(definition).size());
                   });
@@ -3050,7 +2978,8 @@ class Generator {
                         std::ranges::find(by_tag, field) - by_tag.begin();
                     out.Return(
                         "::bebop::internal::MakeView<{}>(*bytes, "
-                        "view_index_.Child({}, {}))",
+                        "view_index_.Child({}, {}, "
+                        "::bebop::internal::ViewIndexBlockKind::kRecords))",
                         TypeName(
                             descriptor::Pointer(field->type), MapKind(field)),
                         slot,
@@ -3102,14 +3031,7 @@ class Generator {
       }
       auto emit = [&] {
         if (kind == DefinitionKind::kEnum) {
-          if (pmr_) {
-            out.Line("using {} = {};",
-                Info(definition).name,
-                Info(definition).qualified);
-            out.Line();
-          } else {
-            EmitEnum(out, definition);
-          }
+          EmitEnum(out, definition);
         } else if (kind == DefinitionKind::kConst) {
           EmitConstant(out, definition);
         } else {
@@ -3154,259 +3076,6 @@ class Generator {
       if (options_.emit_ref) {
         EmitCodecDeclaration(out, definition, true);
       }
-    }
-  }
-
-  enum class Construction {
-    kDefault,
-    kCopy,
-    kMove,
-  };
-
-  std::string AllocatedExpression(std::string_view type,
-      std::string_view source,
-      Construction construction) const {
-    std::string expression = "::bebop::internal::AllocatedValue<" +
-                             std::string(type) + ">::Make(allocator";
-    if (construction != Construction::kDefault) {
-      expression += ", ";
-      if (construction == Construction::kMove) {
-        expression += "std::move(" + std::string(source) + ')';
-      } else {
-        expression += source;
-      }
-    }
-    return expression + ')';
-  }
-
-  std::vector<std::string> AllocatorInitializers(
-      Definition definition, Construction construction) const {
-    if (descriptor::Kind(definition) == DefinitionKind::kUnion) {
-      return {
-          "value(" +
-          AllocatedExpression("decltype(value)", "other.value", construction) +
-          ')'};
-    }
-    const auto fields = StorageFields(definition);
-    if (fields.empty()) {
-      return {};
-    }
-    std::vector<std::string> result;
-    std::string aggregate;
-    if (Immutable(definition)) {
-      aggregate = "fields_{";
-    }
-    bool first = true;
-    for (Field field : fields) {
-      if (!first && Immutable(definition)) {
-        aggregate += ", ";
-      }
-      first = false;
-      const auto name = FieldName(field);
-      std::string member = name;
-      if (Immutable(definition)) {
-        member = "fields_." + name;
-      }
-      std::string type_member = member;
-      if (member == "allocator" || member == "other") {
-        type_member = "this->" + member;
-      }
-      const auto expression = AllocatedExpression(
-          "decltype(" + type_member + ')', "other." + member, construction);
-      if (Immutable(definition)) {
-        aggregate += '.' + name + " = " + expression;
-      } else {
-        result.push_back(name + '(' + expression + ')');
-      }
-    }
-    if (Immutable(definition)) {
-      result.push_back(aggregate + '}');
-    }
-    return result;
-  }
-
-  void EmitAllocatorConstructors(Output& out, Definition definition) const {
-    const auto& name = Info(definition).name;
-    out.Function("inline {}::{}() : {}(std::allocator_arg, allocator_type{{}})",
-           name,
-           name,
-           name)
-        .Body();
-    out.Function(
-           "inline {}::{}(allocator_type allocator) : {}(std::allocator_arg, "
-           "allocator)",
-           name,
-           name,
-           name)
-        .Body();
-    const auto fields = StorageFields(definition);
-    std::string allocator_parameter = "allocator_type allocator";
-    std::string source_name = " other";
-    if (fields.empty() &&
-        descriptor::Kind(definition) != DefinitionKind::kUnion) {
-      allocator_parameter = "allocator_type";
-      source_name.clear();
-    }
-    out.Function("inline {}::{}(std::allocator_arg_t, {})",
-           name,
-           name,
-           allocator_parameter)
-        .Initializers(AllocatorInitializers(definition, Construction::kDefault))
-        .Body();
-    auto move_constructor =
-        out.Function("inline {}::{}(std::allocator_arg_t, {}, {}&&{})",
-            name,
-            name,
-            allocator_parameter,
-            name,
-            source_name);
-    if (Recursive(definition)) {
-      std::move(move_constructor)
-          .Initializers({name + "(std::allocator_arg, allocator)"})
-          .Body([&] {
-            out.Line("::bebop::internal::MoveOwned(*this, other, allocator);");
-          });
-    } else {
-      std::move(move_constructor)
-          .Initializers(AllocatorInitializers(definition, Construction::kMove))
-          .Body();
-    }
-    if (!ContainsRecursion(definition)) {
-      out.Function("inline {}::{}(std::allocator_arg_t, {}, const {}&{})",
-             name,
-             name,
-             allocator_parameter,
-             name,
-             source_name)
-          .Initializers(AllocatorInitializers(definition, Construction::kCopy))
-          .Body();
-    }
-  }
-
-  void EmitSpecialMembers(
-      Output& out, const std::vector<Definition>& records) const {
-    for (Definition definition : records) {
-      if (!Recursive(definition) && !pmr_) {
-        continue;
-      }
-      InDefinitionNamespace(out, definition, [&] {
-        const auto& name = Info(definition).name;
-        if (pmr_) {
-          EmitAllocatorConstructors(out, definition);
-        } else {
-          out.Declaration("inline {}::{}() = default", name, name);
-        }
-        out.Declaration(
-            "inline {}::{}({}&&) noexcept = default", name, name, name);
-        if (pmr_) {
-          out.Declaration(
-              "inline {}& {}::operator=({}&&) = default", name, name, name);
-          if (!ContainsRecursion(definition)) {
-            out.Declaration(
-                "inline {}::{}(const {}&) = default", name, name, name);
-            out.Declaration("inline {}& {}::operator=(const {}&) = default",
-                name,
-                name,
-                name);
-          }
-        } else {
-          out.Declaration("inline {}& {}::operator=({}&&) noexcept = default",
-              name,
-              name,
-              name);
-        }
-        if (Recursive(definition)) {
-          out.Function("inline {}::~{}()", name, name).Body([&] {
-            out.Line("::bebop::internal::DestroyOwned(*this);");
-          });
-        } else {
-          out.Declaration("inline {}::~{}() = default", name, name);
-        }
-        if (Immutable(definition)) {
-          out.Function("inline {}::{}({} fields) : fields_(std::move(fields))",
-                 name,
-                 name,
-                 FieldsTypeName(definition))
-              .Body();
-        }
-        if (descriptor::Kind(definition) == DefinitionKind::kUnion) {
-          const auto variant = UnionVariantName(definition);
-          out.Function("inline {}::{}({} value) : value(std::move(value))",
-                 name,
-                 name,
-                 variant)
-              .Body();
-          out.Line("template <std::size_t Index, typename... Args>");
-          out.Function(
-                 "inline {}::{}(std::in_place_index_t<Index> index, "
-                 "Args&&... args) : value(index, std::forward<Args>(args)...)",
-                 name,
-                 name)
-              .Body();
-          for (std::uint32_t index = 0;
-              index < descriptor::Branches(definition).size();
-              ++index) {
-            const auto branch = BranchName(
-                std::addressof(descriptor::Branches(definition)[index]));
-            out.Function(
-                   "inline {} {}::From{}({} value)", name, name, branch, branch)
-                .Body([&] {
-                  out.Return("{}(std::in_place_index<{}>, std::move(value))",
-                      name,
-                      index);
-                });
-          }
-        }
-        out.Line();
-      });
-    }
-  }
-
-  void EmitOwnershipMetadata(
-      Output& out, const std::vector<Definition>& records) const {
-    for (Definition definition : records) {
-      if (!ContainsRecursion(definition)) {
-        continue;
-      }
-      const auto type = Qualified(definition);
-      out.Line("template <>");
-      out.Struct(std::format("OwnershipFields<{}>", type), [&] {
-        out.Line("static constexpr bool kNode = {};", Recursive(definition));
-        if (Recursive(definition)) {
-          out.Function("static OwnershipNode& Node({}& value) noexcept", type)
-              .Body([&] {
-                out.Return("value");
-              });
-          out.Function("static {}& Value(OwnershipNode& node) noexcept", type)
-              .Body([&] {
-                out.Return("static_cast<{}&>(node)", type);
-              });
-        }
-        out.Block(
-            "static constexpr auto kFields = std::tuple",
-            [&] {
-              if (descriptor::Kind(definition) == DefinitionKind::kUnion) {
-                out.Line("TraversalField<0, &{}::value>{{}},", type);
-              } else {
-                for (Field field : Fields(definition)) {
-                  if (Immutable(definition)) {
-                    out.Block(
-                        "TraversalField<0, [](auto& value) -> auto&",
-                        [&] {
-                          out.Return("value.fields_.{}", FieldName(field));
-                        },
-                        ">{},");
-                  } else {
-                    out.Line("TraversalField<0, &{}::{}>{{}},",
-                        type,
-                        FieldName(field));
-                  }
-                }
-              }
-            },
-            ";");
-      });
-      out.Line();
     }
   }
 
@@ -3595,7 +3264,7 @@ class Generator {
   }
 
   enum class ReflectionTarget {
-    kOwner,
+    kRecord,
     kRef,
     kView,
   };
@@ -3622,15 +3291,12 @@ class Generator {
 
   std::vector<ReflectionTarget> ReflectionTargets(Definition definition) const {
     if (descriptor::Kind(definition) == DefinitionKind::kEnum) {
-      if (pmr_) {
-        return {};
-      }
-      return {ReflectionTarget::kOwner};
+      return {ReflectionTarget::kRecord};
     }
     if (!IsRecord(definition)) {
       return {};
     }
-    std::vector<ReflectionTarget> targets{ReflectionTarget::kOwner};
+    std::vector<ReflectionTarget> targets{ReflectionTarget::kRecord};
     if (options_.emit_ref) {
       targets.push_back(ReflectionTarget::kRef);
     }
@@ -4033,14 +3699,11 @@ class Generator {
           if (descriptor::IsFlags(definition)) {
             out.Line(".is_flags = true,");
           }
-          if (target != ReflectionTarget::kOwner) {
+          if (IsRecord(definition)) {
             out.Line(".is_borrowed = true,");
           }
           if (target == ReflectionTarget::kView) {
             out.Line(".is_view = true,");
-          }
-          if (pmr_) {
-            out.Line(".is_pmr = true,");
           }
           if (kind == DefinitionKind::kEnum) {
             out.Line(
@@ -4095,8 +3758,8 @@ class Generator {
     std::set<std::string> imports;
     for (const auto& import : descriptor::Items(schema->imports)) {
       for (const auto& dependency : descriptor::Items(request_.schemas)) {
-        const auto path = Text(descriptor::TextValue(dependency.path));
-        if ((path == import || path.ends_with('/' + import)) &&
+        const auto path = descriptor::TextValue(dependency.path);
+        if (MatchesPath(path, import) &&
             HasCode(std::addressof(dependency))) {
           imports.insert(HeaderName(path));
         }
@@ -4114,13 +3777,7 @@ class Generator {
     out.Line("#pragma warning(disable : 4996)");
     out.Line("#endif");
     out.Line();
-    pmr_ = false;
     EmitFamily(out, schema, ordered);
-    if (options_.emit_pmr) {
-      pmr_ = true;
-      EmitFamily(out, schema, ordered);
-      pmr_ = false;
-    }
     out.Line("#if defined(__clang__) || defined(__GNUC__)");
     out.Line("#pragma GCC diagnostic pop");
     out.Line("#elif defined(_MSC_VER)");
@@ -4133,17 +3790,9 @@ class Generator {
       Schema schema,
       const std::vector<Definition>& ordered) const {
     std::vector<Definition> records;
-    out.Namespace(FamilyNamespace(schema), [&] {
+    out.Namespace(SchemaNamespace(schema), [&] {
       EmitForwards(out, ordered);
       EmitDefinitions(out, ordered, records);
-    });
-    out.Line();
-    out.Namespace("bebop::internal", [&] {
-      EmitOwnershipMetadata(out, records);
-    });
-    out.Line();
-    out.Namespace(FamilyNamespace(schema), [&] {
-      EmitSpecialMembers(out, records);
     });
     out.Line();
     out.Namespace("bebop", [&] {
@@ -4180,7 +3829,7 @@ class Generator {
         EmitIndexTraits(out, records);
       });
       out.Line();
-      out.Namespace(FamilyNamespace(schema), [&] {
+      out.Namespace(SchemaNamespace(schema), [&] {
         EmitViewClasses(out, records);
       });
       out.Line();
@@ -4188,7 +3837,7 @@ class Generator {
         EmitViewTraitsDefinitions(out, records);
       });
       out.Line();
-      out.Namespace(FamilyNamespace(schema), [&] {
+      out.Namespace(SchemaNamespace(schema), [&] {
         EmitViewAccessors(out, records);
       });
       EmitIndexDefinitions(out, schema, records);
@@ -4204,13 +3853,11 @@ class Generator {
 
   const bebop::CodeGeneratorRequest& request_;
   bebop::codegen::GeneratorOptions options_;
-  bool pmr_ = false;
   std::unordered_map<std::string, DefinitionInfo> definitions_;
   std::unordered_map<Field, Definition> field_owners_;
   std::unordered_map<Definition, std::size_t> components_;
   std::set<Definition> recursive_definitions_;
-  mutable LayoutCache owning_layouts_;
-  mutable LayoutCache pmr_layouts_;
+  mutable LayoutCache layouts_;
 };
 
 int Run() {
@@ -4235,16 +3882,32 @@ int Run() {
   std::vector<std::byte> traversal(128 * 1024);
   const bebop::DecodeOptions limits{
       .max_depth = 512, .traversal_scratch = traversal};
-  auto request = bebop::Decode<bebop::CodeGeneratorRequest>(input, limits);
+  std::vector<std::byte> memory(input.size());
+  auto request = [&] {
+    for (;;) {
+      bebop::Arena arena(memory);
+      auto result = bebop::Decode<bebop::CodeGeneratorRequest>(input, arena, limits);
+      if (result || result.error().code != bebop::ErrorCode::kBufferTooSmall ||
+          memory.size() > memory.max_size() / 2) {
+        return result;
+      }
+      memory.resize(memory.size() * 2);
+    }
+  }();
   if (!request) {
     throw std::runtime_error("Invalid plugin request");
   }
+  std::deque<std::string> output;
+  std::vector<bebop::GeneratedFile> files;
+  std::string error_message;
   bebop::CodeGeneratorResponse response;
   try {
-    Generator(*request).Generate(response);
+    Generator(*request).Generate(files, output);
+    response.files = files;
   } catch (const std::exception& error) {
     response.files.reset();
-    response.error = error.what();
+    error_message = error.what();
+    response.error = error_message;
   }
   auto encoded = bebop::Encode(response, std::allocator<std::byte>{}, limits);
   if (!encoded) {

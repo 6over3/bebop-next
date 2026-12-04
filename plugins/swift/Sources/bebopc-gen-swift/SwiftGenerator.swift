@@ -231,7 +231,7 @@ func fixedArrayEncodeLines(
             "    var \(innerContainer) = \(container).nestedUnkeyedContainer()",
         ] + innerLines.map { "    " + $0 } + ["}"]
     }
-    if CollectionConformance.containsFixedArray(elem) {
+    if CollectionConformance.requiresCustomCoding(elem) {
         let encoder = "_encoder\(depth)"
         return [
             "for \(idx) in 0..<\(size) {",
@@ -259,7 +259,7 @@ func fixedArrayDecodeExpr(
         )
         return "\(fullType) { _ in var \(innerContainer) = try \(container).nestedUnkeyedContainer(); return try \(innerExpr) }"
     }
-    if CollectionConformance.containsFixedArray(elem) {
+    if CollectionConformance.requiresCustomCoding(elem) {
         let decoder = "_decoder\(depth)"
         let expression = try CollectionConformance.decodeExpression(type: elem, decoder: decoder, depth: depth + 1)
             .replacingOccurrences(of: "\n", with: "\n    ")

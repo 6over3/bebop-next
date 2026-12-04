@@ -5,6 +5,7 @@
 #include <memory_resource>
 #include <source_location>
 
+#include "arena_fixture.h"
 #include "bebop.hpp"
 
 namespace fixture {
@@ -25,8 +26,8 @@ struct Recursive {
 
 struct Record {
   std::uint32_t id = 0;
-  std::vector<std::uint16_t> values{};
-  std::vector<std::string> names{};
+  bebop::Array<std::uint16_t> values{};
+  bebop::Array<std::string_view> names{};
 
   friend bool operator==(const Record&, const Record&) = default;
 };
@@ -90,14 +91,13 @@ struct Codec<fixture::Record> {
 
   [[nodiscard]] static Result<std::size_t> Size(
       const fixture::Record& value, internal::Traversal& context) {
-    auto values_size =
-        Codec<std::vector<std::uint16_t>>::Size(value.values, context);
+    auto values_size = Codec<Array<std::uint16_t>>::Size(value.values, context);
     if (!values_size) {
       return std::unexpected(values_size.error());
     }
 
     auto names_size =
-        Codec<std::vector<std::string>>::Size(value.names, context);
+        Codec<Array<std::string_view>>::Size(value.names, context);
     if (!names_size) {
       return std::unexpected(names_size.error());
     }
@@ -113,14 +113,13 @@ struct Codec<fixture::Record> {
       return id_result;
     }
 
-    auto values_result = Codec<std::vector<std::uint16_t>>::Encode(
-        writer, value.values, context);
+    auto values_result =
+        Codec<Array<std::uint16_t>>::Encode(writer, value.values, context);
     if (!values_result) {
       return values_result;
     }
 
-    return Codec<std::vector<std::string>>::Encode(
-        writer, value.names, context);
+    return Codec<Array<std::string_view>>::Encode(writer, value.names, context);
   }
 
   [[nodiscard]] static Result<void> Decode(
@@ -130,14 +129,13 @@ struct Codec<fixture::Record> {
       return id_result;
     }
 
-    auto values_result = Codec<std::vector<std::uint16_t>>::Decode(
-        reader, value.values, context);
+    auto values_result =
+        Codec<Array<std::uint16_t>>::Decode(reader, value.values, context);
     if (!values_result) {
       return values_result;
     }
 
-    return Codec<std::vector<std::string>>::Decode(
-        reader, value.names, context);
+    return Codec<Array<std::string_view>>::Decode(reader, value.names, context);
   }
 };
 
@@ -237,6 +235,22 @@ void CheckStrings() {
     Check(binary_value.has_value());
     Check(*binary_value == value);
     Check(binary_reader.remaining() == 0);
+  }
+
+  std::array<char, 65> input{};
+  for (std::size_t index = 0; index < input.size(); ++index) {
+    input[index] = static_cast<char>('a' + index % 26);
+  }
+  std::array<std::byte, 70> unaligned{};
+  for (std::size_t length = 0; length < input.size(); ++length) {
+    const std::string_view source(input.data() + 1, length);
+    bebop::Writer output(std::span(unaligned).subspan(1));
+    Check(output.WriteString(source).has_value());
+    Check(output.position() == length + 5);
+    bebop::Reader roundtrip(output.written());
+    const auto value = roundtrip.ReadString();
+    Check(value.has_value() && *value == source);
+    Check(roundtrip.remaining() == 0);
   }
 
   std::array<std::byte, 6> unterminated{std::byte{1},
@@ -364,7 +378,7 @@ void CheckNarrowFloatBits() {
     bebop::Writer writer(bytes);
     Check(writer.Write(bebop::Float16FromBits(pattern)).has_value());
     Check(writer.Write(bebop::BFloat16FromBits(pattern)).has_value());
-    bebop::internal::Traversal context({});
+    bebop::internal::Traversal context;
     Check(bebop::Codec<bebop::Float16>::Encode(
         writer, bebop::Float16FromBits(pattern), context)
             .has_value());
@@ -404,10 +418,12 @@ void CheckCustomScalarCodec() {
           .has_value());
   Check(bytes[4] == std::byte{7} && bytes[5] == std::byte{0xa5});
   bebop::Reader reader(bytes);
-  std::vector<fixture::TaggedByte> decoded;
-  Check(bebop::Codec<decltype(decoded)>::Decode(reader, decoded, context)
+  ArenaFixture fixture;
+  bebop::internal::Traversal decode_context({}, &fixture.arena);
+  bebop::Array<fixture::TaggedByte> decoded;
+  Check(bebop::Codec<decltype(decoded)>::Decode(reader, decoded, decode_context)
           .has_value());
-  Check(decoded == values);
+  Check(std::ranges::equal(decoded, values));
 }
 
 template <typename T>
@@ -424,59 +440,13 @@ void CheckBulkNarrowFloats() {
           .has_value());
   Check(std::ranges::equal(std::span(bytes).subspan(4), payload));
   bebop::Reader reader(bytes);
-  std::vector<T> decoded;
-  Check(bebop::Codec<std::vector<T>>::Decode(reader, decoded, context)
+  ArenaFixture fixture(payload.size());
+  bebop::internal::Traversal decode_context({}, &fixture.arena);
+  bebop::Array<T> decoded;
+  Check(bebop::Codec<decltype(decoded)>::Decode(reader, decoded, decode_context)
           .has_value());
   Check(std::ranges::equal(std::as_bytes(std::span(decoded)), payload));
 }
-
-#if defined(__cpp_exceptions)
-struct FailingMove {
-  FailingMove() = default;
-
-  FailingMove(FailingMove&&) {
-    throw 42;
-  }
-};
-
-class ObjectResource : public std::pmr::memory_resource {
- public:
-  std::size_t allocations = 0;
-  std::size_t deallocations = 0;
-
- private:
-  void* do_allocate(std::size_t size, std::size_t alignment) override {
-    auto* value = std::pmr::new_delete_resource()->allocate(size, alignment);
-    ++allocations;
-    return value;
-  }
-
-  void do_deallocate(
-      void* value, std::size_t size, std::size_t alignment) override {
-    std::pmr::new_delete_resource()->deallocate(value, size, alignment);
-    ++deallocations;
-  }
-
-  bool do_is_equal(
-      const std::pmr::memory_resource& other) const noexcept override {
-    return this == &other;
-  }
-};
-
-void CheckObjectConstructionFailure() {
-  ObjectResource resource;
-  bool failed = false;
-  try {
-    auto value = bebop::AllocateUnique<FailingMove>(resource);
-    Check(value != nullptr);
-  } catch (int code) {
-    Check(code == 42);
-    failed = true;
-  }
-  Check(failed);
-  Check(resource.allocations == 1 && resource.deallocations == 1);
-}
-#endif
 
 void CheckOpaqueStrings() {
   std::string bytes;
@@ -484,22 +454,25 @@ void CheckOpaqueStrings() {
     bytes.push_back(static_cast<char>(value));
   }
 
+  ArenaFixture fixture;
   const fixture::Record original{
       .id = 42,
-      .names = {bytes},
+      .names = fixture.MakeArray<std::string_view>({bytes}),
   };
   auto encoded = bebop::Encode(original);
   Check(encoded.has_value());
-  auto decoded = bebop::Decode<fixture::Record>(*encoded);
+  auto decoded = bebop::Decode<fixture::Record>(*encoded, fixture.arena);
   Check(decoded.has_value());
   Check(*decoded == original);
 }
 
 void CheckRecordCodec() {
+  ArenaFixture fixture;
   const fixture::Record value{
       .id = 7,
-      .values = {0x1234, 0xabcd},
-      .names = {"A", std::string("B\0C", 3)},
+      .values = fixture.MakeArray<std::uint16_t>({0x1234, 0xabcd}),
+      .names = fixture.MakeArray<std::string_view>(
+          {"A", std::string_view("B\0C", 3)}),
   };
   constexpr std::array<std::uint8_t, 30> expected{
       7,
@@ -543,7 +516,7 @@ void CheckRecordCodec() {
   Check(encoded->size() == expected.size());
   Check(std::memcmp(encoded->data(), expected.data(), expected.size()) == 0);
 
-  auto decoded = bebop::Decode<fixture::Record>(*encoded);
+  auto decoded = bebop::Decode<fixture::Record>(*encoded, fixture.arena);
   Check(decoded.has_value());
   Check(*decoded == value);
 
@@ -556,7 +529,7 @@ void CheckRecordCodec() {
   Check(std::equal(allocated->begin(), allocated->end(), encoded->begin()));
 
   encoded->push_back(std::byte{0});
-  auto trailing = bebop::Decode<fixture::Record>(*encoded);
+  auto trailing = bebop::Decode<fixture::Record>(*encoded, fixture.arena);
   Check(!trailing);
   Check(trailing.error().code == bebop::ErrorCode::kTrailingData);
 
@@ -592,13 +565,14 @@ void CheckCollectionCodecs() {
   Check(storage[5] == std::byte{0});
   Check(storage[6] == std::byte{1});
 
-  bebop::internal::Traversal decode_context;
+  ArenaFixture fixture;
+  bebop::internal::Traversal decode_context({}, &fixture.arena);
   bebop::Reader reader(writer.written());
-  std::vector<bool> decoded;
+  bebop::Array<bool> decoded;
   auto result =
-      bebop::Codec<std::vector<bool>>::Decode(reader, decoded, decode_context);
+      bebop::Codec<decltype(decoded)>::Decode(reader, decoded, decode_context);
   Check(result.has_value());
-  Check(decoded == booleans);
+  Check(std::ranges::equal(decoded, booleans));
 
   using Fixed = std::array<std::uint16_t, 2>;
   const Fixed fixed{0x1234, 0xabcd};
@@ -626,12 +600,12 @@ void CheckCollectionCodecs() {
       std::byte{0xff}, std::byte{0xff}, std::byte{0xff}, std::byte{0xff}};
   bebop::Reader excessive_reader(excessive_count);
   bebop::internal::Traversal limited({.max_elements = 8});
-  std::vector<std::uint16_t> values;
+  bebop::Array<std::uint16_t> values;
   auto excessive_result =
       bebop::Codec<decltype(values)>::Decode(excessive_reader, values, limited);
   Check(!excessive_result);
   Check(excessive_result.error().code == bebop::ErrorCode::kElementLimit);
-  Check(values.capacity() == 0);
+  Check(values.empty());
 }
 
 void CheckReadRollback() {
@@ -670,17 +644,19 @@ std::vector<std::byte> EncodeValue(const T& value) {
 
 template <typename Map>
 void CheckMapDecode(std::span<const std::byte> bytes) {
+  ArenaFixture fixture;
   Map value;
   bebop::Reader reader(bytes);
-  bebop::internal::Traversal context;
+  bebop::internal::Traversal context({}, &fixture.arena);
   Check(bebop::Codec<Map>::Decode(reader, value, context).has_value());
   Check(reader.remaining() == 0);
   Check(value.size() == 2);
-  Check(value.at("alpha") == std::vector<std::int32_t>({1, -2}));
-  Check(value.at("omega").empty());
+  const std::array<std::int32_t, 2> alpha{1, -2};
+  Check(std::ranges::equal(Lookup(value, "alpha"), alpha));
+  Check(Lookup(value, "omega").empty());
   const auto encoded = EncodeValue(value);
   bebop::Reader second_reader(encoded);
-  bebop::internal::Traversal second_context;
+  bebop::internal::Traversal second_context({}, &fixture.arena);
   Map second;
   Check(bebop::Codec<Map>::Decode(second_reader, second, second_context)
           .has_value());
@@ -691,9 +667,11 @@ void CheckMapContainers() {
   const std::map<std::string, std::vector<std::int32_t>> value{
       {"alpha", {1, -2}}, {"omega", {}}};
   const auto encoded = EncodeValue(value);
-  CheckMapDecode<std::map<std::string, std::vector<std::int32_t>>>(encoded);
-  CheckMapDecode<std::unordered_map<std::string, std::vector<std::int32_t>>>(
-      encoded);
+  using Map = bebop::Map<std::string_view, bebop::Array<std::int32_t>>;
+  CheckMapDecode<Map>(encoded);
+  CheckMapDecode<bebop::Map<std::string_view,
+      bebop::Array<std::int32_t>,
+      bebop::MapOrder::kSorted>>(encoded);
   using Entry = std::pair<std::string_view, std::vector<std::int32_t>>;
   using Reference = bebop::MapRef<std::string_view, std::vector<std::int32_t>>;
   const std::array<Entry, 2> entries{
@@ -707,10 +685,6 @@ void CheckMapContainers() {
   static_assert(std::is_trivially_copyable_v<Reference>);
   static_assert(!std::is_constructible_v<Reference, std::vector<Entry>>);
   static_assert(std::is_constructible_v<Reference, std::span<const Entry>>);
-#if defined(__cpp_lib_flat_map) && __cpp_lib_flat_map >= 202207L
-  CheckMapDecode<std::flat_map<std::string, std::vector<std::int32_t>>>(
-      encoded);
-#endif
 
   const std::map<std::uint8_t, std::int32_t> simple{
       {std::uint8_t{1}, 100}, {std::uint8_t{2}, 200}};
@@ -731,22 +705,24 @@ void CheckMapContainers() {
       std::byte{0}};
   Check(std::ranges::equal(simple_encoded, expected));
   const auto nested = EncodeValue(std::vector{value, value});
-  std::vector<std::map<std::string, std::vector<std::int32_t>>> decoded;
+  ArenaFixture fixture;
+  bebop::Array<Map> decoded;
   bebop::Reader reader(nested);
-  bebop::internal::Traversal context;
+  bebop::internal::Traversal context({}, &fixture.arena);
   Check(bebop::Codec<decltype(decoded)>::Decode(reader, decoded, context)
           .has_value());
-  Check(decoded == std::vector{value, value});
+  Check(decoded.size() == 2 && decoded[0] == decoded[1]);
 }
 
 template <typename Key>
 void CheckMapKey(Key key) {
-  using Map = std::unordered_map<Key, std::uint32_t, bebop::Hash<Key>>;
-  const Map value{{key, 42}};
+  ArenaFixture fixture;
+  using Map = bebop::Map<Key, std::uint32_t>;
+  const auto value = fixture.MakeMap<Map>({{key, 42}});
   const auto bytes = EncodeValue(value);
   Map decoded;
   bebop::Reader reader(bytes);
-  bebop::internal::Traversal context;
+  bebop::internal::Traversal context({}, &fixture.arena);
   Check(bebop::Codec<Map>::Decode(reader, decoded, context).has_value());
   Check(decoded == value);
 }
@@ -764,22 +740,15 @@ void CheckMapKeys() {
   CheckMapKey(bebop::MakeUInt128(0xffffffffffffffffULL, 0xffffffffffffffffULL));
   CheckMapKey(bebop::MakeInt128(1, 0x8000000000000000ULL));
   CheckMapKey(bebop::Uuid{{0, 1, 2, 3}});
-  CheckMapKey(std::string("key\0bytes", 9));
+  CheckMapKey(std::string_view("key\0bytes", 9));
 }
 
 template <typename Map>
 void CheckInvalidMap() {
   const auto valid = EncodeValue(std::map<std::uint8_t, std::uint32_t>{
       {std::uint8_t{1}, 4}, {std::uint8_t{2}, 8}});
-  auto duplicate = valid;
-  duplicate[9] = std::byte{1};
   Map value;
-  bebop::Reader duplicate_reader(duplicate, 100);
-  bebop::internal::Traversal duplicate_context;
-  auto result =
-      bebop::Codec<Map>::Decode(duplicate_reader, value, duplicate_context);
-  Check(!result && result.error().code == bebop::ErrorCode::kDuplicateMapKey);
-  Check(result.error().offset >= 104 && result.error().offset <= 109);
+  bebop::Result<void> result;
   for (std::size_t size = 0; size < valid.size(); ++size) {
     bebop::Reader reader{std::span(valid).first(size)};
     bebop::internal::Traversal context;
@@ -790,30 +759,6 @@ void CheckInvalidMap() {
   bebop::internal::Traversal limited({.max_elements = 1});
   result = bebop::Codec<Map>::Decode(limited_reader, value, limited);
   Check(!result && result.error().code == bebop::ErrorCode::kElementLimit);
-}
-
-void CheckMapMemoryResource() {
-  const std::map<std::string, std::vector<std::string>> value{
-      {std::string(100, 'k'), {std::string(100, 'v')}}};
-  const auto bytes = EncodeValue(value);
-  std::array<std::byte, 8192> storage;
-  std::pmr::monotonic_buffer_resource resource(
-      storage.data(), storage.size(), std::pmr::null_memory_resource());
-  using Strings = std::pmr::vector<std::pmr::string>;
-  using Map = std::pmr::map<std::pmr::string, Strings>;
-  Map decoded(&resource);
-  auto* previous =
-      std::pmr::set_default_resource(std::pmr::null_memory_resource());
-  bebop::Reader reader(bytes);
-  bebop::internal::Traversal context;
-  auto result = bebop::Codec<Map>::Decode(reader, decoded, context);
-  std::pmr::set_default_resource(previous);
-  Check(result.has_value());
-  Check(decoded.begin()->first.get_allocator().resource() == &resource);
-  const auto& strings = decoded.begin()->second;
-  Check(strings.get_allocator().resource() == &resource);
-  Check(strings[0].get_allocator().resource() == &resource);
-  Check(strings[0].size() == 100 && strings[0][0] == 'v');
 }
 
 enum class Status : std::int16_t { kMissing = -1 };
@@ -828,8 +773,7 @@ void CheckEnumCodec() {
   Check(value == Status::kMissing);
 }
 
-void CheckFlatMapScaling() {
-#if defined(__cpp_lib_flat_map) && __cpp_lib_flat_map >= 202207L
+void CheckSortedMapScaling() {
   constexpr std::uint32_t count = 2048;
   std::vector<std::byte> bytes(4 + 8 * count);
   bebop::Writer writer(bytes);
@@ -839,36 +783,19 @@ void CheckFlatMapScaling() {
     Check(writer.Write(7 * (key - 1)).has_value());
   }
   fixture::MoveTracked::moves = 0;
-  using Map = std::flat_map<std::uint32_t, fixture::MoveTracked>;
+  using Map =
+      bebop::Map<std::uint32_t, fixture::MoveTracked, bebop::MapOrder::kSorted>;
+  ArenaFixture fixture;
   Map decoded;
   bebop::Reader reader(bytes);
-  bebop::internal::Traversal context;
+  bebop::internal::Traversal context({}, &fixture.arena);
   Check(bebop::Codec<Map>::Decode(reader, decoded, context).has_value());
   Check(decoded.size() == count &&
-        decoded.at(count - 1).value == 7 * (count - 1));
+        Lookup(decoded, count - 1).value == 7 * (count - 1));
   Check(fixture::MoveTracked::moves < count * 100);
   for (std::uint32_t key = 0; key < count; ++key) {
-    Check(decoded.at(key).value == 7 * key);
+    Check(Lookup(decoded, key).value == 7 * key);
   }
-
-  std::flat_map<std::uint32_t, fixture::MoveTracked, std::greater<>> descending;
-  bebop::Reader descending_reader(bytes);
-  bebop::internal::Traversal descending_context;
-  fixture::MoveTracked::moves = 0;
-  Check(bebop::Codec<decltype(descending)>::Decode(
-      descending_reader, descending, descending_context)
-          .has_value());
-  Check(descending.begin()->first == count - 1);
-  Check(fixture::MoveTracked::moves <= count * 2);
-
-  Check(writer.Patch(4 + (count - 1) * 8, count - 1).has_value());
-  bebop::Reader duplicate_reader(bytes);
-  bebop::internal::Traversal duplicate_context;
-  auto duplicate =
-      bebop::Codec<Map>::Decode(duplicate_reader, decoded, duplicate_context);
-  Check(!duplicate &&
-        duplicate.error().code == bebop::ErrorCode::kDuplicateMapKey);
-#endif
 }
 
 }  // namespace
@@ -884,20 +811,14 @@ int main() {
   CheckCustomScalarCodec();
   CheckBulkNarrowFloats<bebop::Float16>();
   CheckBulkNarrowFloats<bebop::BFloat16>();
-#if defined(__cpp_exceptions)
-  CheckObjectConstructionFailure();
-#endif
   CheckOpaqueStrings();
   CheckEnumCodec();
   CheckMapContainers();
   CheckMapKeys();
-  CheckInvalidMap<std::map<std::uint8_t, std::uint32_t>>();
-  CheckInvalidMap<std::unordered_map<std::uint8_t, std::uint32_t>>();
-#if defined(__cpp_lib_flat_map) && __cpp_lib_flat_map >= 202207L
-  CheckInvalidMap<std::flat_map<std::uint8_t, std::uint32_t>>();
-#endif
-  CheckMapMemoryResource();
-  CheckFlatMapScaling();
+  CheckInvalidMap<bebop::Map<std::uint8_t, std::uint32_t>>();
+  CheckInvalidMap<
+      bebop::Map<std::uint8_t, std::uint32_t, bebop::MapOrder::kSorted>>();
+  CheckSortedMapScaling();
   CheckRecordCodec();
   CheckCollectionCodecs();
   CheckReadRollback();

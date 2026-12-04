@@ -17,6 +17,14 @@ console.log(view.name.string);
 
 Views are immutable and use the input bytes as backing storage. Do not change those bytes while a view is in use. Call `view.decoded()` when you need a normal object.
 
+```ts
+const manifest = AssetManifest.view(payload, { index, mapLookup: "hash" });
+const row = manifest.byPath?.get("trees/oak.mesh");
+```
+
+Hash lookup prepares all maps when the view opens. Omit `index` when you have
+only the payload.
+
 Use `encodeInto` to reuse a writer:
 
 ```ts

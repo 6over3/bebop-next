@@ -103,7 +103,7 @@ export class Value_BoolView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readBool());
     }
-    return readMessageField(this.message, 1, (_r) => _r.readBool());
+    return readMessageField(this.message, 1, (_r) => _r.readBool(), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): Value_BoolView {
@@ -230,7 +230,7 @@ export class Value_NumberView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readFloat64());
     }
-    return readMessageField(this.message, 1, (_r) => _r.readFloat64());
+    return readMessageField(this.message, 1, (_r) => _r.readFloat64(), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): Value_NumberView {
@@ -357,7 +357,7 @@ export class Value_StringView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
     }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView());
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): Value_StringView {
@@ -483,7 +483,7 @@ export class Value_ListView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(ValueView), undefined, (_r) => _r.skipNestedView(ValueView)));
     }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(ValueView), undefined, (_r) => _r.skipNestedView(ValueView)));
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(ValueView), undefined, (_r) => _r.skipNestedView(ValueView)), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): Value_ListView {
@@ -621,7 +621,7 @@ export class Value_MapView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(ValueView), { leafValues: false, stringKeys: true }));
     }
-    return readMessageField(this.message, 1, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(ValueView), { leafValues: false, stringKeys: true }));
+    return readMessageField(this.message, 1, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(ValueView), { leafValues: false, stringKeys: true }), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): Value_MapView {
@@ -1106,7 +1106,7 @@ export class ObjectView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(ValueView), { leafValues: false, stringKeys: true }));
     }
-    return readMessageField(this.message, 1, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(ValueView), { leafValues: false, stringKeys: true }));
+    return readMessageField(this.message, 1, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(ValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(ValueView), { leafValues: false, stringKeys: true }), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): ObjectView {
@@ -1257,7 +1257,7 @@ export class ListView {
     if (this._viewIndex !== undefined) {
       return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(ValueView), undefined, (_r) => _r.skipNestedView(ValueView)));
     }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(ValueView), undefined, (_r) => _r.skipNestedView(ValueView)));
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(ValueView), undefined, (_r) => _r.skipNestedView(ValueView)), this._indexReader);
   }
 
   static readFrom(reader: BebopViewReader): ListView {

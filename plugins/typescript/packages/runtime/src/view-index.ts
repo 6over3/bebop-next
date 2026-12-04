@@ -1,4 +1,5 @@
 import { BebopRuntimeError } from "./error.js";
+import { normalizeUUIDKey, requireUniqueUUIDKeys } from "./uuid.js";
 import type { BebopWriter } from "./wire.js";
 
 /** @internal */
@@ -6,6 +7,8 @@ export const viewIndexNone = 0xffff_ffff;
 
 const headerSize = 28;
 const blockHeaderSize = 9;
+const surrogate = /[\uD800-\uDFFF]/;
+let sortKeyEncoder: TextEncoder | undefined;
 
 /** @internal */
 export type BebopIndexBlock = {
@@ -22,10 +25,12 @@ export class BebopIndexReader {
   private readonly view: DataView;
   readonly payloadData: DataView;
   readonly root: number;
+  readonly mapLookups: Map<number, ReadonlyMap<unknown, number>> | undefined;
+  preparingMaps: boolean;
 
   constructor(
     readonly payload: Uint8Array, index: Uint8Array, schemaId: bigint,
-    public checked: boolean,
+    public checked: boolean, hashMaps = false,
   ) {
     if (index.length < headerSize || index.length > viewIndexNone) malformed();
     this.view = new DataView(index.buffer, index.byteOffset, index.byteLength);
@@ -41,6 +46,10 @@ export class BebopIndexReader {
       if (count === 0 || this.root !== headerSize) malformed();
       this.block(this.root);
     }
+    if (hashMaps) {
+      this.mapLookups = new Map();
+    }
+    this.preparingMaps = hashMaps;
   }
 
   block(offset: number, count?: number, kind?: number): BebopIndexBlock {
@@ -158,6 +167,7 @@ export class BebopIndexWriter {
     leafValues: boolean,
     signedFence?: boolean,
   ): number {
+    if (keyOrder === "uuid") requireUniqueUUIDKeys(values);
     this.payload.writeUint32(values.size);
     if (signedFence !== undefined) {
       const block = this.block(4, Math.ceil(values.size / 8), 4);
@@ -230,6 +240,13 @@ function compare<T extends string | number | bigint | boolean>(a: T, b: T): numb
   return 0;
 }
 
+function compareEntryKeys<K extends string | number | bigint | boolean>(
+  left: readonly [K, unknown],
+  right: readonly [K, unknown],
+): number {
+  return compare(left[0], right[0]);
+}
+
 /** @internal */
 export function compareIndexBytes(a: Uint8Array, b: Uint8Array): number {
   const count = Math.min(a.length, b.length);
@@ -244,20 +261,20 @@ function sortedMapEntries<K extends string | number | bigint | boolean, V>(
   sort: "scalar" | "string" | "uuid",
 ): [K, V][] {
   const entries = Array.from(values);
+  if (entries.length < 2) return entries;
   switch (sort) {
     case "scalar":
-      return entries.sort(([left], [right]) => compare(left, right));
-    case "uuid": {
-      entries.sort(([left], [right]) => compare(String(left).toLowerCase(), String(right).toLowerCase()));
-      for (let i = 1; i < entries.length; i++) {
-        if (String(entries[i - 1]![0]).toLowerCase() === String(entries[i]![0]).toLowerCase()) {
-          throw new BebopRuntimeError("map contains duplicate UUID keys");
-        }
-      }
-      return entries;
-    }
+      return entries.sort(compareEntryKeys);
+    case "uuid":
+      return entries.sort(([left], [right]) =>
+        compare(normalizeUUIDKey(String(left)), normalizeUUIDKey(String(right))),
+      );
     case "string": {
-      const encoder = new TextEncoder();
+      // For strings without surrogate code units, UTF-16 and UTF-8 sort alike.
+      if (entries.every(([key]) => !surrogate.test(String(key)))) {
+        return entries.sort(compareEntryKeys);
+      }
+      const encoder = sortKeyEncoder ??= new TextEncoder();
       const keys = entries.map(([key]) => encoder.encode(String(key)));
       const order = entries.map((_entry, i) => i).sort((a, b) => compareIndexBytes(keys[a]!, keys[b]!));
       for (let i = 1; i < order.length; i++) {

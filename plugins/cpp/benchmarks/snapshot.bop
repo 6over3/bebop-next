@@ -22,3 +22,7 @@ mut struct StringTable {
     names: string[];
     revision: uint32;
 }
+
+struct MapPayload {
+    values: map[uint32, string];
+}

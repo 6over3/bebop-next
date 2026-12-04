@@ -267,9 +267,7 @@ enum GenerateMessage {
         }
 
         if !fieldDecls.isEmpty {
-            if fieldDecls.contains(where: {
-                CollectionConformance.containsFixedArray($0.type) && CollectionConformance.containsStringMap($0.type)
-            }) {
+            if fieldDecls.contains(where: { CollectionConformance.containsStringMap($0.type) }) {
                 body.append(CollectionConformance.dictionaryKey)
             }
             var encCodableBody = ["var container = encoder.container(keyedBy: CodingKeys.self)"]
@@ -284,7 +282,7 @@ enum GenerateMessage {
                     )
                     encCodableBody.append(contentsOf: encLines.map { "    " + $0 })
                     encCodableBody.append("}")
-                } else if CollectionConformance.containsFixedArray(f.type) {
+                } else if CollectionConformance.requiresCustomCoding(f.type) {
                     encCodableBody.append("if let \(f.swiftName) = \(f.swiftName) {")
                     encCodableBody.append(contentsOf: try CollectionConformance.encodeLines(
                         type: f.type, value: f.swiftName,
@@ -315,7 +313,7 @@ enum GenerateMessage {
                     )
                     decCodableBody.append("    \(f.swiftName) = try \(decodeExpr)")
                     decCodableBody.append("}")
-                } else if CollectionConformance.containsFixedArray(f.type) {
+                } else if CollectionConformance.requiresCustomCoding(f.type) {
                     decCodableBody.append("if container.contains(.\(f.swiftName)), try !container.decodeNil(forKey: .\(f.swiftName)) {")
                     let expression = try CollectionConformance.decodeExpression(
                         type: f.type, decoder: "container.superDecoder(forKey: .\(f.swiftName))"
@@ -332,8 +330,14 @@ enum GenerateMessage {
             body.append("\(vis)init(from decoder: Decoder) throws {\n\(decCodableStr)\n}")
         }
 
+        let viewNames = NamingPolicy.viewFieldNames(fieldDecls.map(\.swiftName))
+        let viewFields = zip(fieldDecls, viewNames).map { original, name in
+            var field = original
+            field.swiftName = name
+            return field
+        }
         var viewBody: [String] = ["private let message: BebopMessageView"]
-        for (slot, f) in fieldDecls.enumerated() {
+        for (slot, f) in viewFields.enumerated() {
             let viewType = try TypeMapper.viewType(for: f.type)
             if f.deprecated {
                 viewBody.append("\(f.prefix)\(vis)var \(f.swiftName): \(viewType)? { nil }")
@@ -342,7 +346,10 @@ enum GenerateMessage {
             let readExpr = try TypeMapper.viewReadExpression(for: f.type, reader: "fieldReader")
             var options = ""
             if def.viewIndexId != nil {
-                options = ", slot: \(slot), fields: \(fieldDecls.count)"
+                options = ", slot: \(slot), fields: \(viewFields.count)"
+                if !GenerateViewIndex.hasBlock(f.type) {
+                    options += ", hasChildIndex: false"
+                }
             }
             viewBody.append(
                 """
@@ -364,12 +371,33 @@ enum GenerateMessage {
             "\(vis)init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }"
         )
         if def.viewIndexId != nil {
-            viewBody += GenerateViewIndex.viewInitializers(record: name, visibility: vis)
+            var open = [
+                "let message = try BebopMessageView.open(",
+                "    encoded, index: index, schemaID: \(name).viewIndexID, mapLookup: mapLookup, limits: limits",
+                ")",
+            ]
+            if wireFields.isEmpty {
+                open.append("self = View(indexed: message)")
+            } else {
+                open += [
+                    "if mapLookup == nil, index?.validation != .checked {",
+                    "    self = View(indexed: message)",
+                    "    return",
+                    "}",
+                    "self = try \(name).readView(message)",
+                ]
+            }
+            open += [
+                "if mapLookup == .hash {",
+                "    self.message.finishMapLookups()",
+                "}",
+            ]
+            viewBody += GenerateViewIndex.viewInitializers(record: name, visibility: vis, open: open)
         }
         let indexedInitBody = ["self.message = message"]
         let indexedInitBodyString = indexedInitBody.map { indent($0) }.joined(separator: "\n")
         viewBody.append(
-            "fileprivate init(indexed message: BebopMessageView) {\n\(indexedInitBodyString)\n}"
+            "fileprivate init(indexed message: consuming BebopMessageView) {\n\(indexedInitBodyString)\n}"
         )
         let decodedBody = [
             "try message.encoded.withUnsafeBytes { bytes in",
@@ -382,27 +410,38 @@ enum GenerateMessage {
         body.append("\(vis)struct View: BebopRecordView {\n\(viewBodyString)\n}")
 
         if def.viewIndexId != nil, !wireFields.isEmpty {
-            let validation = try wireFields.map { field in
+            let validation = try viewFields.filter { !$0.deprecated }.map { field in
                 let type = try TypeMapper.viewType(for: field.type)
                 return "let _: \(type)? = try view.\(field.swiftName)"
             }.map { indent($0, 2) }.joined(separator: "\n")
             body.append(
                 """
-                \(vis)static func readView(from reader: inout BebopViewReader) throws -> View {
-                    let message = try reader.readMessageView()
-                    let view = View(indexed: message)
+                \(vis)static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
+                    if nested {
+                        return try reader.readNestedMessageView(readView)
+                    }
+                    return try readView(reader.readMessageView())
+                }
+                """)
+            body.append(
+                """
+                private static func readView(_ message: consuming BebopMessageView) throws -> View {
                     if message.needsViewIndexValidation {
+                        let view = View(indexed: copy message)
                 \(validation)
                         return View(indexed: message.withValidatedViewIndex())
                     }
-                    return view
+                    return View(indexed: message)
                 }
                 """)
         } else {
             body.append(
                 """
-                \(vis)static func readView(from reader: inout BebopViewReader) throws -> View {
-                    try View(indexed: reader.readMessageView())
+                \(vis)static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
+                    if nested {
+                        return try reader.readNestedMessageView { View(indexed: $0) }
+                    }
+                    return try View(indexed: reader.readMessageView())
                 }
                 """)
         }

@@ -72,7 +72,7 @@ enum TypeMapper {
             guard let val = type.mapValue else {
                 throw CodegenError.malformedType("map missing value type")
             }
-            return try "[\(swiftType(for: key)): \(swiftType(for: val))]"
+            return try "[\(mapKeyType(key)): \(swiftType(for: val))]"
         case .defined:
             guard let fqn = type.definedFqn else {
                 throw CodegenError.malformedType("defined type missing fqn")
@@ -81,6 +81,18 @@ enum TypeMapper {
         default:
             throw CodegenError.malformedType("unknown type kind \(kind.rawValue)")
         }
+    }
+
+    static func mapKeyType(_ key: TypeDescriptor) throws -> String {
+        if key.kind == .string { return "BebopStringKey" }
+        return try swiftType(for: key)
+    }
+
+    static func writeMapKey(
+        _ key: TypeDescriptor, value: String, writer: String = "writer"
+    ) throws -> String {
+        if key.kind == .string { return "\(writer).writeStringKey(\(value))" }
+        return try writeExpression(for: key, value: value, writer: writer)
     }
 
     static func readExpression(
@@ -167,11 +179,14 @@ enum TypeMapper {
                 throw CodegenError.malformedType("map missing value type")
             }
             let entryReader = "_entryReader\(depth)"
-            let keyRead = try readExpression(
+            var keyRead = try readExpression(
                 for: mapKey,
                 reader: entryReader,
                 depth: depth + 1
             )
+            if mapKey.kind == .string {
+                keyRead = "BebopStringKey(\(keyRead))"
+            }
             let valueRead = try readExpression(
                 for: mapValue,
                 reader: entryReader,
@@ -281,12 +296,7 @@ enum TypeMapper {
             let entryWriter = "_entryWriter\(depth)"
             let keyValue = "_key\(depth)"
             let mappedValue = "_value\(depth)"
-            let keyWrite = try writeExpression(
-                for: key,
-                value: keyValue,
-                writer: entryWriter,
-                depth: depth + 1
-            )
+            let keyWrite = try writeMapKey(key, value: keyValue, writer: entryWriter)
             let valueWrite = try writeExpression(
                 for: val,
                 value: mappedValue,
@@ -329,7 +339,7 @@ enum TypeMapper {
             guard let key = type.mapKey, let value = type.mapValue else {
                 throw CodegenError.malformedType("map missing key or value type")
             }
-            return try "BebopMapView<\(viewType(for: key)), \(viewType(for: value))>"
+            return try "BebopMapView<\(mapKeyType(key)), \(viewType(for: value))>"
         case .defined:
             guard let fqn = type.definedFqn else {
                 throw CodegenError.malformedType("defined type missing fqn")
@@ -385,8 +395,12 @@ enum TypeMapper {
                     }
                     """
             }
+            var arguments = ""
+            if let validation = viewValidator(for: element, reader: elementReader) {
+                arguments = "(\n\(indent("validating: " + validation))\n)"
+            }
             return """
-                try \(r).readArrayView { \(elementReader) in
+                try \(r).readArrayView\(arguments) { \(elementReader) in
                 \(indent(inner))
                 }
                 """
@@ -410,8 +424,12 @@ enum TypeMapper {
                     }
                     """
             }
+            var arguments = "count: \(count)"
+            if let validation = viewValidator(for: element, reader: elementReader) {
+                arguments = "\n" + indent(arguments + ",\nvalidating: " + validation) + "\n"
+            }
             return """
-                try \(r).readFixedArrayView(count: \(count)) { \(elementReader) in
+                try \(r).readFixedArrayView(\(arguments)) { \(elementReader) in
                 \(indent(inner))
                 }
                 """
@@ -421,11 +439,12 @@ enum TypeMapper {
             }
             let keyReader = "_keyReader\(depth)"
             let valueReader = "_valueReader\(depth)"
-            let keyRead = try viewReadExpression(
-                for: key,
-                reader: keyReader,
-                depth: depth + 1
-            )
+            let keyRead: String
+            if key.kind == .string {
+                keyRead = "try \(keyReader).readStringKey()"
+            } else {
+                keyRead = try viewReadExpression(for: key, reader: keyReader, depth: depth + 1)
+            }
             let valueRead = try viewReadExpression(
                 for: value,
                 reader: valueReader,
@@ -434,7 +453,7 @@ enum TypeMapper {
             let less: String
             switch key.kind {
             case .bool: less = "!$0 && $1"
-            case .string: less = "$0.rawBytes.lexicographicallyPrecedes($1.rawBytes)"
+            case .string: less = "$0 < $1"
             case .uuid: less = "BebopIndexEncoding.uuidLess($0, $1)"
             case .defined: less = "$0.rawValue < $1.rawValue"
             default: less = "$0 < $1"
@@ -444,11 +463,15 @@ enum TypeMapper {
                 let scalar = try packedMapValueClosure(value)
                 geometry = "fences: BebopIndexFences(stride: \(fences.stride), signed: \(fences.signed), key: { \(fences.rawKey("$0")) }\(scalar)),\n    "
             }
+            var validation = ""
+            if let validateValue = viewValidator(for: value, reader: valueReader) {
+                validation = "validatingValue: \(validateValue),\n"
+            }
             return """
                 try \(r).readMapView(
                     orderedBy: { \(less) },
                     \(geometry)leafValues: \(!GenerateViewIndex.hasBlock(value)),
-                    key: { \(keyReader) in
+                \(indent(validation + "key: { \(keyReader) in"))
                 \(indent(keyRead, 2))
                     },
                     value: { \(valueReader) in
@@ -461,10 +484,30 @@ enum TypeMapper {
                 throw CodegenError.malformedType("defined type missing fqn")
             }
             let nestedReader = "_nestedReader\(depth)"
-            return "try \(r).readNested { \(nestedReader) in try \(NamingPolicy.fqnToTypeName(fqn)).readView(from: &\(nestedReader)) }"
+            let name = NamingPolicy.fqnToTypeName(fqn)
+            if SwiftGenerator.definitionMap[fqn]?.messageDef != nil {
+                return "try \(name).readView(from: &\(r), nested: true)"
+            }
+            return "try \(r).readNested { \(nestedReader) in try \(name).readView(from: &\(nestedReader)) }"
         default:
             throw CodegenError.malformedType("unknown type kind \(kind.rawValue)")
         }
+    }
+
+    private static func viewValidator(for element: TypeDescriptor, reader: String) -> String? {
+        guard let name = element.definedFqn,
+              let definition = SwiftGenerator.definitionMap[name],
+              definition.structDef != nil, definition.viewIndexId != nil,
+              !GenerateViewIndex.fixed(definition)
+        else { return nil }
+        let type = NamingPolicy.fqnToTypeName(name)
+        return """
+            { \(reader) in
+                try \(reader).readNested { nested in
+                    try \(type).skipView(from: &nested)
+                }
+            }
+            """
     }
 
     private static func packedMapValueClosure(_ type: TypeDescriptor) throws -> String {
@@ -556,7 +599,12 @@ enum TypeMapper {
             if let kSize = scalarSize(keyKind), let vSize = scalarSize(valKind) {
                 return "(4 + \(value).count * \(kSize + vSize))"
             }
-            let keyExpr = try sizeExpression(for: key, value: "_k")
+            let keyExpr: String
+            if key.kind == .string {
+                keyExpr = "(5 + _k.utf8Count)"
+            } else {
+                keyExpr = try sizeExpression(for: key, value: "_k")
+            }
             let valExpr = try sizeExpression(for: val, value: "_v")
             let kBind = keyExpr.contains("_k") ? "_k" : "_"
             let vBind = valExpr.contains("_v") ? "_v" : "_"

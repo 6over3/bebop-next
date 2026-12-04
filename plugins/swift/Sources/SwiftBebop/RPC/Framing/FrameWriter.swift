@@ -31,7 +31,7 @@ public struct FrameWriter: Sendable {
         try await write(Frame(payload: payload, flags: flags, streamId: streamId).encode(), flags)
     }
 
-    public func trailer(_ metadata: [String: String], streamId: UInt32 = 0) async throws {
+    public func trailer(_ metadata: [BebopStringKey: String], streamId: UInt32 = 0) async throws {
         let flags: FrameFlags = [.endStream, .trailer]
         let payload = TrailingMetadata(metadata: metadata).encode()
         try validatePayload(payload)
@@ -49,7 +49,7 @@ public struct FrameWriter: Sendable {
 
 public extension FrameWriter {
     func writeUnary(
-        _ payload: [UInt8], metadata: [String: String] = [:], streamId: UInt32 = 0
+        _ payload: [UInt8], metadata: [BebopStringKey: String] = [:], streamId: UInt32 = 0
     ) async throws {
         if metadata.isEmpty {
             try await endStream(payload, streamId: streamId)
@@ -62,7 +62,7 @@ public extension FrameWriter {
     /// Send ERROR frame if the stream throws; otherwise send TRAILER or END_STREAM.
     func drainServerStream(
         _ stream: AsyncThrowingStream<StreamElement, Error>,
-        metadata: @Sendable () -> [String: String] = { [:] },
+        metadata: @Sendable () -> [BebopStringKey: String] = { [:] },
         streamId: UInt32 = 0
     ) async throws {
         do {

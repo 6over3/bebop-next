@@ -51,10 +51,8 @@ export function encodeRecord<T, Input, Options extends BebopEncodeOptions | unde
   const writer = outputWriter(options.payload);
   const start = writer.length;
   if (!options.index) {
-    return writer.transaction(() => {
-      codec.writeInto(writer, value);
-      return writer.toArrayView().subarray(start) as BebopEncoding<Options>;
-    });
+    encodeInto(codec, value, writer);
+    return writer.toArrayView().subarray(start) as BebopEncoding<Options>;
   }
 
   const metadata = outputWriter(options.index === true ? undefined : options.index);
@@ -100,9 +98,11 @@ export function encode<T, Input>(codec: BebopCodec<T, Input>, value: Input): Uin
  * reset, or pool reuse of the same writer).
  */
 export function encodeInto<T, Input>(codec: BebopCodec<T, Input>, value: Input, writer: BebopWriter): number {
-  const start = writer.length;
-  codec.writeInto(writer, value);
-  return writer.length - start;
+  return writer.transaction(() => {
+    const start = writer.length;
+    codec.writeInto(writer, value);
+    return writer.length - start;
+  });
 }
 
 export function decode<T, Input>(

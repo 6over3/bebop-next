@@ -22,7 +22,12 @@ for (let i = 0; i < 6; i++) {
   asciiToHex[97 + i] = 10 + i;
 }
 
-const uuidByteOffsets = [0, 2, 4, 6, 9, 11, 14, 16, 19, 21, 24, 26, 28, 30, 32, 34] as const;
+const uuidWordOffsets = [
+  [0, 2, 4, 6],
+  [9, 11, 14, 16],
+  [19, 21, 24, 26],
+  [28, 30, 32, 34],
+] as const;
 
 function uuidByte(value: string, offset: number): number {
   const high = asciiToHex[value.charCodeAt(offset)] ?? -1;
@@ -31,6 +36,25 @@ function uuidByte(value: string, offset: number): number {
     throw new BebopRuntimeError("UUID contains invalid hex");
   }
   return (high << 4) | low;
+}
+
+/** @internal */
+export function normalizeUUIDKey(key: string): string {
+  return key.toLowerCase();
+}
+
+/** @internal */
+export function requireUniqueUUIDKeys(values: ReadonlyMap<unknown, unknown>): void {
+  let aliases: Set<string> | undefined;
+  for (const key of values.keys()) {
+    if (typeof key !== "string") throw new BebopRuntimeError("UUID keys must be strings");
+    const normalized = normalizeUUIDKey(key);
+    if (normalized === key) continue;
+    if (values.has(normalized) || aliases?.has(normalized)) {
+      throw new BebopRuntimeError("map contains duplicate UUID keys");
+    }
+    (aliases ??= new Set()).add(normalized);
+  }
 }
 
 export const BebopUUID = {
@@ -75,8 +99,12 @@ export const BebopUUID = {
       throw new BebopRuntimeError("UUID has invalid delimiter positions");
     }
 
-    for (const offset of uuidByteOffsets) {
-      writer.writeByte(uuidByte(value, offset));
+    for (const [first, second, third, fourth] of uuidWordOffsets) {
+      const word = uuidByte(value, first) |
+        (uuidByte(value, second) << 8) |
+        (uuidByte(value, third) << 16) |
+        (uuidByte(value, fourth) << 24);
+      writer.writeUint32(word >>> 0);
     }
   },
 

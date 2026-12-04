@@ -4,6 +4,7 @@
 #include <source_location>
 #include <type_traits>
 
+#include "arena_fixture.h"
 #include "codegen_all.bb.hpp"
 #include "codegen_base.bb.hpp"
 
@@ -20,9 +21,10 @@ void Check(bool condition,
 
 template <typename T>
 void CheckRoundTrip(const T& value) {
+  ArenaFixture decoded_storage;
   auto encoded = bebop::Encode(value);
   Check(encoded.has_value());
-  auto decoded = bebop::Decode<T>(*encoded);
+  auto decoded = bebop::Decode<T>(*encoded, decoded_storage.arena);
   Check(decoded && *decoded == value);
   auto view = bebop::ParseView<T>(*encoded);
   Check(view.has_value());
@@ -66,6 +68,5 @@ void CheckFixedArrayReferences() {
 int main() {
   CheckRoundTrip(codegen::all::AllScalars{});
   CheckRoundTrip(codegen::all::KitchenSink{});
-  CheckRoundTrip(codegen::all::pmr::KitchenSink{});
   CheckFixedArrayReferences();
 }

@@ -21,7 +21,6 @@ endfunction()
 expect_error("cpp_standard=20" "requires C++23")
 expect_error("emit_ref=invalid" "requires true or false")
 expect_error("emit_view=invalid" "requires true or false")
-expect_error("emit_pmr=invalid" "requires true or false")
 expect_error("emit_reflection=invalid" "requires true or false")
 expect_error("services=client" "services must be none")
 expect_error("not_a_cpp_option=true" "Unknown C++ generator option")
@@ -36,7 +35,7 @@ function(expect_schema_error name source message)
                 -I "${standard_schemas}"
                 "--plugin=cpp=${plugin}"
                 "--cpp_out=${output_dir}/invalid"
-                -D emit_pmr=true --quiet
+                --quiet
         RESULT_VARIABLE result
         OUTPUT_VARIABLE output
         ERROR_VARIABLE error
@@ -47,8 +46,6 @@ function(expect_schema_error name source message)
 endfunction()
 
 expect_schema_error(private_storage "struct Example { fields_: uint32; }"
-    "C.. field name conflicts with a generated member")
-expect_schema_error(allocator_type "message Example { allocator_type(1): uint32; }"
     "C.. field name conflicts with a generated member")
 expect_schema_error(member_case_collision
     "struct Example { healthPoints: uint32; health_points: uint32; }"

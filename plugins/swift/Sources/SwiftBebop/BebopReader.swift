@@ -356,10 +356,9 @@ public struct BebopReader {
         var result = [K: V](minimumCapacity: min(count, remaining))
         for _ in 0 ..< count {
             let (k, v) = try body(&self)
-            guard result.index(forKey: k) == nil else {
+            if result.updateValue(v, forKey: k) != nil {
                 throw BebopDecodingError.duplicateMapKey
             }
-            result[k] = v
         }
         return result
     }

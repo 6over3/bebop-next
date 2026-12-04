@@ -218,30 +218,22 @@ enum class Edition : std::int32_t {
 // array_element.map_value.kind=DEFINED
 // array_element.map_value.defined_fqn="mypackage.Item"
 // ```
-struct TypeDescriptor : private
-    ::bebop::internal::OwnedNode<::bebop::TypeDescriptor> {
-  friend struct ::bebop::internal::OwnershipFields<::bebop::TypeDescriptor>;
+struct TypeDescriptor {
   // Element type when `kind == ARRAY`.
-  std::unique_ptr<::bebop::TypeDescriptor> array_element;
+  const ::bebop::TypeDescriptor* array_element{};
   // Element type when `kind == FIXED_ARRAY`.
-  std::unique_ptr<::bebop::TypeDescriptor> fixed_array_element;
+  const ::bebop::TypeDescriptor* fixed_array_element{};
   // Key type when `kind == MAP`. Must be hashable (bool, integers, string,
   // uuid).
-  std::unique_ptr<::bebop::TypeDescriptor> map_key;
+  const ::bebop::TypeDescriptor* map_key{};
   // Value type when `kind == MAP`.
-  std::unique_ptr<::bebop::TypeDescriptor> map_value;
+  const ::bebop::TypeDescriptor* map_value{};
   // FQN when `kind == DEFINED`. Always fully qualified after linking.
-  std::optional<std::string> defined_fqn{};
+  std::optional<std::string_view> defined_fqn{};
   // Element count when `kind == FIXED_ARRAY`. Range 1-65535.
   std::optional<std::uint32_t> fixed_array_size{};
   // Discriminates which fields below are populated.
   std::optional<::bebop::TypeKind> kind{};
-  TypeDescriptor();
-  TypeDescriptor(TypeDescriptor&&) noexcept;
-  TypeDescriptor& operator=(TypeDescriptor&&) noexcept;
-  TypeDescriptor(const TypeDescriptor&) = delete;
-  TypeDescriptor& operator=(const TypeDescriptor&) = delete;
-  ~TypeDescriptor();
 };
 
 // Magnitude and sign of an integer outside the int64 range.
@@ -282,12 +274,12 @@ struct LiteralValue {
   std::optional<::bebop::IntegerValue> integer_value{};
   std::optional<std::int64_t> int_value{};
   std::optional<double> float_value{};
-  std::optional<std::string> string_value{};
+  std::optional<std::string_view> string_value{};
   // Original source text before `$(...)` expansion. Only set for string
   // literals that contained environment variable references.
-  std::optional<std::string> raw_value{};
+  std::optional<std::string_view> raw_value{};
   // When `kind == BYTES`.
-  std::optional<std::vector<std::uint8_t>> bytes_value{};
+  std::optional<::bebop::Bytes> bytes_value{};
   // When `kind == TIMESTAMP`.
   std::optional<::bebop::Timestamp> timestamp_value{};
   // When `kind == DURATION`.
@@ -304,7 +296,7 @@ class DecoratorArg {
  public:
   struct Fields {
     ::bebop::LiteralValue value{};
-    std::string name{};
+    std::string_view name{};
     friend bool operator==(const Fields&, const Fields&) = default;
   };
 
@@ -313,7 +305,7 @@ class DecoratorArg {
   explicit DecoratorArg(Fields fields) : fields_(std::move(fields)) {
   }
 
-  const std::string& name() const noexcept {
+  const std::string_view& name() const noexcept {
     return fields_.name;
   }
 
@@ -335,12 +327,12 @@ class DecoratorArg {
 // metadata without re-running Lua.
 struct DecoratorUsage {
   // FQN of the decorator definition (e.g., `validators.range`).
-  std::optional<std::string> fqn{};
+  std::optional<std::string_view> fqn{};
   // Arguments passed at the usage site, in declaration order.
-  std::optional<std::vector<::bebop::DecoratorArg>> args{};
+  std::optional<::bebop::Array<::bebop::DecoratorArg>> args{};
   // Results from the decorator's export block.
-  std::optional<std::unordered_map<std::string, ::bebop::LiteralValue,
-      ::bebop::Hash<std::string>>> export_data{};
+  std::optional<::bebop::Map<std::string_view, ::bebop::LiteralValue>>
+      export_data{};
   friend bool operator==(const DecoratorUsage&, const DecoratorUsage&) =
       default;
 };
@@ -352,11 +344,11 @@ struct DecoratorUsage {
 // Struct fields encode in declaration order with no separators. Message
 // fields encode as (tag, value) pairs in any order, terminated by 0.
 struct FieldDescriptor {
-  std::optional<std::string> name{};
+  std::optional<std::string_view> name{};
   // Text from preceding `///` comments in source.
-  std::optional<std::string> documentation{};
+  std::optional<std::string_view> documentation{};
   std::optional<::bebop::TypeDescriptor> type{};
-  std::optional<std::vector<::bebop::DecoratorUsage>> decorators{};
+  std::optional<::bebop::Array<::bebop::DecoratorUsage>> decorators{};
   // Wire tag: 0 for struct fields, 1-255 for message fields.
   std::optional<std::uint32_t> index{};
 };
@@ -366,13 +358,13 @@ struct FieldDescriptor {
 // For signed base types, sign-extend from the base type's bit width.
 // A member with value 0xFFFFFFFFFFFFFFFF in an int8-based enum is -1.
 struct EnumMemberDescriptor {
-  std::optional<std::string> name{};
-  std::optional<std::string> documentation{};
+  std::optional<std::string_view> name{};
+  std::optional<std::string_view> documentation{};
   // Stored unsigned. Reinterpret per the parent enum's `base_type`.
   std::optional<std::uint64_t> value{};
-  std::optional<std::vector<::bebop::DecoratorUsage>> decorators{};
+  std::optional<::bebop::Array<::bebop::DecoratorUsage>> decorators{};
   // Original expression text (e.g., `1 << 3`). Absent for simple literals.
-  std::optional<std::string> value_expr{};
+  std::optional<std::string_view> value_expr{};
   friend bool operator==(const EnumMemberDescriptor&, const
       EnumMemberDescriptor&) = default;
 };
@@ -392,14 +384,14 @@ struct EnumMemberDescriptor {
 // ```
 // Sets `type_ref_fqn = "mypackage.Rect"` and `name = "rect"`.
 struct UnionBranchDescriptor {
-  std::optional<std::string> documentation{};
+  std::optional<std::string_view> documentation{};
   // FQN of inline definition. Mutually exclusive with `type_ref_fqn`.
-  std::optional<std::string> inline_fqn{};
+  std::optional<std::string_view> inline_fqn{};
   // FQN of referenced type. Mutually exclusive with `inline_fqn`.
-  std::optional<std::string> type_ref_fqn{};
+  std::optional<std::string_view> type_ref_fqn{};
   // Branch name for type-reference branches.
-  std::optional<std::string> name{};
-  std::optional<std::vector<::bebop::DecoratorUsage>> decorators{};
+  std::optional<std::string_view> name{};
+  std::optional<::bebop::Array<::bebop::DecoratorUsage>> decorators{};
   // Wire discriminator byte. Range 1-255.
   std::optional<std::uint8_t> discriminator{};
   friend bool operator==(const UnionBranchDescriptor&, const
@@ -410,11 +402,11 @@ struct UnionBranchDescriptor {
 // The `id` is MurmurHash3 of `/ServiceName/MethodName`, computed at compile
 // time. Gives a stable 32-bit routing key without transmitting the full name.
 struct MethodDescriptor {
-  std::optional<std::string> name{};
-  std::optional<std::string> documentation{};
+  std::optional<std::string_view> name{};
+  std::optional<std::string_view> documentation{};
   std::optional<::bebop::TypeDescriptor> request_type{};
   std::optional<::bebop::TypeDescriptor> response_type{};
-  std::optional<std::vector<::bebop::DecoratorUsage>> decorators{};
+  std::optional<::bebop::Array<::bebop::DecoratorUsage>> decorators{};
   // MurmurHash3 of `/ServiceName/MethodName`.
   std::optional<std::uint32_t> id{};
   std::optional<::bebop::MethodType> method_type{};
@@ -426,7 +418,7 @@ struct MethodDescriptor {
 // `BYTE`, `INT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64`.
 // Member values are stored as uint64 and reinterpreted per `base_type`.
 struct EnumDef {
-  std::optional<std::vector<::bebop::EnumMemberDescriptor>> members{};
+  std::optional<::bebop::Array<::bebop::EnumMemberDescriptor>> members{};
   std::optional<::bebop::TypeKind> base_type{};
   // True when `@flags` is applied. Members are bit positions for OR.
   std::optional<bool> is_flags{};
@@ -438,7 +430,7 @@ struct EnumDef {
 // no tags, no length prefix (for fixed-size structs). Variable-size structs
 // get a u32 byte-length prefix.
 struct StructDef {
-  std::optional<std::vector<::bebop::FieldDescriptor>> fields{};
+  std::optional<::bebop::Array<::bebop::FieldDescriptor>> fields{};
   // Total wire bytes when all fields are fixed-size. Zero when any field
   // is variable-size. Generators use this to pre-allocate buffers.
   std::optional<std::uint32_t> fixed_size{};
@@ -450,20 +442,20 @@ struct StructDef {
 // Fields encode as tagged pairs (index, value), terminated by zero byte.
 // Fields can be added or removed without breaking existing decoders.
 struct MessageDef {
-  std::optional<std::vector<::bebop::FieldDescriptor>> fields{};
+  std::optional<::bebop::Array<::bebop::FieldDescriptor>> fields{};
 };
 
 // Union definition body.
 // Wire encoding: u32 byte_length, discriminator byte, branch payload.
 // Decoders read the length to skip unknown discriminators.
 struct UnionDef {
-  std::optional<std::vector<::bebop::UnionBranchDescriptor>> branches{};
+  std::optional<::bebop::Array<::bebop::UnionBranchDescriptor>> branches{};
   friend bool operator==(const UnionDef&, const UnionDef&) = default;
 };
 
 // Service definition body.
 struct ServiceDef {
-  std::optional<std::vector<::bebop::MethodDescriptor>> methods{};
+  std::optional<::bebop::Array<::bebop::MethodDescriptor>> methods{};
 };
 
 // Const definition body.
@@ -491,12 +483,12 @@ struct ConstDef {
 struct DecoratorParamDef {
   // Default value for optional params. Absent for required params.
   std::optional<::bebop::LiteralValue> default_value{};
-  std::optional<std::string> name{};
+  std::optional<std::string_view> name{};
   // Description from the `///` comment preceding this param.
-  std::optional<std::string> description{};
+  std::optional<std::string_view> description{};
   // Allowed-value constraint from `in [...]`. When non-empty, arguments
   // must match one of these values.
-  std::optional<std::vector<::bebop::LiteralValue>> allowed_values{};
+  std::optional<::bebop::Array<::bebop::LiteralValue>> allowed_values{};
   // Must be a scalar TypeKind.
   std::optional<::bebop::TypeKind> type{};
   // True for required (`!`) params, false for optional (`?`).
@@ -509,13 +501,13 @@ struct DecoratorParamDef {
 // Describes the decorator contract: which elements it can target, what
 // parameters it accepts, and optional Lua source for validate/export.
 struct DecoratorDef {
-  std::optional<std::vector<::bebop::DecoratorParamDef>> params{};
+  std::optional<::bebop::Array<::bebop::DecoratorParamDef>> params{};
   // Lua source for validate block. Runs at compile time to reject invalid
   // usages. Absent when the decorator has no validate block.
-  std::optional<std::string> validate_source{};
+  std::optional<std::string_view> validate_source{};
   // Lua source for export block. Produces key-value metadata stored in
   // DecoratorUsage.export_data. Absent when no export block.
-  std::optional<std::string> export_source{};
+  std::optional<std::string_view> export_source{};
   // Bitmask of DecoratorTarget values this decorator may apply to.
   std::optional<::bebop::DecoratorTarget> targets{};
   // When true, the decorator can appear multiple times on the same target.
@@ -531,22 +523,19 @@ struct DecoratorDef {
 // Nested definitions (types declared inside struct/message/union bodies)
 // live in the `nested` array. Inline union branch definitions also appear
 // there. Each nested definition has its own FQN encoding the full path.
-struct DefinitionDescriptor : private
-    ::bebop::internal::OwnedNode<::bebop::DefinitionDescriptor> {
-  friend struct
-      ::bebop::internal::OwnershipFields<::bebop::DefinitionDescriptor>;
+struct DefinitionDescriptor {
   std::optional<::bebop::ConstDef> const_def{};
   // Identifies the resolved wire layout of a struct, message, or union.
   std::optional<::bebop::UInt128> view_index_id{};
   // Simple name as declared in source.
-  std::optional<std::string> name{};
+  std::optional<std::string_view> name{};
   // Fully-qualified name including package and parent scopes.
-  std::optional<std::string> fqn{};
+  std::optional<std::string_view> fqn{};
   // Text from preceding `///` comments in source.
-  std::optional<std::string> documentation{};
-  std::optional<std::vector<::bebop::DecoratorUsage>> decorators{};
+  std::optional<std::string_view> documentation{};
+  std::optional<::bebop::Array<::bebop::DecoratorUsage>> decorators{};
   // Types declared inside this definition's body.
-  std::optional<std::vector<::bebop::DefinitionDescriptor>> nested;
+  std::optional<::bebop::Array<::bebop::DefinitionDescriptor>> nested;
   std::optional<::bebop::EnumDef> enum_def{};
   std::optional<::bebop::StructDef> struct_def{};
   std::optional<::bebop::MessageDef> message_def{};
@@ -555,12 +544,6 @@ struct DefinitionDescriptor : private
   std::optional<::bebop::DecoratorDef> decorator_def{};
   std::optional<::bebop::DefinitionKind> kind{};
   std::optional<::bebop::Visibility> visibility{};
-  DefinitionDescriptor();
-  DefinitionDescriptor(DefinitionDescriptor&&) noexcept;
-  DefinitionDescriptor& operator=(DefinitionDescriptor&&) noexcept;
-  DefinitionDescriptor(const DefinitionDescriptor&) = delete;
-  DefinitionDescriptor& operator=(const DefinitionDescriptor&) = delete;
-  ~DefinitionDescriptor();
 };
 
 // Source location for a descriptor element.
@@ -575,13 +558,13 @@ struct Location {
   // ```
   // Field tags correspond to definition body field indices
   // (StructDef.fields = 1, EnumDef.members = 2, etc.).
-  std::optional<std::vector<std::int32_t>> path{};
+  std::optional<::bebop::Array<std::int32_t>> path{};
   // Comments on adjacent preceding lines with no blank line separation.
-  std::optional<std::string> leading_comments{};
+  std::optional<std::string_view> leading_comments{};
   // Comment on the same line after the element or after an opening brace.
-  std::optional<std::string> trailing_comments{};
+  std::optional<std::string_view> trailing_comments{};
   // Comment groups separated from the element by blank lines.
-  std::optional<std::vector<std::string>> detached_comments{};
+  std::optional<::bebop::Array<std::string_view>> detached_comments{};
   // Source span as `[start_line, start_col, end_line, end_col]`.
   // All values 1-based. Columns count characters, tabs advance to
   // next multiple of 4.
@@ -594,7 +577,7 @@ struct Location {
 // enum members, union branches, and service methods. Not every element
 // has a location.
 struct SourceCodeInfo {
-  std::optional<std::vector<::bebop::Location>> locations{};
+  std::optional<::bebop::Array<::bebop::Location>> locations{};
   friend bool operator==(const SourceCodeInfo&, const SourceCodeInfo&) =
       default;
 };
@@ -605,13 +588,13 @@ struct SourceCodeInfo {
 // Generators can emit types in array order without forward declarations.
 struct SchemaDescriptor {
   // File path as provided to the compiler.
-  std::optional<std::string> path{};
+  std::optional<std::string_view> path{};
   // Package declaration from source. Absent when no package is declared.
-  std::optional<std::string> package{};
+  std::optional<std::string_view> package{};
   // Import paths in source declaration order.
-  std::optional<std::vector<std::string>> imports{};
+  std::optional<::bebop::Array<std::string_view>> imports{};
   // All definitions in topological dependency order.
-  std::optional<std::vector<::bebop::DefinitionDescriptor>> definitions{};
+  std::optional<::bebop::Array<::bebop::DefinitionDescriptor>> definitions{};
   // Source code info. Only present when requested during compilation.
   std::optional<::bebop::SourceCodeInfo> source_code_info{};
   std::optional<::bebop::Edition> edition{};
@@ -623,163 +606,8 @@ struct SchemaDescriptor {
 // Processing schemas[0..N] in order encounters dependencies before
 // they are referenced.
 struct DescriptorSet {
-  std::optional<std::vector<::bebop::SchemaDescriptor>> schemas{};
+  std::optional<::bebop::Array<::bebop::SchemaDescriptor>> schemas{};
 };
-
-}  // namespace bebop
-
-namespace bebop::internal {
-
-template <>
-struct OwnershipFields<::bebop::TypeDescriptor> {
-  static constexpr bool kNode = true;
-  static OwnershipNode& Node(::bebop::TypeDescriptor& value) noexcept {
-    return value;
-  }
-  static ::bebop::TypeDescriptor& Value(OwnershipNode& node) noexcept {
-    return static_cast<::bebop::TypeDescriptor&>(node);
-  }
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::TypeDescriptor::kind>{},
-    TraversalField<0, &::bebop::TypeDescriptor::array_element>{},
-    TraversalField<0, &::bebop::TypeDescriptor::fixed_array_element>{},
-    TraversalField<0, &::bebop::TypeDescriptor::fixed_array_size>{},
-    TraversalField<0, &::bebop::TypeDescriptor::map_key>{},
-    TraversalField<0, &::bebop::TypeDescriptor::map_value>{},
-    TraversalField<0, &::bebop::TypeDescriptor::defined_fqn>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::FieldDescriptor> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::FieldDescriptor::name>{},
-    TraversalField<0, &::bebop::FieldDescriptor::documentation>{},
-    TraversalField<0, &::bebop::FieldDescriptor::type>{},
-    TraversalField<0, &::bebop::FieldDescriptor::index>{},
-    TraversalField<0, &::bebop::FieldDescriptor::decorators>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::MethodDescriptor> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::MethodDescriptor::name>{},
-    TraversalField<0, &::bebop::MethodDescriptor::documentation>{},
-    TraversalField<0, &::bebop::MethodDescriptor::request_type>{},
-    TraversalField<0, &::bebop::MethodDescriptor::response_type>{},
-    TraversalField<0, &::bebop::MethodDescriptor::method_type>{},
-    TraversalField<0, &::bebop::MethodDescriptor::id>{},
-    TraversalField<0, &::bebop::MethodDescriptor::decorators>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::StructDef> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::StructDef::fields>{},
-    TraversalField<0, &::bebop::StructDef::is_mutable>{},
-    TraversalField<0, &::bebop::StructDef::fixed_size>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::MessageDef> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::MessageDef::fields>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::ServiceDef> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::ServiceDef::methods>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::ConstDef> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::ConstDef::type>{},
-    TraversalField<0, &::bebop::ConstDef::value>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::DefinitionDescriptor> {
-  static constexpr bool kNode = true;
-  static OwnershipNode& Node(::bebop::DefinitionDescriptor& value) noexcept {
-    return value;
-  }
-  static ::bebop::DefinitionDescriptor& Value(OwnershipNode& node) noexcept {
-    return static_cast<::bebop::DefinitionDescriptor&>(node);
-  }
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::DefinitionDescriptor::kind>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::name>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::fqn>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::documentation>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::visibility>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::decorators>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::nested>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::enum_def>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::struct_def>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::message_def>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::union_def>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::service_def>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::const_def>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::decorator_def>{},
-    TraversalField<0, &::bebop::DefinitionDescriptor::view_index_id>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::SchemaDescriptor> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::SchemaDescriptor::path>{},
-    TraversalField<0, &::bebop::SchemaDescriptor::package>{},
-    TraversalField<0, &::bebop::SchemaDescriptor::edition>{},
-    TraversalField<0, &::bebop::SchemaDescriptor::imports>{},
-    TraversalField<0, &::bebop::SchemaDescriptor::definitions>{},
-    TraversalField<0, &::bebop::SchemaDescriptor::source_code_info>{},
-  };
-};
-
-template <>
-struct OwnershipFields<::bebop::DescriptorSet> {
-  static constexpr bool kNode = false;
-  static constexpr auto kFields = std::tuple {
-    TraversalField<0, &::bebop::DescriptorSet::schemas>{},
-  };
-};
-
-}  // namespace bebop::internal
-
-namespace bebop {
-
-inline TypeDescriptor::TypeDescriptor() = default;
-inline TypeDescriptor::TypeDescriptor(TypeDescriptor&&) noexcept = default;
-inline TypeDescriptor& TypeDescriptor::operator=(TypeDescriptor&&) noexcept =
-    default;
-inline TypeDescriptor::~TypeDescriptor() {
-  ::bebop::internal::DestroyOwned(*this);
-}
-
-inline DefinitionDescriptor::DefinitionDescriptor() = default;
-inline DefinitionDescriptor::DefinitionDescriptor(DefinitionDescriptor&&)
-    noexcept = default;
-inline DefinitionDescriptor&
-    DefinitionDescriptor::operator=(DefinitionDescriptor&&) noexcept = default;
-inline DefinitionDescriptor::~DefinitionDescriptor() {
-  ::bebop::internal::DestroyOwned(*this);
-}
 
 }  // namespace bebop
 
@@ -808,6 +636,17 @@ struct Codec<::bebop::IntegerValue> {
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x1bc3e7a6895f278a), UINT64_C(0xa9d1beb8400fb252));
   static constexpr bool kViewIndexFixed = true;
+
+  template <typename T>
+  static auto ScalarFields(T& value) noexcept {
+    return std::tie(value.fields_.magnitude, value.fields_.negative);
+  }
+
+  static bool TryEncodeRange(Writer& writer, std::span<const
+      ::bebop::IntegerValue> values) noexcept {
+    return writer.TryWriteScalarRecords<kMinSize>(values, ScalarFields<const
+        ::bebop::IntegerValue>);
+  }
 
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::IntegerValue&
       value, internal::Traversal& context);
@@ -1496,19 +1335,9 @@ inline Result<void> Codec<::bebop::IntegerValue>::Encode(Writer& writer, const
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  auto result0 =
-      Codec<std::remove_cvref_t<decltype(value.fields_.magnitude)>>::Encode(
-      writer, value.fields_.magnitude, context);
-  if (!result0) {
-    return std::unexpected(result0.error());
-  }
-  auto result1 =
-      Codec<std::remove_cvref_t<decltype(value.fields_.negative)>>::Encode(
-      writer, value.fields_.negative, context);
-  if (!result1) {
-    return std::unexpected(result1.error());
-  }
-  return {};
+  return std::apply([&](const auto&... fields) {
+    return writer.WriteScalars(fields...);
+  }, ScalarFields(value));
 }
 
 inline Result<void> Codec<::bebop::IntegerValue>::Decode(Reader& reader,
@@ -1517,19 +1346,9 @@ inline Result<void> Codec<::bebop::IntegerValue>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  auto result0 =
-      Codec<std::remove_cvref_t<decltype(value.fields_.magnitude)>>::Decode(
-      reader, value.fields_.magnitude, context);
-  if (!result0) {
-    return std::unexpected(result0.error());
-  }
-  auto result1 =
-      Codec<std::remove_cvref_t<decltype(value.fields_.negative)>>::Decode(
-      reader, value.fields_.negative, context);
-  if (!result1) {
-    return std::unexpected(result1.error());
-  }
-  return {};
+  return std::apply([&](auto&... fields) {
+    return reader.ReadScalars(fields...);
+  }, ScalarFields(value));
 }
 
 inline Result<std::size_t> Codec<::bebop::LiteralValue>::Size(const
@@ -1897,7 +1716,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.kind, context);
+    value.kind.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.kind)>>::Decode(field_reader,
         *value.kind, context);
@@ -1913,7 +1732,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.bool_value, context);
+    value.bool_value.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.bool_value)>>::Decode(
         field_reader, *value.bool_value, context);
@@ -1929,7 +1748,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.int_value, context);
+    value.int_value.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.int_value)>>::Decode(
         field_reader, *value.int_value, context);
@@ -1945,7 +1764,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.float_value, context);
+    value.float_value.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.float_value)>>::Decode(
         field_reader, *value.float_value, context);
@@ -1961,7 +1780,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.string_value, context);
+    value.string_value.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.string_value)>>::Decode(
         field_reader, *value.string_value, context);
@@ -1977,7 +1796,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(6)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.uuid_value, context);
+    value.uuid_value.emplace();
     auto result5 =
         Codec<std::remove_cvref_t<decltype(*value.uuid_value)>>::Decode(
         field_reader, *value.uuid_value, context);
@@ -1993,7 +1812,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(7)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.raw_value, context);
+    value.raw_value.emplace();
     auto result6 =
         Codec<std::remove_cvref_t<decltype(*value.raw_value)>>::Decode(
         field_reader, *value.raw_value, context);
@@ -2009,7 +1828,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(8)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.bytes_value, context);
+    value.bytes_value.emplace();
     auto result7 =
         Codec<std::remove_cvref_t<decltype(*value.bytes_value)>>::Decode(
         field_reader, *value.bytes_value, context);
@@ -2025,7 +1844,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(9)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.timestamp_value, context);
+    value.timestamp_value.emplace();
     auto result8 =
         Codec<std::remove_cvref_t<decltype(*value.timestamp_value)>>::Decode(
         field_reader, *value.timestamp_value, context);
@@ -2041,7 +1860,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(10)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.duration_value, context);
+    value.duration_value.emplace();
     auto result9 =
         Codec<std::remove_cvref_t<decltype(*value.duration_value)>>::Decode(
         field_reader, *value.duration_value, context);
@@ -2057,7 +1876,7 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (auto field = index->Field(11)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.integer_value, context);
+    value.integer_value.emplace();
     auto result10 =
         Codec<std::remove_cvref_t<decltype(*value.integer_value)>>::Decode(
         field_reader, *value.integer_value, context);
@@ -2287,7 +2106,7 @@ inline Result<void> Codec<::bebop::DecoratorUsage>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.fqn, context);
+    value.fqn.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.fqn)>>::Decode(field_reader,
         *value.fqn, context);
@@ -2303,7 +2122,7 @@ inline Result<void> Codec<::bebop::DecoratorUsage>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.args, context);
+    value.args.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.args)>>::Decode(field_reader,
         *value.args, context);
@@ -2319,7 +2138,7 @@ inline Result<void> Codec<::bebop::DecoratorUsage>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.export_data, context);
+    value.export_data.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.export_data)>>::Decode(
         field_reader, *value.export_data, context);
@@ -2531,7 +2350,7 @@ inline Result<void> Codec<::bebop::FieldDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.name, context);
+    value.name.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
         *value.name, context);
@@ -2547,7 +2366,7 @@ inline Result<void> Codec<::bebop::FieldDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.documentation, context);
+    value.documentation.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
         field_reader, *value.documentation, context);
@@ -2563,7 +2382,7 @@ inline Result<void> Codec<::bebop::FieldDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.type, context);
+    value.type.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.type)>>::Decode(field_reader,
         *value.type, context);
@@ -2579,7 +2398,7 @@ inline Result<void> Codec<::bebop::FieldDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.index, context);
+    value.index.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.index)>>::Decode(field_reader,
          *value.index, context);
@@ -2595,7 +2414,7 @@ inline Result<void> Codec<::bebop::FieldDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.decorators, context);
+    value.decorators.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
         field_reader, *value.decorators, context);
@@ -2809,7 +2628,7 @@ inline Result<void> Codec<::bebop::EnumMemberDescriptor>::Decode(Reader&
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.name, context);
+    value.name.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
         *value.name, context);
@@ -2825,7 +2644,7 @@ inline Result<void> Codec<::bebop::EnumMemberDescriptor>::Decode(Reader&
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.documentation, context);
+    value.documentation.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
         field_reader, *value.documentation, context);
@@ -2841,7 +2660,7 @@ inline Result<void> Codec<::bebop::EnumMemberDescriptor>::Decode(Reader&
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.value, context);
+    value.value.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.value)>>::Decode(field_reader,
          *value.value, context);
@@ -2857,7 +2676,7 @@ inline Result<void> Codec<::bebop::EnumMemberDescriptor>::Decode(Reader&
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.decorators, context);
+    value.decorators.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
         field_reader, *value.decorators, context);
@@ -2873,7 +2692,7 @@ inline Result<void> Codec<::bebop::EnumMemberDescriptor>::Decode(Reader&
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.value_expr, context);
+    value.value_expr.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.value_expr)>>::Decode(
         field_reader, *value.value_expr, context);
@@ -3115,7 +2934,7 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Decode(Reader&
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.discriminator, context);
+    value.discriminator.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.discriminator)>>::Decode(
         field_reader, *value.discriminator, context);
@@ -3131,7 +2950,7 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Decode(Reader&
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.documentation, context);
+    value.documentation.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
         field_reader, *value.documentation, context);
@@ -3147,7 +2966,7 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Decode(Reader&
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.inline_fqn, context);
+    value.inline_fqn.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.inline_fqn)>>::Decode(
         field_reader, *value.inline_fqn, context);
@@ -3163,7 +2982,7 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Decode(Reader&
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.type_ref_fqn, context);
+    value.type_ref_fqn.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.type_ref_fqn)>>::Decode(
         field_reader, *value.type_ref_fqn, context);
@@ -3179,7 +2998,7 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Decode(Reader&
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.name, context);
+    value.name.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
         *value.name, context);
@@ -3195,7 +3014,7 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Decode(Reader&
   if (auto field = index->Field(6)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.decorators, context);
+    value.decorators.emplace();
     auto result5 =
         Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
         field_reader, *value.decorators, context);
@@ -3463,7 +3282,7 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.name, context);
+    value.name.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
         *value.name, context);
@@ -3479,7 +3298,7 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.documentation, context);
+    value.documentation.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
         field_reader, *value.documentation, context);
@@ -3495,7 +3314,7 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.request_type, context);
+    value.request_type.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.request_type)>>::Decode(
         field_reader, *value.request_type, context);
@@ -3511,7 +3330,7 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.response_type, context);
+    value.response_type.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.response_type)>>::Decode(
         field_reader, *value.response_type, context);
@@ -3527,7 +3346,7 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.method_type, context);
+    value.method_type.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.method_type)>>::Decode(
         field_reader, *value.method_type, context);
@@ -3543,7 +3362,7 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(6)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.id, context);
+    value.id.emplace();
     auto result5 =
         Codec<std::remove_cvref_t<decltype(*value.id)>>::Decode(field_reader,
         *value.id, context);
@@ -3559,7 +3378,7 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(7)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.decorators, context);
+    value.decorators.emplace();
     auto result6 =
         Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
         field_reader, *value.decorators, context);
@@ -3715,7 +3534,7 @@ inline Result<void> Codec<::bebop::EnumDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.base_type, context);
+    value.base_type.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.base_type)>>::Decode(
         field_reader, *value.base_type, context);
@@ -3731,7 +3550,7 @@ inline Result<void> Codec<::bebop::EnumDef>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.members, context);
+    value.members.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.members)>>::Decode(
         field_reader, *value.members, context);
@@ -3747,7 +3566,7 @@ inline Result<void> Codec<::bebop::EnumDef>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.is_flags, context);
+    value.is_flags.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.is_flags)>>::Decode(
         field_reader, *value.is_flags, context);
@@ -3903,7 +3722,7 @@ inline Result<void> Codec<::bebop::StructDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.fields, context);
+    value.fields.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.fields)>>::Decode(
         field_reader, *value.fields, context);
@@ -3919,7 +3738,7 @@ inline Result<void> Codec<::bebop::StructDef>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.is_mutable, context);
+    value.is_mutable.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.is_mutable)>>::Decode(
         field_reader, *value.is_mutable, context);
@@ -3935,7 +3754,7 @@ inline Result<void> Codec<::bebop::StructDef>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.fixed_size, context);
+    value.fixed_size.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.fixed_size)>>::Decode(
         field_reader, *value.fixed_size, context);
@@ -4035,7 +3854,7 @@ inline Result<void> Codec<::bebop::MessageDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.fields, context);
+    value.fields.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.fields)>>::Decode(
         field_reader, *value.fields, context);
@@ -4135,7 +3954,7 @@ inline Result<void> Codec<::bebop::UnionDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.branches, context);
+    value.branches.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.branches)>>::Decode(
         field_reader, *value.branches, context);
@@ -4235,7 +4054,7 @@ inline Result<void> Codec<::bebop::ServiceDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.methods, context);
+    value.methods.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.methods)>>::Decode(
         field_reader, *value.methods, context);
@@ -4363,7 +4182,7 @@ inline Result<void> Codec<::bebop::ConstDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.type, context);
+    value.type.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.type)>>::Decode(field_reader,
         *value.type, context);
@@ -4379,7 +4198,7 @@ inline Result<void> Codec<::bebop::ConstDef>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.value, context);
+    value.value.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.value)>>::Decode(field_reader,
          *value.value, context);
@@ -4619,7 +4438,7 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.name, context);
+    value.name.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
         *value.name, context);
@@ -4635,7 +4454,7 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.description, context);
+    value.description.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.description)>>::Decode(
         field_reader, *value.description, context);
@@ -4651,7 +4470,7 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.type, context);
+    value.type.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.type)>>::Decode(field_reader,
         *value.type, context);
@@ -4667,7 +4486,7 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Decode(Reader& reader,
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.required, context);
+    value.required.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.required)>>::Decode(
         field_reader, *value.required, context);
@@ -4683,7 +4502,7 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Decode(Reader& reader,
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.default_value, context);
+    value.default_value.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.default_value)>>::Decode(
         field_reader, *value.default_value, context);
@@ -4699,7 +4518,7 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Decode(Reader& reader,
   if (auto field = index->Field(6)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.allowed_values, context);
+    value.allowed_values.emplace();
     auto result5 =
         Codec<std::remove_cvref_t<decltype(*value.allowed_values)>>::Decode(
         field_reader, *value.allowed_values, context);
@@ -4911,7 +4730,7 @@ inline Result<void> Codec<::bebop::DecoratorDef>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.targets, context);
+    value.targets.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.targets)>>::Decode(
         field_reader, *value.targets, context);
@@ -4927,7 +4746,7 @@ inline Result<void> Codec<::bebop::DecoratorDef>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.allow_multiple, context);
+    value.allow_multiple.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.allow_multiple)>>::Decode(
         field_reader, *value.allow_multiple, context);
@@ -4943,7 +4762,7 @@ inline Result<void> Codec<::bebop::DecoratorDef>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.params, context);
+    value.params.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.params)>>::Decode(
         field_reader, *value.params, context);
@@ -4959,7 +4778,7 @@ inline Result<void> Codec<::bebop::DecoratorDef>::Decode(Reader& reader,
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.validate_source, context);
+    value.validate_source.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.validate_source)>>::Decode(
         field_reader, *value.validate_source, context);
@@ -4975,7 +4794,7 @@ inline Result<void> Codec<::bebop::DecoratorDef>::Decode(Reader& reader,
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.export_source, context);
+    value.export_source.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.export_source)>>::Decode(
         field_reader, *value.export_source, context);
@@ -5204,7 +5023,7 @@ inline Result<void> Codec<::bebop::Location>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.path, context);
+    value.path.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.path)>>::Decode(field_reader,
         *value.path, context);
@@ -5220,7 +5039,7 @@ inline Result<void> Codec<::bebop::Location>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.span, context);
+    value.span.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.span)>>::Decode(field_reader,
         *value.span, context);
@@ -5236,7 +5055,7 @@ inline Result<void> Codec<::bebop::Location>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.leading_comments, context);
+    value.leading_comments.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.leading_comments)>>::Decode(
         field_reader, *value.leading_comments, context);
@@ -5252,7 +5071,7 @@ inline Result<void> Codec<::bebop::Location>::Decode(Reader& reader,
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.trailing_comments, context);
+    value.trailing_comments.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.trailing_comments)>>::Decode(
         field_reader, *value.trailing_comments, context);
@@ -5268,7 +5087,7 @@ inline Result<void> Codec<::bebop::Location>::Decode(Reader& reader,
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.detached_comments, context);
+    value.detached_comments.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.detached_comments)>>::Decode(
         field_reader, *value.detached_comments, context);
@@ -5368,7 +5187,7 @@ inline Result<void> Codec<::bebop::SourceCodeInfo>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.locations, context);
+    value.locations.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.locations)>>::Decode(
         field_reader, *value.locations, context);
@@ -5608,7 +5427,7 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.path, context);
+    value.path.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.path)>>::Decode(field_reader,
         *value.path, context);
@@ -5624,7 +5443,7 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(2)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.package, context);
+    value.package.emplace();
     auto result1 =
         Codec<std::remove_cvref_t<decltype(*value.package)>>::Decode(
         field_reader, *value.package, context);
@@ -5640,7 +5459,7 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(3)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.edition, context);
+    value.edition.emplace();
     auto result2 =
         Codec<std::remove_cvref_t<decltype(*value.edition)>>::Decode(
         field_reader, *value.edition, context);
@@ -5656,7 +5475,7 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(4)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.imports, context);
+    value.imports.emplace();
     auto result3 =
         Codec<std::remove_cvref_t<decltype(*value.imports)>>::Decode(
         field_reader, *value.imports, context);
@@ -5672,7 +5491,7 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(5)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.definitions, context);
+    value.definitions.emplace();
     auto result4 =
         Codec<std::remove_cvref_t<decltype(*value.definitions)>>::Decode(
         field_reader, *value.definitions, context);
@@ -5688,7 +5507,7 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Decode(Reader& reader,
   if (auto field = index->Field(6)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.source_code_info, context);
+    value.source_code_info.emplace();
     auto result5 =
         Codec<std::remove_cvref_t<decltype(*value.source_code_info)>>::Decode(
         field_reader, *value.source_code_info, context);
@@ -5788,7 +5607,7 @@ inline Result<void> Codec<::bebop::DescriptorSet>::Decode(Reader& reader,
   if (auto field = index->Field(1)) {
     Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
         - bytes.data()));
-    internal::EmplaceDecoded(value.schemas, context);
+    value.schemas.emplace();
     auto result0 =
         Codec<std::remove_cvref_t<decltype(*value.schemas)>>::Decode(
         field_reader, *value.schemas, context);

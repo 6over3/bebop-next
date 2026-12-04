@@ -214,23 +214,36 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     @inlinable
     public mutating func writeString(_ value: String) {
         var value = value
-        value.withUTF8 { utf8 in
-            let length = utf8.count
-            precondition(length <= Int(UInt32.max), "string exceeds uint32 length")
-            ensureCapacity(for: 4 + length + 1)
-            storage.storeBytes(
-                of: UInt32(length).littleEndian, toByteOffset: _count, as: UInt32.self
-            )
-            _count &+= 4
-            if length > 0 {
-                (storage + _count).copyMemory(
-                    from: UnsafeRawPointer(utf8.baseAddress!), byteCount: length
-                )
-            }
-            _count &+= length
-            storage.storeBytes(of: 0 as UInt8, toByteOffset: _count, as: UInt8.self)
-            _count &+= 1
+        value.withUTF8 { writeUTF8(UnsafeRawBufferPointer($0)) }
+    }
+
+    /// Writes a map key using its original UTF-8 spelling.
+    @inlinable @inline(__always)
+    public mutating func writeStringKey(_ key: BebopStringKey) {
+        switch key.storage {
+        case .string(let value):
+            writeString(value)
+        case .encoded(let view):
+            view.rawBytes.withUnsafeBytes { writeUTF8($0) }
         }
+    }
+
+    @inlinable
+    @inline(__always)
+    mutating func writeUTF8(_ utf8: UnsafeRawBufferPointer) {
+        let length = utf8.count
+        precondition(length <= Int(UInt32.max), "string exceeds uint32 length")
+        ensureCapacity(for: 4 + length + 1)
+        storage.storeBytes(
+            of: UInt32(length).littleEndian, toByteOffset: _count, as: UInt32.self
+        )
+        _count &+= 4
+        if length > 0 {
+            (storage + _count).copyMemory(from: utf8.baseAddress!, byteCount: length)
+        }
+        _count &+= length
+        storage.storeBytes(of: 0 as UInt8, toByteOffset: _count, as: UInt8.self)
+        _count &+= 1
     }
 
     // MARK: - UUID

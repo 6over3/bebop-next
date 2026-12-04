@@ -95,9 +95,13 @@ describe("view indexes", () => {
     expect(() => open(bad)).toThrow("malformed");
   });
 
-  test("looks up indexed string keys of different lengths", () => {
+  test.each([
+    { label: "BMP keys", extra: ["\ue000"] },
+    { label: "supplementary keys", extra: ["\ue000", "😀"] },
+  ])("sorts and looks up indexed string maps with $label", ({ extra }) => {
     const longKey = "long".repeat(100);
     const values = new Map([["prefix-a", 1], [longKey, 2], ["cat", 3], ["prefix-b", 4]]);
+    for (const key of extra.toReversed()) values.set(key, values.size + 1);
     const payload = new BebopWriter();
     const metadata = new BebopWriter();
     const id = 54n;
@@ -112,6 +116,9 @@ describe("view indexes", () => {
       { leafValues: true, stringKeys: true },
     );
     reader.finishIndexed();
+    expect(Array.from(view, ([key]) => key.string)).toEqual([
+      "cat", longKey, "prefix-a", "prefix-b", ...extra,
+    ]);
     for (const [key, value] of values) expect(view.get(key)).toBe(value);
     expect(view.get("prefix")).toBeUndefined();
     expect(view.get("prefix-c")).toBeUndefined();
@@ -176,62 +183,81 @@ describe("view indexes", () => {
     expect(fixed.get(1)).toBe(9);
   });
 
-  test("indexes map keys without decoding values or changing wire order", () => {
-    const writer = new BebopWriter();
-    writer.writeUint32(256);
-    for (let index = 0; index < 256; index++) {
-      writer.writeString(`key-${index}`);
-      writer.writeString(`value-${index}`);
-    }
+  test("prepares string keys over the same indexed payload without reading values", () => {
+    const payload = new BebopWriter();
+    const metadata = new BebopWriter();
+    const index = new BebopIndexWriter(payload, metadata, 42n);
+    const keys = ["key-127", "key-255", "\ufeffoak", "\ufeff" + "oak".repeat(128), "\ufffd"];
+    const input = new Map(keys.map((key, row) => [key, row]));
+    index.finish(index.map(input, "string", (key) => payload.writeString(key), (value) => {
+      payload.writeUint32(value);
+      return viewIndexNone;
+    }, true));
+
     let decoded = 0;
-    let skipped = 0;
-    const view = new BebopViewReader(writer.toArray()).readMapView(
-      reader => reader.readStringView(),
-      reader => {
-        decoded++;
-        return reader.readString();
-      },
-      reader => reader.skipString(),
-      reader => {
-        skipped++;
-        reader.skipString();
-      },
-    );
-    decoded = 0;
-    skipped = 0;
-    expect(view.get("key-255")).toBe("value-255");
-    expect(decoded).toBe(1);
-    expect(skipped).toBe(255);
-    const storage = new Map<unknown, number>();
-    storage.set("stale", 999);
-    const indexed = view.index(storage);
-    expect(storage.size).toBe(256);
-    expect(storage.has("stale")).toBe(false);
-    decoded = 0;
-    skipped = 0;
-    expect(indexed.get("key-255")).toBe("value-255");
-    expect(indexed.has("key-127")).toBe(true);
-    expect(indexed.has("missing")).toBe(false);
-    expect(indexed.get("missing")).toBeUndefined();
-    expect(decoded).toBe(1);
-    expect(skipped).toBe(0);
-    expect(Array.from(indexed, ([key]) => key.string)).toEqual(
-      Array.from(view, ([key]) => key.string),
-    );
+    const decodeValue = (reader: BebopViewReader) => {
+      decoded++;
+      return reader.readUint32();
+    };
+    for (const validation of ["checked", "trusted"] as const) {
+      const reader = BebopViewReader.indexed(payload.toArrayView(), {
+        index: metadata.toArrayView(),
+        indexValidation: validation,
+        mapLookup: "hash",
+      }, 42n);
+      decoded = 0;
+      const view = reader.readMapView(
+        cursor => cursor.readStringView(), decodeValue, undefined, undefined,
+        { leafValues: true, stringKeys: true },
+      );
+      reader.finishIndexed();
+      if (validation === "trusted") expect(decoded).toBe(0);
+      else expect(decoded).toBe(keys.length);
+      decoded = 0;
+      keys.forEach((key, row) => expect(view.get(key)).toBe(row));
+      expect(view.get("\ud800")).toBe(input.get("\ufffd"));
+      expect(view.has("missing")).toBe(false);
+      expect(view.get("missing")).toBeUndefined();
+      expect(decoded).toBe(keys.length + 1);
+    }
   });
 
-  test("rejects duplicate indexed keys and retains decode limits", () => {
-    const writer = new BebopWriter();
-    writer.writeUint32(2);
-    writer.writeString("duplicate");
-    writer.writeByte(1);
-    writer.writeString("duplicate");
-    writer.writeByte(2);
-    const view = new BebopViewReader(writer.toArray()).readMapView(
-      reader => reader.readStringView(), reader => reader.readByte(),
-    );
-    expect(() => view.index(new Map())).toThrow("duplicate key");
+  test("prepares nested map lookups from a payload alone", () => {
+    const longKey = "\ufeff" + "oak".repeat(128);
+    const payload = new BebopWriter();
+    payload.writeUint32(1);
+    payload.writeString("outer");
+    payload.writeUint32(2);
+    payload.writeString("inside");
+    payload.writeUint32(17);
+    payload.writeString(longKey);
+    payload.writeUint32(19);
 
+    const bytes = payload.toArrayView();
+    const reader = BebopViewReader.indexed(bytes, { mapLookup: "hash" }, 42n);
+    const inner = (nested: BebopViewReader) => nested.readMapView(
+      key => key.readStringView(), value => value.readUint32(),
+      key => key.skipString(), value => { value.skip(4); },
+      { leafValues: true, stringKeys: true },
+    );
+    const outer = reader.readMapView(key => key.readStringView(), inner);
+    reader.finishIndexed();
+    expect(outer.get("outer")?.get("inside")).toBe(17);
+    expect(outer.get("outer")?.get(longKey)).toBe(19);
+    expect(outer.get("outer")?.has("missing")).toBe(false);
+    expect(outer.get("missing")).toBeUndefined();
+
+    const duplicate = new BebopWriter();
+    duplicate.writeUint32(2);
+    for (const value of [17, 19]) {
+      duplicate.writeString(longKey);
+      duplicate.writeUint32(value);
+    }
+    const repeated = BebopViewReader.indexed(duplicate.toArrayView(), { mapLookup: "hash" }, 42n);
+    expect(() => inner(repeated)).toThrow("map contains a duplicate key");
+  });
+
+  test("retains decode limits when indexing an array", () => {
     const limited = new BebopViewReader(strings(["nested"]), { maxDepth: 1 }, 1).readArrayView(
       reader => reader.readNestedView({ readFrom: nested => nested.readString() }),
       undefined,

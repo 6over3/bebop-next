@@ -15,11 +15,11 @@ func decodeRequest(_ input: Data) throws -> PluginRequest {
     }
 }
 
-func parseOptions(_ hostOptions: [String: String]?) throws -> GeneratorOptions {
+func parseOptions(_ hostOptions: [BebopStringKey: String]?) throws -> GeneratorOptions {
     var opts = GeneratorOptions()
     guard let hostOptions else { return opts }
     for (key, value) in hostOptions {
-        switch key.lowercased() {
+        switch key.string.lowercased() {
         case "visibility":
             switch value.lowercased() {
             case "internal": opts.visibility = "internal "
