@@ -12,6 +12,7 @@ cmake --build . -j
 ```
 
 Prerequisites:
+- Build Bebop from the repository root with `make release`, or pass `-DBEBOPC_EXECUTABLE=/path/to/bebopc` when configuring the benchmarks.
 - Protobuf-C: `brew install protobuf-c` (macOS) or `apt install libprotobuf-c-dev protobuf-compiler` (Linux)
 - MessagePack: Fetched automatically via CMake
 
@@ -21,7 +22,7 @@ Prerequisites:
 ./run_benchmarks                          # All benchmarks
 ./run_benchmarks --benchmark_filter="Bebop.*"  # Filter by library
 make bench                                # Console output
-make bench-json                           # Save to results/benchmark.json
+make bench-json                           # Save benchmark.json in the build directory
 ```
 
 ## Test Data

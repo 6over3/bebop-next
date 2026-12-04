@@ -4,7 +4,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SWIFT_DIR="$REPO_ROOT/plugins/swift"
 SCHEMAS="$REPO_ROOT/bebop/schemas"
-BEBOPC="${BEBOPC:-$REPO_ROOT/bin/bebopc}"
+BEBOPC="${BEBOPC:-$REPO_ROOT/build/cmake/bin/bebopc}"
 
 if [ ! -x "$BEBOPC" ]; then
   echo "error: bebopc not found at $BEBOPC"
@@ -14,8 +14,9 @@ fi
 
 echo "Building bebopc-gen-swift..."
 cd "$REPO_ROOT"
-swift build --product bebopc-gen-swift -q
-PLUGIN="$REPO_ROOT/.build/debug/bebopc-gen-swift"
+SWIFT_SCRATCH="$REPO_ROOT/build/swift"
+swift build --scratch-path "$SWIFT_SCRATCH" --product bebopc-gen-swift -q
+PLUGIN="$SWIFT_SCRATCH/debug/bebopc-gen-swift"
 
 TMPDIR=$(mktemp -d)
 trap "rm -rf $TMPDIR" EXIT

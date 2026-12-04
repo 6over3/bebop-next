@@ -30,7 +30,8 @@ else()
 endif()
 
 set(SWIFT_BUILD_CONFIG "$<IF:$<CONFIG:Release>,release,debug>")
-set(SWIFT_BUILD_DIR "${CMAKE_SOURCE_DIR}/.build/${SWIFT_BUILD_CONFIG}")
+set(SWIFT_SCRATCH_DIR "${CMAKE_CURRENT_BINARY_DIR}/build")
+set(SWIFT_BUILD_DIR "${SWIFT_SCRATCH_DIR}/${SWIFT_BUILD_CONFIG}")
 set(SWIFT_GEN_SWIFT "${SWIFT_BUILD_DIR}/bebopc-gen-swift${CMAKE_EXECUTABLE_SUFFIX}")
 
 add_custom_target(bebopc-gen-swift ALL
@@ -38,6 +39,7 @@ add_custom_target(bebopc-gen-swift ALL
         --product bebopc-gen-swift
         --configuration ${SWIFT_BUILD_CONFIG}
         --package-path "${CMAKE_SOURCE_DIR}"
+        --scratch-path "${SWIFT_SCRATCH_DIR}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${SWIFT_GEN_SWIFT}"
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/bebopc-gen-swift${CMAKE_EXECUTABLE_SUFFIX}"

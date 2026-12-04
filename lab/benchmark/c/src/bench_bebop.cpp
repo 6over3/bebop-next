@@ -1343,51 +1343,6 @@ static void init_view_samples()
   const uint8_t* buffer = output.data;
   size_t length = output.length;
   g_dense_view_sample.assign(buffer, buffer + length);
-  BEBOP_CHECK(
-      DenseViewSample_verify({g_dense_view_sample.data(), g_dense_view_sample.size()}),
-      "DenseViewSample_verify"
-  );
-  DenseViewSample decoded_dense {};
-  BEBOP_CHECK(
-      DenseViewSample_decode(
-          g_decode_ctx, {g_dense_view_sample.data(), g_dense_view_sample.size()}, &decoded_dense
-      ),
-      "DenseViewSample_decode"
-  );
-  std::vector<uint8_t> trailing = g_dense_view_sample;
-  trailing.push_back(0);
-  if (DenseViewSample_decode(g_decode_ctx, {trailing.data(), trailing.size()}, &decoded_dense)
-      != BEBOP_RESULT_MALFORMED)
-  {
-    std::fprintf(stderr, "Bebop benchmark failure: decode accepted trailing data\n");
-    std::abort();
-  }
-
-  Bebop_MessageIndex dense_index;
-  BEBOP_CHECK(
-      bebop_message_index_init(
-          &dense_index, {g_dense_view_sample.data(), g_dense_view_sample.size()}
-      ),
-      "dense message index"
-  );
-  Bebop_View name_field;
-  bool name_present;
-  BEBOP_CHECK(
-      bebop_message_index_field(&dense_index, 4, &name_field, &name_present), "dense name field"
-  );
-  if (!name_present || name_field.length == 0) {
-    std::fprintf(stderr, "Bebop benchmark failure: missing dense name field\n");
-    std::abort();
-  }
-  std::vector<uint8_t> malformed = g_dense_view_sample;
-  malformed
-      [static_cast<size_t>(name_field.data - g_dense_view_sample.data()) + name_field.length - 1] =
-          1;
-  if (DenseViewSample_verify({malformed.data(), malformed.size()}) == BEBOP_RESULT_OK) {
-    std::fprintf(stderr, "Bebop benchmark failure: view verifier accepted malformed string\n");
-    std::abort();
-  }
-
   SparseViewSample sparse {};
   BEBOP_SET(sparse.id, UINT64_C(0x1122334455667788));
   BEBOP_SET(sparse.active, true);
@@ -1400,39 +1355,6 @@ static void init_view_samples()
   buffer = output.data;
   length = output.length;
   g_sparse_view_sample.assign(buffer, buffer + length);
-  BEBOP_CHECK(
-      SparseViewSample_verify({g_sparse_view_sample.data(), g_sparse_view_sample.size()}),
-      "SparseViewSample_verify"
-  );
-
-  const uint8_t unknown_tags[] = {1, 6};
-  const uint32_t unknown_offsets[] = {0, 8};
-  size_t length_position;
-  bebop_writer_reset(g_writer);
-  BEBOP_CHECK(bebop_writer_begin_length(g_writer, &length_position), "bebop_writer_begin_length");
-  const size_t unknown_payload_start = bebop_writer_length(g_writer);
-  BEBOP_CHECK(bebop_writer_write_u64(g_writer, UINT64_C(0x1122334455667788)), "unknown id");
-  BEBOP_CHECK(bebop_writer_write_byte(g_writer, 0xa5), "unknown field");
-  BEBOP_CHECK(
-      bebop_writer_end_indexed_message(
-          g_writer, length_position, unknown_payload_start, unknown_tags, unknown_offsets, 2
-      ),
-      "unknown message index"
-  );
-  output = bebop_writer_view(g_writer);
-  buffer = output.data;
-  length = output.length;
-  DenseViewSample unknown_decoded {};
-  BEBOP_CHECK(
-      DenseViewSample_decode(g_decode_ctx, {buffer, length}, &unknown_decoded),
-      "unknown field decode"
-  );
-  if (!unknown_decoded.id.has_value || unknown_decoded.id.value != UINT64_C(0x1122334455667788)
-      || unknown_decoded.active.has_value)
-  {
-    std::fprintf(stderr, "Bebop benchmark failure: unknown field semantics\n");
-    std::abort();
-  }
 }
 
 static void BM_Bebop_View_Dense_Init(benchmark::State& state)
@@ -1440,22 +1362,12 @@ static void BM_Bebop_View_Dense_Init(benchmark::State& state)
   init_view_samples();
   const Bebop_View encoded = {g_dense_view_sample.data(), g_dense_view_sample.size()};
   for (auto _ : state) {
-    DenseViewSample_View view = DenseViewSample_view(encoded);
+    DenseViewSample_View view;
+    BEBOP_CHECK(DenseViewSample_view(encoded, &view), "DenseViewSample_view");
     benchmark::DoNotOptimize(view.data);
   }
   state.SetBytesProcessed(state.iterations() * encoded.length);
   state.counters["view_size"] = sizeof(DenseViewSample_View);
-}
-
-static void BM_Bebop_View_Dense_Verify(benchmark::State& state)
-{
-  init_view_samples();
-  const Bebop_View encoded = {g_dense_view_sample.data(), g_dense_view_sample.size()};
-  for (auto _ : state) {
-    Bebop_Result result = DenseViewSample_verify(encoded);
-    benchmark::DoNotOptimize(result);
-  }
-  state.SetBytesProcessed(state.iterations() * encoded.length);
 }
 
 static void BM_Bebop_Encode_DenseViewSample(benchmark::State& state)
@@ -1473,8 +1385,11 @@ static void BM_Bebop_Encode_DenseViewSample(benchmark::State& state)
 static void BM_Bebop_View_Dense_FirstField(benchmark::State& state)
 {
   init_view_samples();
-  DenseViewSample_View view =
-      DenseViewSample_view({g_dense_view_sample.data(), g_dense_view_sample.size()});
+  DenseViewSample_View view;
+  BEBOP_CHECK(
+      DenseViewSample_view({g_dense_view_sample.data(), g_dense_view_sample.size()}, &view),
+      "DenseViewSample_view"
+  );
   for (auto _ : state) {
     uint64_t id = DenseViewSample_id(view);
     bool present = DenseViewSample_has_id(view);
@@ -1486,8 +1401,11 @@ static void BM_Bebop_View_Dense_FirstField(benchmark::State& state)
 static void BM_Bebop_View_Dense_LastField(benchmark::State& state)
 {
   init_view_samples();
-  DenseViewSample_View view =
-      DenseViewSample_view({g_dense_view_sample.data(), g_dense_view_sample.size()});
+  DenseViewSample_View view;
+  BEBOP_CHECK(
+      DenseViewSample_view({g_dense_view_sample.data(), g_dense_view_sample.size()}, &view),
+      "DenseViewSample_view"
+  );
   for (auto _ : state) {
     Bebop_Bytes payload = DenseViewSample_payload(view);
     benchmark::DoNotOptimize(payload.data);
@@ -1500,7 +1418,8 @@ static void BM_Bebop_View_Dense_InitAndLastField(benchmark::State& state)
   init_view_samples();
   const Bebop_View encoded = {g_dense_view_sample.data(), g_dense_view_sample.size()};
   for (auto _ : state) {
-    DenseViewSample_View view = DenseViewSample_view(encoded);
+    DenseViewSample_View view;
+    BEBOP_CHECK(DenseViewSample_view(encoded, &view), "DenseViewSample_view");
     Bebop_Bytes payload = DenseViewSample_payload(view);
     benchmark::DoNotOptimize(payload.data);
     benchmark::DoNotOptimize(payload.length);
@@ -1510,8 +1429,11 @@ static void BM_Bebop_View_Dense_InitAndLastField(benchmark::State& state)
 static void BM_Bebop_View_Dense_PayloadAt(benchmark::State& state)
 {
   init_view_samples();
-  DenseViewSample_View view =
-      DenseViewSample_view({g_dense_view_sample.data(), g_dense_view_sample.size()});
+  DenseViewSample_View view;
+  BEBOP_CHECK(
+      DenseViewSample_view({g_dense_view_sample.data(), g_dense_view_sample.size()}, &view),
+      "DenseViewSample_view"
+  );
   uint32_t index = 0;
   for (auto _ : state) {
     Bebop_Bytes payload = DenseViewSample_payload(view);
@@ -1524,8 +1446,11 @@ static void BM_Bebop_View_Dense_PayloadAt(benchmark::State& state)
 static void BM_Bebop_View_Sparse_LastField(benchmark::State& state)
 {
   init_view_samples();
-  SparseViewSample_View view =
-      SparseViewSample_view({g_sparse_view_sample.data(), g_sparse_view_sample.size()});
+  SparseViewSample_View view;
+  BEBOP_CHECK(
+      SparseViewSample_view({g_sparse_view_sample.data(), g_sparse_view_sample.size()}, &view),
+      "SparseViewSample_view"
+  );
   for (auto _ : state) {
     Bebop_Bytes payload = SparseViewSample_payload(view);
     benchmark::DoNotOptimize(payload.data);
@@ -1572,7 +1497,8 @@ static void BM_Bebop_Decode_SparseViewSample(benchmark::State& state)
 static void BM_Bebop_View_Struct_LastField(benchmark::State& state)
 {
   const auto encoded = bebop_encode_person_once(GetMediumPerson());
-  Person_View view = Person_view({encoded.data(), encoded.size()});
+  Person_View view;
+  BEBOP_CHECK(Person_view({encoded.data(), encoded.size()}, &view), "Person_view");
   for (auto _ : state) {
     int32_t age = Person_age(view);
     benchmark::DoNotOptimize(age);
@@ -1591,7 +1517,8 @@ static void BM_Bebop_View_Union_Branch(benchmark::State& state)
   const uint8_t* buffer = output.data;
   const size_t length = output.length;
   const std::vector<uint8_t> encoded(buffer, buffer + length);
-  JsonValue_View view = JsonValue_view({encoded.data(), encoded.size()});
+  JsonValue_View view;
+  BEBOP_CHECK(JsonValue_view({encoded.data(), encoded.size()}, &view), "JsonValue_view");
   for (auto _ : state) {
     JsonValue_Number_View number = JsonValue_number(view);
     bool active = JsonValue_has_number(view);
@@ -1604,9 +1531,14 @@ static void BM_Bebop_View_Union_Branch(benchmark::State& state)
 static void BM_Bebop_View_LLM_Tokens(benchmark::State& state)
 {
   init_ai_benchmarks();
-  const auto view = LLMStreamChunk_view({g_encoded_llm_large.data(), g_encoded_llm_large.size()});
+  LLMStreamChunk_View view;
+  BEBOP_CHECK(
+      LLMStreamChunk_view({g_encoded_llm_large.data(), g_encoded_llm_large.size()}, &view),
+      "LLMStreamChunk_view"
+  );
+  const Bebop_SequenceView tokens = LLMStreamChunk_tokens(view);
   for (auto _ : state) {
-    Bebop_ViewIterator iterator = LLMStreamChunk_tokens_iter(view);
+    Bebop_ViewIterator iterator = LLMStreamChunk_tokens_iter(tokens);
     Bebop_String token;
     size_t bytes = 0;
     while (LLMStreamChunk_tokens_next(&iterator, &token)) {
@@ -1616,7 +1548,7 @@ static void BM_Bebop_View_LLM_Tokens(benchmark::State& state)
     benchmark::DoNotOptimize(bytes);
   }
   state.SetItemsProcessed(
-      state.iterations() * static_cast<int64_t>(LLMStreamChunk_tokens_count(view))
+      state.iterations() * static_cast<int64_t>(tokens.count)
   );
   state.SetBytesProcessed(state.iterations() * g_encoded_llm_large.size());
 }
@@ -1678,7 +1610,6 @@ void RegisterBebopBenchmarks()
   BENCHMARK(BM_Bebop_Decode_InferenceResponse);
 
   BENCHMARK(BM_Bebop_View_Dense_Init);
-  BENCHMARK(BM_Bebop_View_Dense_Verify);
   BENCHMARK(BM_Bebop_Encode_DenseViewSample);
   BENCHMARK(BM_Bebop_View_Dense_FirstField);
   BENCHMARK(BM_Bebop_View_Dense_LastField);

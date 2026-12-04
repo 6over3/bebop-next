@@ -23,13 +23,6 @@ install(FILES cmake/bebop-cpp-config.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/bebop-cpp
 )
 
-add_custom_target(bebop-cpp-runtime ALL
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${BEBOP_OUTPUT_DIR}/include
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/bebop.hpp
-        ${BEBOP_OUTPUT_DIR}/include/bebop.hpp
-)
-
 if(TARGET bebopc)
     add_custom_target(cpp_bootstrap
         COMMAND $<TARGET_FILE:bebopc> build

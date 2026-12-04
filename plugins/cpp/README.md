@@ -11,7 +11,7 @@ From the repository root:
 
 ```sh
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
-cmake --build build/cmake --target bebopc bebopc-gen-cpp bebop-cpp-runtime -j
+cmake --build build/cmake --target bebopc bebopc-gen-cpp -j
 ```
 
 ```sh
@@ -75,9 +75,9 @@ message Node {
 ```
 
 ```sh
-build/bin/bebopc build scene.bop -I bebop/schemas \
-  --plugin=cpp=build/bin/bebopc-gen-cpp \
-  --cpp_out=generated -D emit_pmr=true
+build/cmake/bin/bebopc build scene.bop -I bebop/schemas \
+  --plugin=cpp=build/cmake/bin/bebopc-gen-cpp \
+  --cpp_out=generated
 ```
 
 ## Encode and decode
