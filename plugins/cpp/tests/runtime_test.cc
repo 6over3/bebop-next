@@ -244,7 +244,7 @@ void CheckStrings() {
   std::array<std::byte, 70> unaligned{};
   for (std::size_t length = 0; length < input.size(); ++length) {
     const std::string_view source(input.data() + 1, length);
-    bebop::Writer output(std::span(unaligned).subspan(1));
+    bebop::Writer output(std::span<std::byte>(unaligned).subspan(1));
     Check(output.WriteString(source).has_value());
     Check(output.position() == length + 5);
     bebop::Reader roundtrip(output.written());

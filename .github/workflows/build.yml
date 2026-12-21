@@ -67,11 +67,33 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $compiler = "$env:ProgramFiles\LLVM\bin\clang-cl.exe"
-          & $compiler --version
-          "BEBOP_CLANG_CL=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $arch = if ("${{ inputs.arch }}" -eq "arm64") { "arm64" } else { "x64" }
+          $vsLlvmArch = if ($arch -eq "arm64") { "ARM64" } else { "x64" }
+          $candidates = @(
+            "$vsPath\VC\Tools\Llvm\$vsLlvmArch\bin\clang-cl.exe",
+            "$vsPath\VC\Tools\Llvm\bin\clang-cl.exe",
+            "$env:ProgramFiles\LLVM\bin\clang-cl.exe"
+          ) | Where-Object { Test-Path $_ }
+          $compiler = $null
+          $bestVersion = [version]"0.0.0"
+          foreach ($candidate in $candidates) {
+            $firstLine = (& $candidate --version | Select-Object -First 1)
+            if ($firstLine -match 'clang version (\d+\.\d+\.\d+)') {
+              $ver = [version]$Matches[1]
+              Write-Host "Found $candidate ($ver)"
+              if ($ver -gt $bestVersion) {
+                $bestVersion = $ver
+                $compiler = $candidate
+              }
+            }
+          }
+          if (-not $compiler) {
+            throw "Could not find clang-cl.exe"
+          }
+          Write-Host "Selected compiler: $compiler ($bestVersion)"
+          & $compiler --version
+          "BEBOP_CLANG_CL=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $devCmd = "$vsPath\Common7\Tools\VsDevCmd.bat"
           $environment = & $env:ComSpec /d /c "call `"$devCmd`" -no_logo -arch=$arch -host_arch=$arch >nul && set"
           if ($LASTEXITCODE -ne 0) {
@@ -82,6 +104,8 @@ jobs:
               $_ | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
             }
           }
+          $compilerDir = Split-Path -Parent $compiler
+          $compilerDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Configure (macOS)
         if: runner.os == 'macOS'

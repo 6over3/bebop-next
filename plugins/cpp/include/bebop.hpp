@@ -50,6 +50,18 @@
 #pragma warning(disable : 4996)
 #endif
 
+#if defined(_MSC_VER) && !defined(__MINGW32__)
+#if defined(__has_cpp_attribute) && __has_cpp_attribute(msvc::no_unique_address)
+#define BEBOP_NO_UNIQUE_ADDRESS [[msvc::no_unique_address]]
+#else
+#define BEBOP_NO_UNIQUE_ADDRESS
+#endif
+#elif defined(__has_cpp_attribute) && __has_cpp_attribute(no_unique_address)
+#define BEBOP_NO_UNIQUE_ADDRESS [[no_unique_address]]
+#else
+#define BEBOP_NO_UNIQUE_ADDRESS
+#endif
+
 static_assert(CHAR_BIT == 8, "Bebop requires 8-bit bytes");
 static_assert(sizeof(bool) == 1, "Bebop requires a one-byte bool");
 static_assert(std::endian::native == std::endian::little,
@@ -469,19 +481,75 @@ struct DecodeOptions {
   std::span<std::byte> traversal_scratch{};
 };
 
+namespace internal {
+
+template <typename T>
+inline constexpr bool kIsStdSpan = false;
+
+template <typename Element, std::size_t Extent>
+inline constexpr bool kIsStdSpan<std::span<Element, Extent>> = true;
+
+}  // namespace internal
+
 //! Contiguous decoded elements borrowed from an arena or the input packet.
 template <typename T>
 class Array : public std::span<const T> {
  public:
-  using std::span<const T>::span;
-
   constexpr Array() noexcept = default;
-  constexpr Array(std::span<const T> elements) noexcept
+  constexpr Array(const Array&) noexcept = default;
+  constexpr Array(Array&&) noexcept = default;
+  constexpr Array& operator=(const Array&) noexcept = default;
+  constexpr Array& operator=(Array&&) noexcept = default;
+
+  template <typename Span>
+    requires(internal::kIsStdSpan<std::remove_cvref_t<Span>> &&
+             std::constructible_from<std::span<const T>, Span>)
+  constexpr Array(Span elements) noexcept : std::span<const T>(elements) {
+  }
+
+  template <typename It>
+    requires(!std::same_as<std::remove_cvref_t<It>, Array> &&
+             std::constructible_from<std::span<const T>, It, std::size_t>)
+  constexpr Array(It first, std::size_t count) noexcept
+      : std::span<const T>(first, count) {
+  }
+
+  template <typename It, typename End>
+    requires(!std::same_as<std::remove_cvref_t<It>, Array> &&
+             !std::convertible_to<End, std::size_t> &&
+             std::constructible_from<std::span<const T>, It, End>)
+  constexpr Array(It first, End last) noexcept
+      : std::span<const T>(first, last) {
+  }
+
+  template <std::size_t N>
+  constexpr Array(std::type_identity_t<const T> (&elements)[N]) noexcept
       : std::span<const T>(elements) {
   }
 
-  template <std::ranges::contiguous_range Range>
-    requires(!std::ranges::borrowed_range<Range>)
+  template <std::size_t N>
+    requires(!std::is_const_v<T>)
+  constexpr Array(std::type_identity_t<T> (&elements)[N]) noexcept
+      : std::span<const T>(elements) {
+  }
+
+  template <typename Range>
+    requires(!std::same_as<std::remove_cvref_t<Range>, Array> &&
+             !internal::kIsStdSpan<std::remove_cvref_t<Range>> &&
+             !std::is_array_v<std::remove_cvref_t<Range>> &&
+             std::ranges::contiguous_range<Range> &&
+             std::ranges::borrowed_range<Range> &&
+             std::constructible_from<std::span<const T>, Range&&>)
+  constexpr Array(Range&& range)
+      : std::span<const T>(std::forward<Range>(range)) {
+  }
+
+  template <typename Range>
+    requires(!std::same_as<std::remove_cvref_t<Range>, Array> &&
+             !internal::kIsStdSpan<std::remove_cvref_t<Range>> &&
+             !std::is_array_v<std::remove_cvref_t<Range>> &&
+             std::ranges::contiguous_range<Range> &&
+             !std::ranges::borrowed_range<Range>)
   Array(Range&&) = delete;
 
   friend constexpr bool operator==(Array left, Array right) {
@@ -3462,18 +3530,18 @@ struct TraversalFrame<T, Mode> {
   std::size_t next = 0;
   std::size_t start = 0;
   bool started = false;
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<Mode == TraversalMode::kDecode, DecodeState, EmptyFrameField>
           decode{};
-  [[no_unique_address]] std::conditional_t<Mode != TraversalMode::kDecode,
+  BEBOP_NO_UNIQUE_ADDRESS std::conditional_t<Mode != TraversalMode::kDecode,
       std::array<std::uint8_t, kFieldCount>,
       EmptyFrameField>
       tags{};
-  [[no_unique_address]] std::conditional_t<Mode == TraversalMode::kEncode,
+  BEBOP_NO_UNIQUE_ADDRESS std::conditional_t<Mode == TraversalMode::kEncode,
       std::array<std::uint32_t, kFieldCount>,
       EmptyFrameField>
       offsets{};
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<Mode != TraversalMode::kDecode, std::size_t, EmptyFrameField>
           count{};
 };
@@ -3666,10 +3734,10 @@ struct TraversalFrame<T, Mode> {
   std::size_t branch = 0;
   std::uint8_t tag = 0;
   bool started = false;
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<Mode == TraversalMode::kDecode, DecodeState, EmptyFrameField>
           decode{};
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<Mode != TraversalMode::kDecode, std::size_t, EmptyFrameField>
           start{};
 };
@@ -3760,10 +3828,10 @@ struct SequenceTraversalFrame {
   std::size_t next = 0;
   std::size_t count = 0;
   bool started = false;
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<Mode == TraversalMode::kDecode, Reader*, EmptyFrameField>
           reader{};
-  [[no_unique_address]] std::conditional_t<Mode == TraversalMode::kDecode &&
+  BEBOP_NO_UNIQUE_ADDRESS std::conditional_t<Mode == TraversalMode::kDecode &&
                                                Dynamic,
       Element*,
       EmptyFrameField>
@@ -6307,7 +6375,7 @@ class MapView {
   std::size_t count_;
   internal::ViewIndexRef index_;
   struct NoScalarLookup {};
-  [[no_unique_address]] std::conditional_t<
+  BEBOP_NO_UNIQUE_ADDRESS std::conditional_t<
       internal::kLookupStoresValue<Key, Value>,
       const internal::MapLookup<key_type>*, NoScalarLookup> scalar_lookup_{};
 };
@@ -7635,17 +7703,17 @@ struct RecordIndexFrame {
   IndexLink link;
   std::size_t* node = nullptr;
   std::size_t next = 0;
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<kStruct, std::size_t, EmptyFrameField>
           start{};
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<kHasFieldReader, FieldReaderState, EmptyFrameField>
           field_state{};
-  [[no_unique_address]] std::conditional_t<Record::kMessage,
+  BEBOP_NO_UNIQUE_ADDRESS std::conditional_t<Record::kMessage,
       std::optional<MessageIndex>,
       EmptyFrameField>
       message{};
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<Record::kUnion, std::uint8_t, EmptyFrameField>
           discriminator{};
 };
@@ -8158,21 +8226,21 @@ struct IndexValidationFrame {
   PortableBlock refs;
   std::size_t count = 0;
   std::size_t next = 0;
-  [[no_unique_address]] std::conditional_t<kMap && !kFencedMap,
+  BEBOP_NO_UNIQUE_ADDRESS std::conditional_t<kMap && !kFencedMap,
       std::span<const std::byte>,
       EmptyFrameField>
       previous{};
-  [[no_unique_address]] std::conditional_t<kMessage,
+  BEBOP_NO_UNIQUE_ADDRESS std::conditional_t<kMessage,
       std::optional<MessageIndex>,
       EmptyFrameField>
       message{};
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<kUnion, std::uint8_t, EmptyFrameField>
           discriminator{};
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<kFencedMap, std::uint32_t, EmptyFrameField>
           previous_integer{};
-  [[no_unique_address]] std::
+  BEBOP_NO_UNIQUE_ADDRESS std::
       conditional_t<PrepareMaps, LookupState, EmptyFrameField>
           lookup{};
 };
@@ -8851,6 +8919,8 @@ constexpr std::optional<T> EnumValue(std::string_view name) noexcept {
 }
 
 }  // namespace bebop
+
+#undef BEBOP_NO_UNIQUE_ADDRESS
 
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop

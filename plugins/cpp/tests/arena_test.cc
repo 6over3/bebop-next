@@ -14,8 +14,18 @@
 
 namespace {
 
+struct SelfReferentialArray {
+  std::optional<bebop::Array<SelfReferentialArray>> nested;
+};
+
+static_assert(std::is_trivially_copyable_v<bebop::Array<int>>);
 static_assert(std::is_constructible_v<bebop::Array<int>, std::vector<int>&>);
 static_assert(!std::is_constructible_v<bebop::Array<int>, std::vector<int>>);
+static_assert(std::is_constructible_v<bebop::Array<int>, std::array<int, 2>&>);
+static_assert(!std::is_constructible_v<bebop::Array<int>, std::array<int, 2>>);
+static_assert(std::is_constructible_v<bebop::Array<int>, std::span<int>>);
+static_assert(std::is_constructible_v<bebop::Array<int>, std::span<const int>>);
+static_assert(std::is_constructible_v<bebop::Array<int>, const int*, std::size_t>);
 static_assert(std::ranges::borrowed_range<bebop::Array<int>>);
 static_assert(std::ranges::view<bebop::Array<int>>);
 
@@ -146,7 +156,7 @@ void CheckScalarArrayEncode() {
       std::byte{0x40}};
   Check(std::ranges::equal(writer.written(), expected));
 
-  bebop::Writer short_writer(std::span(memory).first<7>());
+  bebop::Writer short_writer(std::span<std::byte>(memory).first<7>());
   bebop::internal::Traversal short_context;
   auto failed = Codec::Encode(short_writer, array, short_context);
   Check(!failed &&
@@ -234,7 +244,7 @@ void CheckMapLookupExhaustionNoExcept() {
   for (std::size_t cap : {std::size_t{0}, std::size_t{16}, std::size_t{48},
            std::size_t{96}, std::size_t{160}}) {
     std::array<std::byte, 256> small;
-    bebop::MapLookupStorage lookup(std::span(small).first(cap));
+    bebop::MapLookupStorage lookup(std::span<std::byte>(small).first(cap));
     auto payload_only =
         game::WorldSnapshotView::Parse(bytes, bebop::IndexInput(lookup));
     Check(!payload_only &&
