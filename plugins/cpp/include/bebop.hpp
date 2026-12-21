@@ -629,32 +629,35 @@ class Map {
   using key_type = Key;
   using mapped_type = Value;
   using value_type = std::pair<Key, Value>;
-  using const_iterator = typename std::span<const value_type>::iterator;
+  using const_iterator = const value_type*;
 
   //! Copy unique entries into the arena and prepare lookups.
   [[nodiscard]] static Result<Map> Build(
       std::span<const value_type> entries, Arena& arena);
 
   [[nodiscard]] std::size_t size() const noexcept {
-    return entries_.size();
+    return size_;
   }
 
   [[nodiscard]] bool empty() const noexcept {
-    return entries_.empty();
+    return size_ == 0;
   }
 
   [[nodiscard]] const_iterator begin() const noexcept {
-    return entries_.begin();
+    return entries_;
   }
 
   [[nodiscard]] const_iterator end() const noexcept {
-    return entries_.end();
+    if (size_ == 0) {
+      return entries_;
+    }
+    return entries_ + size_;
   }
 
   [[nodiscard]] const_iterator find(const Key& key) const {
     if constexpr (Order == MapOrder::kSorted) {
-      auto entry = std::ranges::lower_bound(entries_, key, std::less<>(),
-          &value_type::first);
+      auto entry = std::ranges::lower_bound(
+          begin(), end(), key, std::less<>(), &value_type::first);
       if (entry != end() && entry->first == key) {
         return entry;
       }
@@ -666,7 +669,7 @@ class Map {
       auto slot = Bucket(key, mask);
       while (const auto row = slots_[slot]) {
         if (entries_[row - 1].first == key) {
-          return begin() + (row - 1);
+          return entries_ + (row - 1);
         }
         slot = (slot + 1) & mask;
       }
@@ -696,7 +699,8 @@ class Map {
     return static_cast<std::size_t>(hash ^ (hash >> 32)) & mask;
   }
 
-  std::span<const value_type> entries_;
+  const value_type* entries_ = nullptr;
+  std::size_t size_ = 0;
   std::span<const std::uint32_t> slots_;
 };
 
@@ -769,7 +773,8 @@ struct MapStorage<Map<Key, Value, Order>> {
       }
     }
     Type map;
-    map.entries_ = entries;
+    map.entries_ = entries.data();
+    map.size_ = entries.size();
     map.slots_ = slots;
     return map;
   }

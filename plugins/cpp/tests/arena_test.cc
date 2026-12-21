@@ -16,6 +16,10 @@ namespace {
 
 struct SelfReferentialArray {
   std::optional<bebop::Array<SelfReferentialArray>> nested;
+  std::optional<bebop::Map<int, SelfReferentialArray>> hashed;
+  std::optional<
+      bebop::Map<std::string_view, SelfReferentialArray, bebop::MapOrder::kSorted>>
+      sorted;
 };
 
 static_assert(std::is_trivially_copyable_v<bebop::Array<int>>);
