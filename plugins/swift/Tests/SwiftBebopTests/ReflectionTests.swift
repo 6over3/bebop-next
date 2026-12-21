@@ -50,6 +50,15 @@ import Testing
     #expect(choice.branches[0].fqn == "inspection.Values")
     #expect(choice.branches[0].documentation == "A reflected value.")
     #expect(mutable.isMutable)
+
+    guard case .enum(let signed32) = SignedKey.bebopReflection.detail else {
+        Issue.record("Expected enum reflection for SignedKey")
+        return
+    }
+    #expect(signed32.baseType == .int32)
+    #expect(signed32.members[0].value == -2)
+    #expect(signed32.members[1].value == 0)
+    #expect(signed32.members[2].value == 2)
 }
 
 private struct FieldCollector: BebopFieldVisitor {

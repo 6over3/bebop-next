@@ -130,11 +130,7 @@ enum ReflectionGenerator {
             guard let name = member.name, let raw = member.value else {
                 throw CodegenError.malformedDefinition("reflection enum member missing name or value")
             }
-            let value: String
-            switch base {
-            case .int8, .int16, .int32, .int64: value = String(Int64(bitPattern: raw))
-            default: value = String(raw)
-            }
+            let value = GenerateEnum.enumMemberLiteral(raw, baseKind: base)
             var arguments = ["name: \(quoted(name))", "value: \(value)"]
             arguments += try metadata(member.documentation, member.decorators)
             return call("BebopEnumMemberReflection", arguments)
@@ -174,34 +170,43 @@ enum ReflectionGenerator {
     }
 
     static func visitors(_ fields: [FieldDescriptor], message: Bool, visibility: String) throws -> [String] {
-        try [false, true].map { present in
-            var method = "visitFields"
-            if present {
-                method = "visitPresentFields"
-            }
-            var lines: [String] = []
-            if !fields.isEmpty {
-                lines.append("let fields = Self.bebopReflection.fields")
-            }
-            for (index, field) in fields.enumerated() {
-                guard let name = field.name else {
-                    throw CodegenError.malformedDefinition("visitor field missing name")
-                }
-                var access = "self.\(NamingPolicy.fieldName(name))"
-                if message {
-                    access = "_bebopStorage.\(NamingPolicy.fieldName(name))"
-                }
-                if present && message {
-                    lines.append("if let value = \(access) {")
-                    lines.append("    visitor.visit(value, field: fields[\(index)])")
-                    lines.append("}")
-                } else {
-                    lines.append("visitor.visit(\(access), field: fields[\(index)])")
-                }
-            }
-            let body = lines.map { indent($0) }.joined(separator: "\n")
-            return "\(visibility)func \(method)<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {\n\(body)\n}"
+        var visitLines: [String] = []
+        if !fields.isEmpty {
+            visitLines.append("let fields = Self.bebopReflection.fields")
         }
+        for (index, field) in fields.enumerated() {
+            guard let name = field.name else {
+                throw CodegenError.malformedDefinition("visitor field missing name")
+            }
+            let access = message
+                ? "_bebopStorage.\(NamingPolicy.fieldName(name))"
+                : "self.\(NamingPolicy.fieldName(name))"
+            visitLines.append("visitor.visit(\(access), field: fields[\(index)])")
+        }
+        let visitBody = visitLines.map { indent($0) }.joined(separator: "\n")
+        let visitFields = "\(visibility)func visitFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {\n\(visitBody)\n}"
+
+        if !message {
+            let visitPresent = "\(visibility)func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {\n    visitFields(&visitor)\n}"
+            return [visitFields, visitPresent]
+        }
+
+        var presentLines: [String] = []
+        if !fields.isEmpty {
+            presentLines.append("let fields = Self.bebopReflection.fields")
+        }
+        for (index, field) in fields.enumerated() {
+            guard let name = field.name else {
+                throw CodegenError.malformedDefinition("visitor field missing name")
+            }
+            let access = "_bebopStorage.\(NamingPolicy.fieldName(name))"
+            presentLines.append("if let value = \(access) {")
+            presentLines.append("    visitor.visit(value, field: fields[\(index)])")
+            presentLines.append("}")
+        }
+        let presentBody = presentLines.map { indent($0) }.joined(separator: "\n")
+        let visitPresent = "\(visibility)func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {\n\(presentBody)\n}"
+        return [visitFields, visitPresent]
     }
 
     private static func call(_ name: String, _ arguments: [String]) -> String {

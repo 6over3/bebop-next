@@ -28,3 +28,113 @@ service WidgetService {
   /// Bidirectional echo.
   SyncWidgets(stream EchoRequest): stream EchoResponse;
 }
+
+// Regression test schemas for runtime & codegen coverage.
+
+struct StringGrid {
+  wide: string[5][2];
+  tall: string[2][5];
+}
+
+struct TopLevelFixedStruct {
+  nums: uint32[3];
+  grid: uint32[2][3];
+  labels: string[2];
+}
+
+message TopLevelFixedMessage {
+  nums(1): uint32[3];
+  grid(2): uint32[2][3];
+  labels(3): string[2];
+}
+
+struct ScalarReaderField {
+  reader: uint32;
+  other: uint64;
+}
+
+struct VariableReaderField {
+  reader: string;
+  other: uint32;
+}
+
+struct BoolArrays {
+  dynamic_flags: bool[];
+  fixed_flags: bool[4];
+}
+
+struct ZeroStruct {}
+
+struct FixedLeaf {
+  a: uint32;
+  b: uint32;
+}
+
+struct FixedWrapper {
+  leaf: FixedLeaf;
+  coords: uint32[5];
+}
+
+struct ContiguousLimits {
+  leaves: FixedLeaf[];
+  wrappers: FixedWrapper[];
+  nested_fixed: uint32[5][2];
+}
+
+struct TrustedLimitsRecord {
+  tags: string[];
+  nested_tags: string[][];
+  lookup: map[string, string[]];
+  child: VariableReaderField;
+}
+
+enum FencedColor : uint32 {
+  NONE = 0;
+  RED = 1;
+  GREEN = 2;
+  BLUE = 3;
+}
+
+enum SignedKey : int32 {
+  NEG = -2;
+  ZERO = 0;
+  POS = 2;
+}
+
+struct FencedMapsRecord {
+  floats: map[int32, float32];
+  doubles: map[uint32, float64];
+  halfs: map[int32, float16];
+  bfloats: map[uint32, bfloat16];
+  uuids: map[int32, uuid];
+  timestamps: map[uint32, timestamp];
+  durations: map[int32, duration];
+  colors: map[int32, FencedColor];
+  signed_enums: map[uint32, SignedKey];
+  fixed_structs: map[uint32, FixedLeaf];
+  fixed_arrays: map[int32, uint32[2]];
+  long_strings: map[string, uint32];
+  nested_strings: map[string, VariableReaderField];
+}
+
+struct IndexedPair {
+  head: string;
+  items: string[];
+  child: VariableReaderField;
+}
+
+message EmptyMessage {}
+
+message IndexedEnvelopeMessage {
+  leaf(1): uint32;
+  items(2): string[];
+  empty(3): EmptyMessage;
+  @deprecated
+  old(4): string;
+}
+
+union IndexedChoice {
+  Fixed(1): FixedLeaf;
+  Variable(2): VariableReaderField;
+  Empty(3): ZeroStruct;
+}

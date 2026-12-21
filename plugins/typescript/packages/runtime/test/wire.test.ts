@@ -16,8 +16,11 @@ import {
   encode,
   encodeInto,
   messageEncodedSize,
+  readMessageField,
   utf8ByteLength,
+  type BebopReflectableCodec,
 } from "../src/index.js";
+import { defaultViewReaderOptions, resolveBebopReaderOptions } from "../src/wire.js";
 
 describe("Bebop wire primitives", () => {
   test("writes into the new buffer when a primitive grows the writer", () => {
@@ -440,6 +443,149 @@ describe("Bebop wire primitives", () => {
     expect(() => writer.writeByte(1)).toThrow("supplied buffer is too small");
     expect(writer.length).toBe(4);
     expect([...writer.toArrayView()]).toEqual([7, 0, 0, 0]);
+
+    for (const remaining of [0, 1, 7, 8, 12, 15]) {
+      const u128Writer = new BebopWriter(new Uint8Array(2 + remaining));
+      u128Writer.writeUint16(0x1234);
+      expect(() => u128Writer.writeUint128(0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10n))
+        .toThrow("supplied buffer is too small");
+      expect(u128Writer.length).toBe(2);
+      expect([...u128Writer.toArrayView()]).toEqual([0x34, 0x12]);
+
+      const i128Writer = new BebopWriter(new Uint8Array(2 + remaining));
+      i128Writer.writeUint16(0x5678);
+      expect(() => i128Writer.writeInt128(-0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10n))
+        .toThrow("supplied buffer is too small");
+      expect(i128Writer.length).toBe(2);
+      expect([...i128Writer.toArrayView()]).toEqual([0x78, 0x56]);
+    }
+
+    for (const sample of ["hello", "café", "a😀z", "\ud800"]) {
+      const needed = 4 + utf8ByteLength(sample) + 1;
+      for (let remaining = 0; remaining < needed; remaining++) {
+        const strWriter = new BebopWriter(new Uint8Array(3 + remaining));
+        strWriter.writeBytes(Uint8Array.of(9, 8, 7));
+        expect(() => strWriter.writeString(sample)).toThrow("supplied buffer is too small");
+        expect(strWriter.length).toBe(3);
+        expect([...strWriter.toArrayView()]).toEqual([9, 8, 7]);
+      }
+    }
+
+    const bytesWriter = new BebopWriter(new Uint8Array(6));
+    bytesWriter.writeByte(0xaa);
+    expect(() => bytesWriter.writeUint8Array(Uint8Array.of(1, 2, 3))).toThrow("supplied buffer is too small");
+    expect(bytesWriter.length).toBe(1);
+    expect([...bytesWriter.toArrayView()]).toEqual([0xaa]);
+
+    const typedWriter = new BebopWriter(new Uint8Array(9));
+    typedWriter.writeByte(0xbb);
+    expect(() => typedWriter.writeInt32Array(new Int32Array([1, 2]))).toThrow("supplied buffer is too small");
+    expect(typedWriter.length).toBe(1);
+    expect([...typedWriter.toArrayView()]).toEqual([0xbb]);
+
+    // BebopUUID.writeInto: atomic across invalid hex in words 1-4 and fixed-buffer capacity errors.
+    const invalidUuids = [
+      "00zz2233-4455-6677-8899-aabbccddeeff",
+      "00112233-44zz-6677-8899-aabbccddeeff",
+      "00112233-4455-6677-88zz-aabbccddeeff",
+      "00112233-4455-6677-8899-aabbccddeezz",
+    ];
+    for (const bad of invalidUuids) {
+      const uuidWriter = new BebopWriter(new Uint8Array(32));
+      uuidWriter.writeUint16(0x4321);
+      expect(() => BebopUUID.writeInto(uuidWriter, bad)).toThrow("UUID contains invalid hex");
+      expect(uuidWriter.length).toBe(2);
+      expect([...uuidWriter.toArrayView()]).toEqual([0x21, 0x43]);
+    }
+    const validUuid = "00112233-4455-6677-8899-aabbccddeeff";
+    for (let remaining = 0; remaining < 16; remaining++) {
+      const uuidWriter = new BebopWriter(new Uint8Array(3 + remaining));
+      uuidWriter.writeBytes(Uint8Array.of(0x11, 0x22, 0x33));
+      expect(() => BebopUUID.writeInto(uuidWriter, validUuid)).toThrow("supplied buffer is too small");
+      expect(uuidWriter.length).toBe(3);
+      expect([...uuidWriter.toArrayView()]).toEqual([0x11, 0x22, 0x33]);
+    }
+
+    // BebopWriter.endMessage: atomic across every directory shape when trailer does not fit.
+    const messageTagSets = [
+      [1, 2],
+      [1, 2, 3, 4],
+      [1, 33, 97, 255],
+    ] as const;
+    for (const tags of messageTagSets) {
+      const measure = new BebopWriter();
+      const measureToken = measure.beginMessage();
+      for (const tag of tags) {
+        measure.markMessageField(measureToken, tag);
+        measure.writeUint32(tag);
+      }
+      const beforeEnd = measure.length;
+      measure.endMessage(measureToken);
+      const trailerSize = measure.length - beforeEnd;
+      expect(trailerSize).toBeGreaterThan(1);
+
+      for (let remaining = 0; remaining < trailerSize; remaining++) {
+        const msgWriter = new BebopWriter(new Uint8Array(beforeEnd + remaining));
+        const token = msgWriter.beginMessage();
+        for (const tag of tags) {
+          msgWriter.markMessageField(token, tag);
+          msgWriter.writeUint32(tag);
+        }
+        const snapshot = msgWriter.toArray();
+        expect(() => msgWriter.endMessage(token)).toThrow("supplied buffer is too small");
+        expect(msgWriter.length).toBe(beforeEnd);
+        expect([...msgWriter.toArrayView()]).toEqual([...snapshot]);
+      }
+    }
+  });
+
+  test("does not cache caller-provided frozen reader options", () => {
+    const proto = { maxDepth: 16 };
+    const inherited = Object.freeze(Object.create(proto) as { maxDepth: number });
+    const first = resolveBebopReaderOptions(inherited);
+    expect(first).not.toBe(inherited);
+    expect(first.maxDepth).toBe(16);
+    proto.maxDepth = -1;
+    expect(() => resolveBebopReaderOptions(inherited)).toThrow(RangeError);
+
+    let reads = 0;
+    const dynamic = Object.freeze({
+      copyArrays: true,
+      maxCollectionLength: 100,
+      get maxDepth() {
+        return ++reads === 1 ? 8 : -5;
+      },
+    });
+    const resolvedDynamic = resolveBebopReaderOptions(dynamic);
+    expect(resolvedDynamic).not.toBe(dynamic);
+    expect(resolvedDynamic.maxDepth).toBe(8);
+    expect(() => resolveBebopReaderOptions(dynamic)).toThrow(RangeError);
+
+    // Internally resolved options are reused from the cache.
+    expect(resolveBebopReaderOptions(first)).toBe(first);
+  });
+
+  test("defaults BebopMessageView options to undefined for zero-allocation view field reads", () => {
+    const writer = new BebopWriter();
+    const token = writer.beginMessage();
+    writer.markMessageField(token, 1);
+    writer.writeUint8Array(Uint8Array.of(10, 20, 30));
+    writer.endMessage(token);
+    const bytes = writer.toArray();
+
+    const view = new BebopMessageView(bytes);
+    expect(view.readerOptions).toBeUndefined();
+    const copied = view.read(1, (r) => r.readUint8Array())!;
+    expect(copied.buffer).not.toBe(bytes.buffer);
+    expect([...copied]).toEqual([10, 20, 30]);
+
+    let observedOptions: unknown;
+    const fieldBytes = readMessageField(view, 1, (r) => {
+      observedOptions = r.options;
+      return r.readUint8Array();
+    })!;
+    expect(observedOptions).toBe(defaultViewReaderOptions);
+    expect(fieldBytes.buffer).toBe(bytes.buffer);
   });
 
   test("rejects strings missing their NUL terminator", () => {
@@ -556,5 +702,50 @@ describe("Bebop runtime records", () => {
     expect(BebopAny.is(packed, BebopUUID)).toBe(true);
     expect(BebopAny.unpack(packed, BebopUUID)).toBe(uuid);
     expect(decode(BebopAny, encode(BebopAny, packed))).toEqual(packed);
+    expect(BebopAny.reflection.detail.fields[1]?.typeName).toBe("Uint8Array");
+
+    const readonlyInput: readonly number[] = [1, 2, 3];
+    const listCodec = {
+      readFrom(reader: BebopReader): number[] {
+        return reader.readDynamicArray((item) => item.readUint32());
+      },
+      writeInto(writer: BebopWriter, value: readonly number[]): void {
+        writer.writeDynamicArray(value, (out, item) => out.writeUint32(item));
+      },
+      encodedSize(value: readonly number[]): number {
+        return 4 + value.length * 4;
+      },
+      reflection: {
+        name: "NumList",
+        fqn: "test.NumList",
+        kind: "struct" as const,
+        detail: { fields: [], isMutable: true },
+      },
+    };
+    const packedList = BebopAny.pack(readonlyInput, listCodec);
+    expect(BebopAny.is(packedList, listCodec)).toBe(true);
+    expect(BebopAny.unpack(packedList, listCodec)).toEqual([1, 2, 3]);
+
+    // Custom Input type distinct from BebopInput<T>.
+    const iterableCodec: BebopReflectableCodec<number[], Iterable<number>> = {
+      readFrom(reader: BebopReader): number[] {
+        return reader.readDynamicArray((item) => item.readUint32());
+      },
+      writeInto(writer: BebopWriter, value: Iterable<number>): void {
+        writer.writeDynamicArray([...value], (out, item) => out.writeUint32(item));
+      },
+      encodedSize(value: Iterable<number>): number {
+        return 4 + [...value].length * 4;
+      },
+      reflection: {
+        name: "IterableNums",
+        fqn: "test.IterableNums",
+        kind: "struct" as const,
+        detail: { fields: [], isMutable: true },
+      },
+    };
+    const packedSet = BebopAny.pack(new Set([4, 5, 6]), iterableCodec);
+    expect(BebopAny.is(packedSet, iterableCodec)).toBe(true);
+    expect(BebopAny.unpack(packedSet, iterableCodec)).toEqual([4, 5, 6]);
   });
 });

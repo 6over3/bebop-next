@@ -1,6 +1,6 @@
-import type { BebopCodec, BebopInput } from "./codec.js";
+import type { BebopCodec, BebopEncodeOptions, BebopIndexedEncoding, BebopInput } from "./codec.js";
 import type { BebopReaderOptions } from "./wire.js";
-import type { BebopViewReader } from "./view.js";
+import type { BebopViewOptions, BebopViewReader } from "./view.js";
 import type { BebopIndexWriter } from "./view-index.js";
 import type { BebopWriter } from "./wire.js";
 
@@ -82,11 +82,12 @@ export type BebopReflectableCodec<T, Input = BebopInput<T>> = BebopCodec<T, Inpu
 export type BebopGeneratedCodec<T, View = never> = BebopReflectableCodec<T> & {
   readonly schemaId?: bigint;
   encode(value: BebopInput<T>): Uint8Array;
+  encode(value: BebopInput<T>, options?: BebopEncodeOptions): Uint8Array | BebopIndexedEncoding;
   decode(bytes: Uint8Array, options?: BebopReaderOptions): T;
   /** @internal */
   writeIndexed?(writer: BebopWriter, index: BebopIndexWriter, value: BebopInput<T>): number;
 } & ([View] extends [never] ? object : {
-  view(bytes: Uint8Array, options?: BebopReaderOptions): View;
+  view(bytes: Uint8Array, options?: BebopViewOptions): View;
   readView(reader: BebopViewReader): View;
 });
 
@@ -98,6 +99,6 @@ export type BebopRecordCodec<T, View> = BebopGeneratedCodec<T, View> & {
 };
 
 export type BebopViewCodec<T, View> = BebopCodec<T> & {
-  view(bytes: Uint8Array, options?: BebopReaderOptions): View;
+  view(bytes: Uint8Array, options?: BebopViewOptions): View;
   readView(reader: BebopViewReader): View;
 };

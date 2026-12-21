@@ -1,7 +1,6 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <memory_resource>
 #include <new>
 #include <source_location>
 #include <span>
@@ -538,6 +537,58 @@ void CheckRecursiveUnionUnknown() {
         trailing_decode.error().code == bebop::ErrorCode::kTrailingData);
 }
 
+void CheckStlRecursiveMaps() {
+  ArenaFixture fixture;
+  std::map<std::uint32_t, Node> ordered;
+  Node first = Leaf(10);
+  first.next = fixture.Make(Leaf(11));
+  Node second = Leaf(20);
+  second.next = fixture.Make(Leaf(21));
+  ordered.emplace(2u, second);
+  ordered.emplace(1u, first);
+
+  bebop::internal::Traversal size_ctx;
+  auto ordered_size = bebop::internal::TraverseSize(ordered, size_ctx);
+  Check(ordered_size.has_value());
+  std::array<std::byte, 512> storage;
+  bebop::Writer writer(storage);
+  bebop::internal::Traversal encode_ctx;
+  Check(bebop::internal::TraverseEncode(writer, ordered, encode_ctx).has_value());
+  Check(writer.position() == *ordered_size);
+
+  bebop::Reader reader(writer.written());
+  bebop::internal::Traversal decode_ctx({}, &fixture.arena);
+  bebop::Map<std::uint32_t, Node, bebop::MapOrder::kSorted> decoded;
+  Check(bebop::internal::TraverseDecode(reader, decoded, decode_ctx).has_value());
+  Check(reader.remaining() == 0 && decoded.size() == 2);
+  Check(Lookup(decoded, 1u).value == 10u &&
+        Lookup(decoded, 1u).next->value == 11u);
+  Check(Lookup(decoded, 2u).value == 20u &&
+        Lookup(decoded, 2u).next->value == 21u);
+
+  std::unordered_map<std::string_view, Node> hashed;
+  hashed.emplace("first", first);
+  hashed.emplace("second", second);
+  bebop::internal::Traversal hash_size_ctx;
+  auto hashed_size = bebop::internal::TraverseSize(hashed, hash_size_ctx);
+  Check(hashed_size.has_value());
+  bebop::Writer hash_writer(storage);
+  bebop::internal::Traversal hash_encode_ctx;
+  Check(bebop::internal::TraverseEncode(hash_writer, hashed, hash_encode_ctx)
+            .has_value());
+  Check(hash_writer.position() == *hashed_size);
+
+  bebop::Reader hash_reader(hash_writer.written());
+  bebop::internal::Traversal hash_decode_ctx({}, &fixture.arena);
+  bebop::Map<std::string_view, Node> decoded_hash;
+  Check(bebop::internal::TraverseDecode(
+            hash_reader, decoded_hash, hash_decode_ctx)
+            .has_value());
+  Check(hash_reader.remaining() == 0 && decoded_hash.size() == 2);
+  Check(Lookup(decoded_hash, "first").next->value == 11u);
+  Check(Lookup(decoded_hash, "second").next->value == 21u);
+}
+
 }  // namespace
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -592,4 +643,5 @@ int main() {
   CheckRecursiveUnion();
   CheckDeepUnion();
   CheckRecursiveUnionUnknown();
+  CheckStlRecursiveMaps();
 }

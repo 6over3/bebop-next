@@ -176,7 +176,7 @@ void CheckNestedAndEmpty() {
     auto indexed = empty_records->Index(buffer);
     Check(indexed && indexed->size() == 3);
     Check(indexed->At(2)->encoded().empty());
-    Check(buffer.used() == 7);
+    Check(buffer.used() == 0);
   });
 }
 
@@ -234,6 +234,98 @@ void CheckFieldValidation() {
   Check(valid && valid->tick() == 42u);
 }
 
+template <typename T>
+void CheckRecordLimitAgreement(
+    const T& value, std::size_t exact_depth, std::size_t exact_elements) {
+  auto encoded = bebop::Encode(value);
+  Check(encoded.has_value());
+  std::array<std::byte, 4096> payload_buf{};
+  std::array<std::byte, 4096> index_buf{};
+  auto indexed = bebop::EncodeTo(value, payload_buf, bebop::IndexOutput(index_buf));
+  Check(indexed.has_value());
+  const auto bytes = std::span(payload_buf).first(indexed->payload);
+  const auto metadata = std::span(index_buf).first(indexed->index);
+  auto baseline_view = bebop::ParseView<T>(bytes);
+  Check(baseline_view.has_value());
+
+  auto check_all = [&](bebop::DecodeOptions options,
+                       std::optional<bebop::ErrorCode> expected_error) {
+    auto verify = [&](const auto& result) {
+      if (expected_error) {
+        Check(!result && result.error().code == *expected_error);
+      } else {
+        Check(result.has_value());
+      }
+    };
+    verify(bebop::EncodedSize(value, options));
+    verify(bebop::Encode(value, std::allocator<std::byte>{}, options));
+    std::array<std::byte, 4096> out{};
+    verify(bebop::EncodeTo(value, out, options));
+    std::array<std::byte, 4096> idx_out{};
+    verify(bebop::EncodeTo(value, out, bebop::IndexOutput(idx_out), options));
+    ArenaFixture decoded_arena;
+    verify(bebop::Decode<T>(bytes, decoded_arena.arena, options));
+    verify(bebop::ParseView<T>(bytes, options));
+    verify(bebop::ParseView<T>(bytes, bebop::IndexInput(metadata), options));
+    std::array<std::byte, 4096> lookup_mem{};
+    bebop::MapLookupStorage lookup(lookup_mem);
+    verify(bebop::ParseView<T>(bytes, bebop::IndexInput(lookup), options));
+    std::array<std::size_t, 512> words{};
+    bebop::IndexBuffer buffer(words);
+    verify(baseline_view->Index(buffer, options));
+  };
+
+  if (exact_depth > 0) {
+    check_all({.max_depth = exact_depth - 1}, bebop::ErrorCode::kDepthLimit);
+  }
+  check_all({.max_depth = exact_depth}, std::nullopt);
+  if (exact_elements > 0) {
+    check_all(
+        {.max_elements = exact_elements - 1}, bebop::ErrorCode::kElementLimit);
+  }
+  check_all({.max_elements = exact_elements}, std::nullopt);
+}
+
+void CheckLimitConsistency() {
+  ArenaFixture fixture;
+  const game::EntityState entity{
+      .id = 42, .position = {1.0f, 2.0f, 3.0f}, .enabled = true};
+  // EntityState (1) -> position: float32[3] (depth 2, 3 elements).
+  CheckRecordLimitAgreement(entity, 2, 3);
+
+  const game::Outer outer{
+      .inner = game::Outer::Inner({.value = 7}),
+      .mode = game::Outer::Mode::kSecond,
+  };
+  // Outer (1) -> Inner (depth 2, 0 elements).
+  CheckRecordLimitAgreement(outer, 2, 0);
+
+  const std::array<std::uint8_t, 1> c0{9};
+  const std::array<std::uint8_t, 2> c1{8, 7};
+  game::BlobBatch batch;
+  batch.kind = 1;
+  batch.chunks = fixture.MakeArray<bebop::Bytes>({c0, c1});
+  batch.marker = {3, 4};
+  batch.samples = fixture.MakeArray<std::uint32_t>({10, 20, 30});
+  // BlobBatch (1) -> chunks (2, 2 elems) -> inner bytes (3, 1+2 elems)
+  //                + marker: byte[2] (2, 2 elems)
+  //                + samples: uint32[3] (2, 3 elems) => depth 3, 10 elements.
+  CheckRecordLimitAgreement(batch, 3, 10);
+
+  game::WorldSnapshot snapshot;
+  snapshot.tick = 1;
+  snapshot.entities = fixture.MakeArray<game::EntityState>({entity, entity});
+  using Grid = decltype(snapshot.grids)::value_type::value_type;
+  const auto grid = fixture.MakeMap<Grid>({{1, entity}, {2, entity}});
+  snapshot.grids = fixture.MakeArray<Grid>({grid});
+  // WorldSnapshot (1):
+  //   entities: Array<EntityState> (2, 2 elems) -> EntityState (3) -> pos[3] (4, 2*3=6)
+  //   grids: Array<Map> (2, 1 elem) -> Map<u64, EntityState> (3, 2 elems)
+  //          -> EntityState (4) -> pos[3] (5, 2*3=6)
+  // Total: depth 5, elements 2 + 6 + 1 + 2 + 6 = 17.
+  CheckRecordLimitAgreement(snapshot, 5, 17);
+}
+
 }  // namespace
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -283,4 +375,5 @@ int main() {
   CheckNestedAndEmpty();
   CheckUnions();
   CheckFieldValidation();
+  CheckLimitConsistency();
 }

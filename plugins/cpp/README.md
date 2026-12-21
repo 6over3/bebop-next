@@ -385,12 +385,12 @@ ctest --test-dir build/cmake -R '^cpp_' --output-on-failure
 ```sh
 cmake -S . -B build/benchmark/cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build/benchmark/cmake --target benchmark_cpp -j
-build/benchmark/bin/benchmark_cpp
+build/benchmark/cmake/bin/benchmark_cpp
 ```
 
 ```sh
 cmake -S . -B build/benchmark-lto/cmake -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
 cmake --build build/benchmark-lto/cmake --target benchmark_cpp -j
-build/benchmark-lto/bin/benchmark_cpp
+build/benchmark-lto/cmake/bin/benchmark_cpp
 ```

@@ -65,3 +65,14 @@ union ReflectChoice {
     /// A reflected value.
     Value(1): Values;
 }
+
+#decorator(service_info) {
+    targets = SERVICE
+    param label!: string
+}
+
+/// Service metadata exposed through reflection.
+@service_info(label: "inspector")
+service Inspector {
+    Check(Values): Values;
+}

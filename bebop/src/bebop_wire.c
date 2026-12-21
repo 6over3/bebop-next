@@ -471,9 +471,11 @@ size_t bebop_context_used(const Bebop_Context* context)
   return context ? BEBOP_WIRE_ATOMIC_LOAD(&context->arena->total_used) : 0;
 }
 
+static const uint8_t bebop__empty_byte = 0;
+
 Bebop_Reader* bebop_context_reader(Bebop_Context* context, Bebop_View source)
 {
-  if (!context || !source.data) {
+  if (!context || (!source.data && source.length != 0)) {
     return NULL;
   }
 
@@ -491,24 +493,26 @@ Bebop_Reader* bebop_context_reader(Bebop_Context* context, Bebop_View source)
 
 Bebop_Result bebop_reader_init(Bebop_Reader* reader, Bebop_Context* context, Bebop_View source)
 {
-  if (!reader || !source.data) {
+  if (!reader || (!source.data && source.length != 0)) {
     return BEBOP_RESULT_NULL;
   }
-  reader->start = source.data;
-  reader->current = source.data;
-  reader->end = source.data + source.length;
+  const uint8_t* data = source.data ? source.data : &bebop__empty_byte;
+  reader->start = data;
+  reader->current = data;
+  reader->end = data + source.length;
   reader->context = context;
   return BEBOP_RESULT_OK;
 }
 
 void bebop_reader_reset(Bebop_Reader* reader, Bebop_View source)
 {
-  if (!reader || !source.data) {
+  if (!reader || (!source.data && source.length != 0)) {
     return;
   }
-  reader->start = source.data;
-  reader->current = source.data;
-  reader->end = source.data + source.length;
+  const uint8_t* data = source.data ? source.data : &bebop__empty_byte;
+  reader->start = data;
+  reader->current = data;
+  reader->end = data + source.length;
 }
 
 void bebop_reader_seek(Bebop_Reader* reader, const uint8_t* position)
@@ -3666,7 +3670,9 @@ Bebop_Result bebop_view_index_reserve(
   bebop_view_index_store(bytes, (uint32_t)(length - 4));
   bytes[4] = (uint8_t)kind;
   bebop_view_index_store(bytes + 5, (uint32_t)count);
-  memset(bytes + BEBOP_VIEW_INDEX_BLOCK_HEADER_BYTES, 0xff, count * width);
+  if (kind != BEBOP_VIEW_INDEX_OFFSETS && kind != BEBOP_VIEW_INDEX_FENCES) {
+    memset(bytes + BEBOP_VIEW_INDEX_BLOCK_HEADER_BYTES, 0xff, count * width);
+  }
   index->current += length;
   ++builder->block_count;
   *block = (Bebop_ViewIndexReservation) {
@@ -3852,12 +3858,15 @@ Bebop_Result bebop_view_index_open(
   const uint32_t payload_size = bebop_view_index_word(bytes + sizeof(id));
   const uint32_t root = bebop_view_index_word(bytes + BEBOP_VIEW_INDEX_ROOT_POSITION);
   const uint32_t count = bebop_view_index_word(bytes + BEBOP_VIEW_INDEX_COUNT_POSITION);
-  if (!schema_matches || payload_size != payload.length
+  if (!schema_matches || payload_size == BEBOP_VIEW_INDEX_NONE || payload_size != payload.length
       || count > (metadata.length - BEBOP_VIEW_INDEX_HEADER_BYTES) / BEBOP_VIEW_INDEX_BLOCK_HEADER_BYTES
       || (root == BEBOP_VIEW_INDEX_NONE
           && (count != 0 || metadata.length != BEBOP_VIEW_INDEX_HEADER_BYTES))
       || (root != BEBOP_VIEW_INDEX_NONE && (count == 0 || root != BEBOP_VIEW_INDEX_HEADER_BYTES))) {
     return BEBOP_RESULT_MALFORMED;
+  }
+  if (!payload.data) {
+    payload.data = &bebop__empty_byte;
   }
   Bebop_ViewIndexReader view = {.encoded = metadata, .payload = payload, .root_offset = root};
   if (root != BEBOP_VIEW_INDEX_NONE) {
@@ -4108,6 +4117,7 @@ struct Bebop_ViewMapTable {
   };
   uint64_t offset;
   Bebop_MapKeyKind kind;
+  bool is_packed;
   Bebop_ViewMapEntry* entries;
   const uint8_t* start;
   uint32_t* offsets;
@@ -4200,7 +4210,11 @@ void bebop_view_finish_maps(Bebop_Reader* reader)
 }
 
 Bebop_Result bebop_view_prepare_map(
-    Bebop_Reader* reader, uint32_t count, Bebop_MapKeyKind kind, Bebop_ViewMapTable** out
+    Bebop_Reader* reader,
+    uint32_t count,
+    Bebop_MapKeyKind kind,
+    uint32_t stride,
+    Bebop_ViewMapTable** out
 )
 {
   *out = NULL;
@@ -4208,7 +4222,8 @@ Bebop_Result bebop_view_prepare_map(
   if (!context || !context->preparing_view_maps || count == 0) {
     return BEBOP_RESULT_OK;
   }
-  if (count > bebop_reader_remaining(reader)) {
+  const size_t remaining = bebop_reader_remaining(reader);
+  if (stride != 0 ? (count > remaining / stride) : (count > remaining)) {
     return BEBOP_RESULT_MALFORMED;
   }
   Bebop_ViewMapLookups* lookup = context->preparing_view_maps;
@@ -4218,11 +4233,15 @@ Bebop_Result bebop_view_prepare_map(
   }
   table->offset = (uint64_t)(reader->current - lookup->payload);
   table->kind = kind;
+  table->is_packed = false;
   table->start = reader->current;
   table->count = count;
-  table->stride = 0;
+  table->stride = stride;
   table->offsets = NULL;
-  if (lookup->local) {
+  if (lookup->local && stride == 0) {
+    if (count == UINT32_MAX) {
+      return BEBOP_RESULT_OVERFLOW;
+    }
     table->offsets = bebop_context_alloc_array(context, (size_t)count + 1, sizeof(uint32_t));
     if (!table->offsets) {
       return BEBOP_RESULT_OOM;
@@ -4320,6 +4339,7 @@ Bebop_Result bebop_view_read_map_u32(
       .packed = {slots, mask, shift},
       .offset = (uint64_t)(reader->current - lookup->payload),
       .kind = kind,
+      .is_packed = true,
       .start = reader->current,
       .count = count,
       .stride = stride,
@@ -4363,6 +4383,9 @@ bool bebop_view_read_prepared_map(
   }
   size_t size;
   if (table->stride) {
+    if (count > SIZE_MAX / table->stride) {
+      return false;
+    }
     size = (size_t)count * table->stride;
   } else {
     size = table->offsets[count];
@@ -4372,6 +4395,7 @@ bool bebop_view_read_prepared_map(
   }
   map->entries = bebop_view(scan.current, size);
   map->count = count;
+  map->offsets = NULL;
   map->map_lookup = table;
   map->index = cursor;
   reader->current = scan.current + size;
@@ -4448,7 +4472,17 @@ Bebop_Result bebop_view_finish_map(Bebop_Reader* reader, Bebop_ViewMapTable* tab
 Bebop_Result bebop_view_map_range(const Bebop_MapView* map, uint32_t row, Bebop_View* range)
 {
   const Bebop_ViewMapTable* table = map->map_lookup;
-  if (!table || !table->offsets || row >= table->count) {
+  if (!table || row >= table->count) {
+    return BEBOP_RESULT_MALFORMED;
+  }
+  if (table->stride != 0) {
+    if (row >= map->entries.length / table->stride) {
+      return BEBOP_RESULT_MALFORMED;
+    }
+    *range = bebop_view(map->entries.data + (size_t)row * table->stride, table->stride);
+    return BEBOP_RESULT_OK;
+  }
+  if (!table->offsets) {
     return BEBOP_RESULT_MALFORMED;
   }
   const uint32_t start = table->offsets[row];
@@ -4461,40 +4495,116 @@ Bebop_Result bebop_view_map_range(const Bebop_MapView* map, uint32_t row, Bebop_
 }
 
 Bebop_Result bebop_view_index_map_value(
-    const Bebop_MapView* map, Bebop_MapKeyKind key_kind, const void* key,
-    uint32_t stride, uint32_t* index, bool* found, Bebop_View* value
+    const Bebop_MapView* map,
+    Bebop_MapKeyKind key_kind,
+    const void* key,
+    uint32_t stride,
+    uint32_t* index,
+    bool* found,
+    Bebop_View* value,
+    Bebop_ViewIndexCursor* child
 )
 {
+  if (!map || !key || !index || !found) {
+    return BEBOP_RESULT_NULL;
+  }
   const Bebop_ViewIndexCursor cursor = map->index;
-  *found = false;
   if (map->count == 0) {
+    *found = false;
+    if (value) {
+      *value = (Bebop_View) {0};
+    }
+    if (child) {
+      *child = (Bebop_ViewIndexCursor) {0};
+    }
     return BEBOP_RESULT_OK;
   }
-  if (cursor.reader && map->map_lookup && cursor.reader->map_lookups) {
+  if (map->map_lookup) {
     const Bebop_ViewMapTable* table = map->map_lookup;
     if (table->kind != key_kind) {
       return BEBOP_RESULT_MALFORMED;
     }
-    if (table->stride) {
+    if (table->is_packed) {
       uint32_t target;
       memcpy(&target, key, sizeof(target));
       size_t pos = bebop_view_map_bucket_u32(target, table->packed.shift);
       uint64_t slot = table->packed.slots[pos];
+      bool matched = false;
+      uint32_t matched_index = 0;
       while (slot != 0) {
         if ((uint32_t)slot == target) {
-          *index = (uint32_t)(slot >> 32) - 1u;
-          *found = true;
+          matched_index = (uint32_t)(slot >> 32) - 1u;
+          matched = true;
           break;
         }
         pos = (pos + 1) & table->packed.mask;
         slot = table->packed.slots[pos];
       }
+      if (matched) {
+        *index = matched_index;
+      }
+      *found = matched;
+      if (value) {
+        *value = (Bebop_View) {0};
+      }
+      if (child) {
+        *child = (Bebop_ViewIndexCursor) {0};
+      }
       return BEBOP_RESULT_OK;
     }
     const uint32_t* row = bebop_map_get(&table->rows, key);
-    if (row) {
-      *index = *row;
-      *found = true;
+    if (!row) {
+      *found = false;
+      if (value) {
+        *value = (Bebop_View) {0};
+      }
+      if (child) {
+        *child = (Bebop_ViewIndexCursor) {0};
+      }
+      return BEBOP_RESULT_OK;
+    }
+    Bebop_View resolved_value = {0};
+    Bebop_ViewIndexCursor resolved_child = {0};
+    if ((value || child) && bebop_view_has_portable_index(cursor)
+        && cursor.kind == BEBOP_VIEW_INDEX_MAP_ENTRIES)
+    {
+      Bebop_ViewIndexTable block;
+      uint32_t relative;
+      if (!bebop_view_index_relative(cursor.reader->payload, map->entries, &relative)
+          || bebop_view_index_read_block(cursor.reader, cursor.block, &block) != BEBOP_RESULT_OK
+          || block.kind != BEBOP_VIEW_INDEX_MAP_ENTRIES || *row >= map->count
+          || map->count == UINT32_MAX || block.count != map->count + 1)
+      {
+        return BEBOP_RESULT_MALFORMED;
+      }
+      const uint8_t* entry = block.entries.data + (size_t)(*row) * 12;
+      const uint32_t key_start = bebop_view_index_word(entry);
+      const uint32_t val_start = bebop_view_index_word(entry + sizeof(uint32_t));
+      const uint32_t next_start = bebop_view_index_word(entry + 12);
+      if (key_start < relative || val_start < key_start || next_start < val_start
+          || next_start - relative > map->entries.length)
+      {
+        return BEBOP_RESULT_MALFORMED;
+      }
+      if (value) {
+        resolved_value =
+            bebop_view(map->entries.data + (val_start - relative), next_start - val_start);
+      }
+      if (child) {
+        const Bebop_Result child_result =
+            bebop_view_index_child(cursor, &block, *row, 2, &resolved_child);
+        if (child_result != BEBOP_RESULT_OK) {
+          return child_result;
+        }
+      }
+    }
+    *index = *row;
+    *found = true;
+    if (value) {
+      *value = resolved_value;
+    }
+    if (child) {
+      *child = resolved_child;
     }
     return BEBOP_RESULT_OK;
   }
@@ -4507,7 +4617,24 @@ Bebop_Result bebop_view_index_map_value(
     }
     uint32_t target;
     memcpy(&target, key, sizeof(target));
-    return bebop_view_index_search_fences(map, target, sign_bit, stride, index, found);
+    uint32_t matched_index = 0;
+    bool matched = false;
+    const Bebop_Result fence_result =
+        bebop_view_index_search_fences(map, target, sign_bit, stride, &matched_index, &matched);
+    if (fence_result != BEBOP_RESULT_OK) {
+      return fence_result;
+    }
+    if (matched) {
+      *index = matched_index;
+    }
+    *found = matched;
+    if (value) {
+      *value = (Bebop_View) {0};
+    }
+    if (child) {
+      *child = (Bebop_ViewIndexCursor) {0};
+    }
+    return BEBOP_RESULT_OK;
   }
   Bebop_ViewIndexTable table;
   uint32_t relative;
@@ -4563,13 +4690,43 @@ Bebop_Result bebop_view_index_map_value(
     } else if (order > 0) {
       high = middle;
     } else {
-      if (value && !key_bounds) {
-        *value = bebop_view(bytes + key_size, available - key_size);
+      Bebop_View resolved_value = {0};
+      Bebop_ViewIndexCursor resolved_child = {0};
+      if (key_bounds) {
+        const uint32_t next_start = bebop_view_index_word(row + width);
+        if (next_start < end || next_start - relative > map->entries.length) {
+          return BEBOP_RESULT_MALFORMED;
+        }
+        if (value) {
+          resolved_value = bebop_view(map->entries.data + (end - relative), next_start - end);
+        }
+        if (child) {
+          const Bebop_Result child_result =
+              bebop_view_index_child(cursor, &table, middle, 2, &resolved_child);
+          if (child_result != BEBOP_RESULT_OK) {
+            return child_result;
+          }
+        }
+      } else if (value) {
+        resolved_value = bebop_view(bytes + key_size, available - key_size);
+      }
+      if (value) {
+        *value = resolved_value;
+      }
+      if (child) {
+        *child = resolved_child;
       }
       *index = middle;
       *found = true;
       return BEBOP_RESULT_OK;
     }
+  }
+  *found = false;
+  if (value) {
+    *value = (Bebop_View) {0};
+  }
+  if (child) {
+    *child = (Bebop_ViewIndexCursor) {0};
   }
   return BEBOP_RESULT_OK;
 }
@@ -4579,7 +4736,7 @@ Bebop_Result bebop_view_index_map_key(
     uint32_t stride, uint32_t* index, bool* found
 )
 {
-  return bebop_view_index_map_value(map, key_kind, key, stride, index, found, NULL);
+  return bebop_view_index_map_value(map, key_kind, key, stride, index, found, NULL, NULL);
 }
 
 size_t bebop_indexed_message_size(
@@ -4951,14 +5108,6 @@ static inline size_t bebop__map_probe_offset(size_t i)
 
 static bool bebop__map_grow(Bebop_Map* m);
 
-// Clear bits up to and including the matched position (to advance to next
-// match)
-static inline uint64_t bebop__map_clear_match(uint64_t match, size_t offset)
-{
-  const size_t shift = (offset + 1) * 8;
-  return (shift < 64) ? (match & ~((1ULL << shift) - 1)) : 0;
-}
-
 void* bebop_map_get(const Bebop_Map* m, const void* key)
 {
   if (!m || !m->ctrl || m->length == 0) {
@@ -4985,8 +5134,7 @@ void* bebop_map_get(const Bebop_Map* m, const void* key)
       if (m->eq(m->slots[idx].key, key)) {
         return m->slots[idx].value;
       }
-      match &= match - 1;  // clear lowest set bit-group
-      match = bebop__map_clear_match(match, offset);
+      match &= match - 1;
     }
 
     // If any empty slot found, key doesn't exist
@@ -5032,7 +5180,7 @@ bool bebop_map_set(Bebop_Map* m, void* key, void* value)
         m->slots[idx].value = value;
         return true;
       }
-      match = bebop__map_clear_match(match, offset);
+      match &= match - 1;
     }
 
     // Find insertion point (first empty or deleted)
@@ -5092,7 +5240,7 @@ bool bebop_map_remove(Bebop_Map* m, const void* key)
         m->length--;
         return true;
       }
-      match = bebop__map_clear_match(match, offset);
+      match &= match - 1;
     }
 
     if (bebop__map_match_empty(ctrl_word)) {
@@ -5513,7 +5661,8 @@ static bool bebop_map_equal_string(const void* a, const void* b)
 {
   const Bebop_String* sa = (const Bebop_String*)a;
   const Bebop_String* sb = (const Bebop_String*)b;
-  return sa->length == sb->length && memcmp(sa->data, sb->data, sa->length) == 0;
+  return sa->length == sb->length
+      && (sa->length == 0 || memcmp(sa->data, sb->data, sa->length) == 0);
 }
 
 void bebop_map_init(Bebop_Map* map, Bebop_Context* context, Bebop_MapKeyKind key_kind)

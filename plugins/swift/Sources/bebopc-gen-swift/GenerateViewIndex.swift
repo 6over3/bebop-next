@@ -2,17 +2,14 @@ import BebopPlugin
 
 enum GenerateViewIndex {
     static func viewInitializers(
-        record: String, visibility: String, open: [String]? = nil
+        record: String, visibility: String, expectsRoot: Bool = true, open: [String]? = nil
     ) -> [String] {
+        let rootArgument = expectsRoot ? "" : ", expectsRoot: false"
         let open = open ?? [
             "var reader = try BebopViewReader(",
-            "    encoded, index: index, schemaID: \(record).viewIndexID, mapLookup: mapLookup, limits: limits)",
+            "    encoded, index: index, schemaID: \(record).viewIndexID, mapLookup: mapLookup, limits: limits\(rootArgument))",
             "self = try \(record).readView(from: &reader)",
-            "if mapLookup == .hash {",
-            "    try reader.finishIndexed()",
-            "} else {",
-            "    try reader.finish()",
-            "}",
+            "try reader.finishIndexed()",
         ]
         let openBody = open.map { indent($0) }.joined(separator: "\n")
         return [
@@ -76,22 +73,29 @@ enum GenerateViewIndex {
 
     static func mapFences(
         key: TypeDescriptor, value: TypeDescriptor
-    ) -> (stride: Int, signed: Bool, rawKey: (String) -> String)? {
+    ) -> (stride: Int, signed: Bool, rawKey: (String) -> String, fromRawKey: (String) -> String)? {
         var kind = key.kind
         let isEnum = kind == .defined
+        var enumName = ""
         if kind == .defined, let fqn = key.definedFqn {
             kind = SwiftGenerator.definitionMap[fqn]?.enumDef?.baseType
+            enumName = NamingPolicy.fqnToTypeName(fqn)
         }
         guard (kind == .int32 || kind == .uint32), let width = fixedWireSize(value),
-              width <= Int(UInt32.max) - 4
+              UInt64(width) <= UInt64(UInt32.max) - 4
         else {
             return nil
         }
         let signed = kind == .int32
-        return (width + 4, signed, { key in
+        let rawKey: (String) -> String = { key in
             let raw = isEnum ? "\(key).rawValue" : key
             return signed ? "UInt32(bitPattern: \(raw))" : raw
-        })
+        }
+        let fromRawKey: (String) -> String = { raw in
+            let base = signed ? "Int32(bitPattern: \(raw))" : raw
+            return isEnum ? "\(enumName)(rawValue: \(base))" : base
+        }
+        return (width + 4, signed, rawKey, fromRawKey)
     }
 
     static func field(_ type: TypeDescriptor, value: String, row: Int) throws -> [String] {
@@ -144,7 +148,7 @@ enum GenerateViewIndex {
         var lines: [String] = []
         if dynamic {
             lines.append("let count = \(value).count")
-            lines.append("guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }")
+            lines.append("guard UInt64(count) < UInt64(UInt32.max) else { throw BebopIndexError.sizeOverflow }")
             lines.append("writer.writeArrayLength(UInt32(count))")
         } else if let count = type.fixedArraySize {
             lines.append("let count = \(count)")
@@ -172,7 +176,7 @@ enum GenerateViewIndex {
         let entry = "_bebopEntry\(depth)"
         var lines = [
             "let count = \(value).count",
-            "guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }",
+            "guard UInt64(count) < UInt64(UInt32.max) else { throw BebopIndexError.sizeOverflow }",
             "writer.writeMapLength(UInt32(count))",
         ]
         let fences = mapFences(key: key, value: element)
@@ -210,13 +214,13 @@ enum GenerateViewIndex {
         let compare: String
         switch key.kind {
         case .bool:
-            compare = "!$0.key && $1.key"
+            compare = "!$0 && $1"
         case .uuid:
-            compare = "BebopIndexEncoding.uuidLess($0.key, $1.key)"
+            compare = "BebopIndexEncoding.uuidLess($0, $1)"
         case .defined:
-            compare = "$0.key.rawValue < $1.key.rawValue"
+            compare = "$0.rawValue < $1.rawValue"
         default:
-            compare = "$0.key < $1.key"
+            compare = "$0 < $1"
         }
         var call = "BebopIndexEncoding.forEachSortedEntry"
         if fences == nil {
@@ -250,16 +254,61 @@ enum GenerateViewIndex {
     static func fixedWireSize(_ type: TypeDescriptor) -> Int? {
         if let kind = type.kind, let size = TypeMapper.scalarSize(kind) { return Int(size) }
         if let element = type.fixedArrayElement, let count = type.fixedArraySize,
-           let width = fixedWireSize(element) {
-            let (size, overflow) = width.multipliedReportingOverflow(by: Int(count))
+           let width = fixedWireSize(element), let countInt = Int(exactly: count)
+        {
+            let (size, overflow) = width.multipliedReportingOverflow(by: countInt)
             return overflow ? nil : size
         }
         if let name = type.definedFqn, let definition = SwiftGenerator.definitionMap[name] {
             if let base = definition.enumDef?.baseType, let size = TypeMapper.scalarSize(base) {
                 return Int(size)
             }
-            if fixed(definition) { return Int(definition.structDef?.fixedSize ?? 0) }
+            if fixed(definition) {
+                return Int(exactly: definition.structDef?.fixedSize ?? 0)
+            }
         }
         return nil
+    }
+
+    /// Computes nested decode depth and maximum inner fixed-array element count for a fixed-width type.
+    static func fixedTypeLimits(_ type: TypeDescriptor) -> (depth: Int, maxElements: UInt32) {
+        guard let kind = type.kind else { return (0, 0) }
+        switch kind {
+        case .fixedArray:
+            guard let element = type.fixedArrayElement, let count = type.fixedArraySize, count > 0 else {
+                return (0, 0)
+            }
+            let inner = fixedTypeLimits(element)
+            return (inner.depth, max(count, inner.maxElements))
+        case .defined:
+            guard let fqn = type.definedFqn, let definition = SwiftGenerator.definitionMap[fqn] else {
+                return (1, 0)
+            }
+            if definition.enumDef != nil {
+                return (1, 0)
+            }
+            guard let structDef = definition.structDef else { return (1, 0) }
+            let fields = structDef.fields ?? []
+            let scalarSize = structDef.fixedSize ?? 0
+            let scalarFields = scalarSize != 0 && fields.allSatisfy { field in
+                guard let fieldKind = field.type?.kind else { return false }
+                return TypeMapper.scalarSize(fieldKind) != nil
+            }
+            if scalarFields {
+                return (1, 0)
+            }
+            var maxDepth = 0
+            var maxElements: UInt32 = 0
+            for field in fields {
+                if let fieldType = field.type {
+                    let inner = fixedTypeLimits(fieldType)
+                    maxDepth = max(maxDepth, inner.depth)
+                    maxElements = max(maxElements, inner.maxElements)
+                }
+            }
+            return (1 + maxDepth, maxElements)
+        default:
+            return (0, 0)
+        }
     }
 }

@@ -1,5 +1,14 @@
 export { BEBOP_TYPE_URL_PREFIX, BebopAny, BebopAnyView } from "./any.js";
-export type { BebopCodec, BebopEncodeOptions, BebopEncoding, BebopIndexedEncoding, BebopInput } from "./codec.js";
+export type {
+  BebopCodec,
+  BebopEncodeOptions,
+  BebopEncoding,
+  BebopIndexedEncodeOptions,
+  BebopIndexedEncoding,
+  BebopInput,
+  BebopPlainEncodeOptions,
+  BebopRecordEncoder,
+} from "./codec.js";
 export { BebopIndexWriter, encodeRecord, viewIndexNone } from "./codec.js";
 export type { BFloat16ArrayFromOptions } from "./bfloat16.js";
 export { BFloat16, BFloat16Array } from "./bfloat16.js";
@@ -33,8 +42,24 @@ export {
 export {
   BebopStringView,
   BebopViewReader,
+  readBFloat16At,
+  readBoolAt,
+  readByteAt,
+  readFloat16At,
+  readFloat32At,
+  readFloat64At,
+  readInt128At,
+  readInt16At,
+  readInt32At,
+  readInt64At,
+  readInt8At,
   readMessageField,
+  readUUIDAt,
+  readUint128At,
+  readUint16At,
+  readUint32At,
+  readUint64At,
 } from "./view.js";
 export type { BebopArrayView, BebopMapView, BebopViewOptions, BebopIndexBlock } from "./view.js";
 export { ViewIndex } from "./view_index.bb.js";
-export { BebopUUID } from "./uuid.js";
+export { BebopUUID, requireUniqueUUIDKeys } from "./uuid.js";

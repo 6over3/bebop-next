@@ -355,7 +355,7 @@ struct SwiftGeneratorTests {
         #expect(code.contains("try _elementReader0.readBool()"))
         #expect(code.contains("writeDynamicArray(values) { _elementWriter0, _element0 in"))
         #expect(code.contains("_elementWriter0.writeBool(_element0)"))
-        #expect(!code.contains("readContiguousArrayView"))
+        #expect(code.contains("readContiguousArrayView(elementSize: 1)"))
     }
 
     @Test func structMapField() throws {
@@ -518,9 +518,131 @@ struct SwiftGeneratorTests {
                     isMutable: false
                 )
             ))
-        #expect(code.contains("let _bebopRecordStart = reader.position"))
-        #expect(code.contains("let start = try reader.readUInt64()"))
-        #expect(code.contains("reader.view(from: _bebopRecordStart)"))
+        #expect(code.contains("let _bebopRecordStart = _reader.position"))
+        #expect(code.contains("let start = try _reader.readUInt64()"))
+        #expect(code.contains("_reader.view(from: _bebopRecordStart)"))
+    }
+
+    @Test func structFieldNamedReaderDoesNotCollideWithReaderParameter() throws {
+        let code = try generate(
+            DefinitionDescriptor(
+                kind: .struct, name: "Book", fqn: "test.Book",
+                structDef: StructDef(
+                    fields: [
+                        FieldDescriptor(name: "reader", type: TypeDescriptor(kind: .string)),
+                        FieldDescriptor(name: "pages", type: TypeDescriptor(kind: .uint32)),
+                    ],
+                    isMutable: false
+                )
+            ))
+        #expect(code.contains("static func decode(from _reader: inout BebopReader)"))
+        #expect(code.contains("static func readView(from _reader: inout BebopViewReader)"))
+        #expect(code.contains("let reader = try _reader.readString()"))
+        #expect(code.contains("let reader = try _reader.readStringView()"))
+    }
+
+    @Test func nestedFixedArraySizeExpressionUsesUniqueLoopVariables() throws {
+        let inner = TypeDescriptor(
+            kind: .fixedArray,
+            fixedArrayElement: TypeDescriptor(kind: .string),
+            fixedArraySize: 5
+        )
+        let outer = TypeDescriptor(
+            kind: .fixedArray,
+            fixedArrayElement: inner,
+            fixedArraySize: 2
+        )
+        let code = try generate(
+            DefinitionDescriptor(
+                kind: .struct, name: "Grid", fqn: "test.Grid",
+                structDef: StructDef(
+                    fields: [FieldDescriptor(name: "cells", type: outer)],
+                    isMutable: false
+                )
+            ))
+        #expect(code.contains("_acc0, _i0"))
+        #expect(code.contains("_acc1, _i1"))
+        #expect(code.contains("cells[_i0][_i1]"))
+    }
+
+    @Test func enumReflectionSignExtendsNarrowSignedBaseTypes() throws {
+        let code = try generate(
+            DefinitionDescriptor(
+                kind: .enum, name: "Offset", fqn: "test.Offset",
+                enumDef: EnumDef(
+                    baseType: .int32,
+                    members: [
+                        EnumMemberDescriptor(name: "Neg", value: 0xFFFF_FFFF),
+                        EnumMemberDescriptor(name: "Zero", value: 0),
+                    ], isFlags: false
+                )
+            ))
+        #expect(code.contains("name: \"Neg\",\n                        value: -1"))
+        #expect(!code.contains("4294967295"))
+    }
+
+    @Test func fixedSizeNonScalarCollectionsUseConstantTimeEncodedSize() throws {
+        let code = try generate(
+            DefinitionDescriptor(
+                kind: .enum, name: "Tag", fqn: "test.Tag",
+                enumDef: EnumDef(
+                    baseType: .uint16,
+                    members: [EnumMemberDescriptor(name: "None", value: 0)],
+                    isFlags: false
+                )
+            ),
+            DefinitionDescriptor(
+                kind: .struct, name: "Pair", fqn: "test.Pair",
+                structDef: StructDef(
+                    fields: [FieldDescriptor(name: "x", type: TypeDescriptor(kind: .uint32))],
+                    isMutable: false, fixedSize: 4
+                )
+            ),
+            DefinitionDescriptor(
+                kind: .struct, name: "Holder", fqn: "test.Holder",
+                structDef: StructDef(
+                    fields: [
+                        FieldDescriptor(
+                            name: "tags",
+                            type: TypeDescriptor(kind: .array, arrayElement: TypeDescriptor(kind: .defined, definedFqn: "test.Tag"))
+                        ),
+                        FieldDescriptor(
+                            name: "pairs",
+                            type: TypeDescriptor(kind: .array, arrayElement: TypeDescriptor(kind: .defined, definedFqn: "test.Pair"))
+                        ),
+                    ],
+                    isMutable: false
+                )
+            )
+        )
+        #expect(code.contains("(4 + tags.count * 2)"))
+        #expect(code.contains("(4 + pairs.count * 4)"))
+        #expect(!code.contains("tags.reduce"))
+        #expect(!code.contains("pairs.reduce"))
+    }
+
+    @Test func structVisitPresentFieldsForwardsToVisitFields() throws {
+        let code = try generate(
+            DefinitionDescriptor(
+                kind: .struct, name: "Point", fqn: "test.Point",
+                structDef: StructDef(
+                    fields: [FieldDescriptor(name: "x", type: TypeDescriptor(kind: .uint32))],
+                    isMutable: false
+                )
+            ))
+        #expect(code.contains("public func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {\n        visitFields(&visitor)\n    }"))
+    }
+
+    @Test func viewIndexWellKnownTypesAreRegistered() throws {
+        let fqnMap = try NamingPolicy.makeFQNMap(schemas: [], localFiles: [])
+        #expect(fqnMap["bebop.ViewIndex"] == "ViewIndex")
+        #expect(fqnMap["bebop.ViewIndexBlock"] == "ViewIndexBlock")
+        #expect(fqnMap["bebop.RecordOffset"] == "RecordOffset")
+        #expect(fqnMap["bebop.MapEntryOffset"] == "MapEntryOffset")
+        #expect(fqnMap["bebop.OffsetRun"] == "OffsetRun")
+        #expect(fqnMap["bebop.RecordOffsets"] == "RecordOffsets")
+        #expect(fqnMap["bebop.MapOffsets"] == "MapOffsets")
+        #expect(fqnMap["bebop.IntegerFences"] == "IntegerFences")
     }
 
     @Test func generatorRejectsSwiftFieldNameCollisions() {
@@ -637,8 +759,8 @@ struct SwiftGeneratorTests {
                 ])
             ))
         #expect(code.contains("static func == (lhs: Msg, rhs: Msg) -> Bool"))
-        #expect(code.contains("if lhs.a != rhs.a { return false }"))
-        #expect(code.contains("if lhs.b != rhs.b { return false }"))
+        #expect(code.contains("if lhs._bebopStorage.a != rhs._bebopStorage.a { return false }"))
+        #expect(code.contains("if lhs._bebopStorage.b != rhs._bebopStorage.b { return false }"))
     }
 
     @Test func messageEmptyEquality() throws {

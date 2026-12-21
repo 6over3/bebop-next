@@ -616,6 +616,7 @@ namespace bebop {
 template <>
 struct Codec<::bebop::TypeDescriptor> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x4c216407a505bf35), UINT64_C(0x0bd680060c18b4cf));
@@ -632,7 +633,10 @@ struct Codec<::bebop::TypeDescriptor> {
 template <>
 struct Codec<::bebop::IntegerValue> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = true;
   static constexpr std::size_t kMinSize = 17;
+  static constexpr std::size_t kFixedDepth = 1;
+  static constexpr std::size_t kFixedElements = 0;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x1bc3e7a6895f278a), UINT64_C(0xa9d1beb8400fb252));
   static constexpr bool kViewIndexFixed = true;
@@ -648,6 +652,12 @@ struct Codec<::bebop::IntegerValue> {
         ::bebop::IntegerValue>);
   }
 
+  static bool TryDecodeRange(Reader& reader, ::bebop::IntegerValue* values,
+      std::size_t count) noexcept {
+    return reader.TryReadScalarRecords<kMinSize>(values, count,
+        ScalarFields<::bebop::IntegerValue>);
+  }
+
   [[nodiscard]] static Result<std::size_t> Size(const ::bebop::IntegerValue&
       value, internal::Traversal& context);
   [[nodiscard]] static Result<void> Encode(Writer& writer, const
@@ -659,6 +669,7 @@ struct Codec<::bebop::IntegerValue> {
 template <>
 struct Codec<::bebop::LiteralValue> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xcfb318655caf343f), UINT64_C(0x197d5e1869c3d47d));
@@ -675,7 +686,8 @@ struct Codec<::bebop::LiteralValue> {
 template <>
 struct Codec<::bebop::DecoratorArg> {
   static constexpr bool kRecord = true;
-  static constexpr std::size_t kMinSize = 0;
+  static constexpr bool kFixed = false;
+  static constexpr std::size_t kMinSize = 10;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x71d28aa0ad9151e6), UINT64_C(0x588e7ae265454ee7));
   static constexpr bool kViewIndexFixed = false;
@@ -691,6 +703,7 @@ struct Codec<::bebop::DecoratorArg> {
 template <>
 struct Codec<::bebop::DecoratorUsage> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x3480f4c46d2b03c2), UINT64_C(0x2afb46ee534a7dcd));
@@ -707,6 +720,7 @@ struct Codec<::bebop::DecoratorUsage> {
 template <>
 struct Codec<::bebop::FieldDescriptor> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x64e0fe453c640c53), UINT64_C(0xddb9f4a156c41731));
@@ -723,6 +737,7 @@ struct Codec<::bebop::FieldDescriptor> {
 template <>
 struct Codec<::bebop::EnumMemberDescriptor> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x1a97e5cdc734d0f1), UINT64_C(0x89ad1d214668bfa4));
@@ -739,6 +754,7 @@ struct Codec<::bebop::EnumMemberDescriptor> {
 template <>
 struct Codec<::bebop::UnionBranchDescriptor> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x15e6ff7c78c03138), UINT64_C(0xf9fbde0a62310190));
@@ -755,6 +771,7 @@ struct Codec<::bebop::UnionBranchDescriptor> {
 template <>
 struct Codec<::bebop::MethodDescriptor> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xbe89d320508c44b6), UINT64_C(0x17bbf76634ebb04d));
@@ -771,6 +788,7 @@ struct Codec<::bebop::MethodDescriptor> {
 template <>
 struct Codec<::bebop::EnumDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x8bf286bc0ef01a1a), UINT64_C(0x3830f6cb2cd652ef));
@@ -787,6 +805,7 @@ struct Codec<::bebop::EnumDef> {
 template <>
 struct Codec<::bebop::StructDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x8b021336b5ce7a1f), UINT64_C(0xa0b1fb33a9ddddc2));
@@ -803,6 +822,7 @@ struct Codec<::bebop::StructDef> {
 template <>
 struct Codec<::bebop::MessageDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xb2b0e6a82d90d703), UINT64_C(0x4cd457e350f36d14));
@@ -819,6 +839,7 @@ struct Codec<::bebop::MessageDef> {
 template <>
 struct Codec<::bebop::UnionDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xba35f719c30a6cdf), UINT64_C(0x9838a1a70849e35e));
@@ -835,6 +856,7 @@ struct Codec<::bebop::UnionDef> {
 template <>
 struct Codec<::bebop::ServiceDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xa880f90429ef92db), UINT64_C(0xc96d08d8f29558a9));
@@ -851,6 +873,7 @@ struct Codec<::bebop::ServiceDef> {
 template <>
 struct Codec<::bebop::ConstDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xdfbec57f1d81380f), UINT64_C(0x36e93b1587227148));
@@ -867,6 +890,7 @@ struct Codec<::bebop::ConstDef> {
 template <>
 struct Codec<::bebop::DecoratorParamDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x783cf039d2cbdba1), UINT64_C(0x096cc14860d5867c));
@@ -883,6 +907,7 @@ struct Codec<::bebop::DecoratorParamDef> {
 template <>
 struct Codec<::bebop::DecoratorDef> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xdd7f9c57dac41aa0), UINT64_C(0x8ac371bd6772054d));
@@ -899,6 +924,7 @@ struct Codec<::bebop::DecoratorDef> {
 template <>
 struct Codec<::bebop::DefinitionDescriptor> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x316a123e3e6219f9), UINT64_C(0xcb1d92b6ec233549));
@@ -915,6 +941,7 @@ struct Codec<::bebop::DefinitionDescriptor> {
 template <>
 struct Codec<::bebop::Location> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0xb1db868b3fa55261), UINT64_C(0x0541babfdf4e6545));
@@ -931,6 +958,7 @@ struct Codec<::bebop::Location> {
 template <>
 struct Codec<::bebop::SourceCodeInfo> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x74f374d2aa9874aa), UINT64_C(0xf3778b9b4f2f215a));
@@ -947,6 +975,7 @@ struct Codec<::bebop::SourceCodeInfo> {
 template <>
 struct Codec<::bebop::SchemaDescriptor> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x696fb5f025769aa9), UINT64_C(0xfcefb7e934a87e8e));
@@ -963,6 +992,7 @@ struct Codec<::bebop::SchemaDescriptor> {
 template <>
 struct Codec<::bebop::DescriptorSet> {
   static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
   static constexpr std::size_t kMinSize = 5;
   static constexpr auto kViewIndexId =
       MakeUInt128(UINT64_C(0x73c99a2f40082ce5), UINT64_C(0x03e55b59964f4859));
@@ -1298,42 +1328,19 @@ inline Result<void> Codec<::bebop::TypeDescriptor>::Decode(Reader& reader,
 }
 
 inline Result<std::size_t> Codec<::bebop::IntegerValue>::Size(const
-    ::bebop::IntegerValue& value, internal::Traversal& context) {
-  auto scope = context.Enter();
-  if (!scope) {
-    return std::unexpected(scope.error());
+    ::bebop::IntegerValue&, internal::Traversal& context) {
+  auto accounted = internal::AccountFixed<1, 0>(context);
+  if (!accounted) {
+    return std::unexpected(accounted.error());
   }
-  std::size_t size = 0;
-  auto field_size0 =
-      Codec<std::remove_cvref_t<decltype(value.fields_.magnitude)>>::Size(
-      value.fields_.magnitude, context);
-  if (!field_size0) {
-    return std::unexpected(field_size0.error());
-  }
-  auto total0 = internal::AddSize(size, *field_size0);
-  if (!total0) {
-    return std::unexpected(total0.error());
-  }
-  size = *total0;
-  auto field_size1 =
-      Codec<std::remove_cvref_t<decltype(value.fields_.negative)>>::Size(
-      value.fields_.negative, context);
-  if (!field_size1) {
-    return std::unexpected(field_size1.error());
-  }
-  auto total1 = internal::AddSize(size, *field_size1);
-  if (!total1) {
-    return std::unexpected(total1.error());
-  }
-  size = *total1;
-  return size;
+  return kMinSize;
 }
 
 inline Result<void> Codec<::bebop::IntegerValue>::Encode(Writer& writer, const
     ::bebop::IntegerValue& value, internal::Traversal& context) {
-  auto scope = context.Enter();
-  if (!scope) {
-    return std::unexpected(scope.error());
+  auto accounted = internal::AccountFixed<1, 0>(context);
+  if (!accounted) {
+    return std::unexpected(accounted.error());
   }
   return std::apply([&](const auto&... fields) {
     return writer.WriteScalars(fields...);
@@ -1342,9 +1349,9 @@ inline Result<void> Codec<::bebop::IntegerValue>::Encode(Writer& writer, const
 
 inline Result<void> Codec<::bebop::IntegerValue>::Decode(Reader& reader,
     ::bebop::IntegerValue& value, internal::Traversal& context) {
-  auto scope = context.Enter();
-  if (!scope) {
-    return std::unexpected(scope.error());
+  auto accounted = internal::AccountFixed<1, 0>(context);
+  if (!accounted) {
+    return std::unexpected(accounted.error());
   }
   return std::apply([&](auto&... fields) {
     return reader.ReadScalars(fields...);
@@ -1360,159 +1367,60 @@ inline Result<std::size_t> Codec<::bebop::LiteralValue>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 11> tags{};
   std::size_t count = 0;
-  if (value.kind) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.kind)>>::Size(*value.kind,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.kind, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.bool_value) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.bool_value)>>::Size(
-        *value.bool_value, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.bool_value, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.int_value) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.int_value)>>::Size(
-        *value.int_value, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.int_value, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.float_value) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.float_value)>>::Size(
-        *value.float_value, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.float_value, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.string_value) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.string_value)>>::Size(
-        *value.string_value, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.string_value, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
-  if (value.uuid_value) {
-    tags[count++] = 6;
-    auto field_size5 =
-        Codec<std::remove_cvref_t<decltype(*value.uuid_value)>>::Size(
-        *value.uuid_value, context);
-    if (!field_size5) {
-      return std::unexpected(field_size5.error());
-    }
-    auto total5 = internal::AddSize(size, *field_size5);
-    if (!total5) {
-      return std::unexpected(total5.error());
-    }
-    size = *total5;
+  auto field_size5 = internal::SizeMessageField(6, value.uuid_value, size,
+      tags.data(), count, context);
+  if (!field_size5) {
+    return std::unexpected(field_size5.error());
   }
-  if (value.raw_value) {
-    tags[count++] = 7;
-    auto field_size6 =
-        Codec<std::remove_cvref_t<decltype(*value.raw_value)>>::Size(
-        *value.raw_value, context);
-    if (!field_size6) {
-      return std::unexpected(field_size6.error());
-    }
-    auto total6 = internal::AddSize(size, *field_size6);
-    if (!total6) {
-      return std::unexpected(total6.error());
-    }
-    size = *total6;
+  auto field_size6 = internal::SizeMessageField(7, value.raw_value, size,
+      tags.data(), count, context);
+  if (!field_size6) {
+    return std::unexpected(field_size6.error());
   }
-  if (value.bytes_value) {
-    tags[count++] = 8;
-    auto field_size7 =
-        Codec<std::remove_cvref_t<decltype(*value.bytes_value)>>::Size(
-        *value.bytes_value, context);
-    if (!field_size7) {
-      return std::unexpected(field_size7.error());
-    }
-    auto total7 = internal::AddSize(size, *field_size7);
-    if (!total7) {
-      return std::unexpected(total7.error());
-    }
-    size = *total7;
+  auto field_size7 = internal::SizeMessageField(8, value.bytes_value, size,
+      tags.data(), count, context);
+  if (!field_size7) {
+    return std::unexpected(field_size7.error());
   }
-  if (value.timestamp_value) {
-    tags[count++] = 9;
-    auto field_size8 =
-        Codec<std::remove_cvref_t<decltype(*value.timestamp_value)>>::Size(
-        *value.timestamp_value, context);
-    if (!field_size8) {
-      return std::unexpected(field_size8.error());
-    }
-    auto total8 = internal::AddSize(size, *field_size8);
-    if (!total8) {
-      return std::unexpected(total8.error());
-    }
-    size = *total8;
+  auto field_size8 = internal::SizeMessageField(9, value.timestamp_value, size,
+      tags.data(), count, context);
+  if (!field_size8) {
+    return std::unexpected(field_size8.error());
   }
-  if (value.duration_value) {
-    tags[count++] = 10;
-    auto field_size9 =
-        Codec<std::remove_cvref_t<decltype(*value.duration_value)>>::Size(
-        *value.duration_value, context);
-    if (!field_size9) {
-      return std::unexpected(field_size9.error());
-    }
-    auto total9 = internal::AddSize(size, *field_size9);
-    if (!total9) {
-      return std::unexpected(total9.error());
-    }
-    size = *total9;
+  auto field_size9 = internal::SizeMessageField(10, value.duration_value, size,
+      tags.data(), count, context);
+  if (!field_size9) {
+    return std::unexpected(field_size9.error());
   }
-  if (value.integer_value) {
-    tags[count++] = 11;
-    auto field_size10 =
-        Codec<std::remove_cvref_t<decltype(*value.integer_value)>>::Size(
-        *value.integer_value, context);
-    if (!field_size10) {
-      return std::unexpected(field_size10.error());
-    }
-    auto total10 = internal::AddSize(size, *field_size10);
-    if (!total10) {
-      return std::unexpected(total10.error());
-    }
-    size = *total10;
+  auto field_size10 = internal::SizeMessageField(11, value.integer_value, size,
+      tags.data(), count, context);
+  if (!field_size10) {
+    return std::unexpected(field_size10.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -1531,159 +1439,60 @@ inline Result<void> Codec<::bebop::LiteralValue>::Encode(Writer& writer, const
   std::array<std::uint8_t, 11> tags{};
   std::array<std::uint32_t, 11> offsets{};
   std::size_t count = 0;
-  if (value.kind) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.kind)>>::Encode(writer,
-        *value.kind, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.kind,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.bool_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.bool_value)>>::Encode(writer,
-        *value.bool_value, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.bool_value, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.int_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.int_value)>>::Encode(writer,
-        *value.int_value, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3,
+      value.int_value, tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.float_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.float_value)>>::Encode(writer,
-         *value.float_value, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4,
+      value.float_value, tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.string_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.string_value)>>::Encode(
-        writer, *value.string_value, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.string_value, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  if (value.uuid_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 6;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.uuid_value)>>::Encode(writer,
-        *value.uuid_value, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
+  auto result5 = internal::EncodeMessageField(writer, start, 6,
+      value.uuid_value, tags.data(), offsets.data(), count, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
-  if (value.raw_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 7;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result6 =
-        Codec<std::remove_cvref_t<decltype(*value.raw_value)>>::Encode(writer,
-        *value.raw_value, context);
-    if (!result6) {
-      return std::unexpected(result6.error());
-    }
+  auto result6 = internal::EncodeMessageField(writer, start, 7,
+      value.raw_value, tags.data(), offsets.data(), count, context);
+  if (!result6) {
+    return std::unexpected(result6.error());
   }
-  if (value.bytes_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 8;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result7 =
-        Codec<std::remove_cvref_t<decltype(*value.bytes_value)>>::Encode(writer,
-         *value.bytes_value, context);
-    if (!result7) {
-      return std::unexpected(result7.error());
-    }
+  auto result7 = internal::EncodeMessageField(writer, start, 8,
+      value.bytes_value, tags.data(), offsets.data(), count, context);
+  if (!result7) {
+    return std::unexpected(result7.error());
   }
-  if (value.timestamp_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 9;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result8 =
-        Codec<std::remove_cvref_t<decltype(*value.timestamp_value)>>::Encode(
-        writer, *value.timestamp_value, context);
-    if (!result8) {
-      return std::unexpected(result8.error());
-    }
+  auto result8 = internal::EncodeMessageField(writer, start, 9,
+      value.timestamp_value, tags.data(), offsets.data(), count, context);
+  if (!result8) {
+    return std::unexpected(result8.error());
   }
-  if (value.duration_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 10;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result9 =
-        Codec<std::remove_cvref_t<decltype(*value.duration_value)>>::Encode(
-        writer, *value.duration_value, context);
-    if (!result9) {
-      return std::unexpected(result9.error());
-    }
+  auto result9 = internal::EncodeMessageField(writer, start, 10,
+      value.duration_value, tags.data(), offsets.data(), count, context);
+  if (!result9) {
+    return std::unexpected(result9.error());
   }
-  if (value.integer_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 11;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result10 =
-        Codec<std::remove_cvref_t<decltype(*value.integer_value)>>::Encode(
-        writer, *value.integer_value, context);
-    if (!result10) {
-      return std::unexpected(result10.error());
-    }
+  auto result10 = internal::EncodeMessageField(writer, start, 11,
+      value.integer_value, tags.data(), offsets.data(), count, context);
+  if (!result10) {
+    return std::unexpected(result10.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -1695,198 +1504,65 @@ inline Result<void> Codec<::bebop::LiteralValue>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.kind.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.kind.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.kind)>>::Decode(field_reader,
-        *value.kind, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.kind,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.bool_value.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.bool_value.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.bool_value)>>::Decode(
-        field_reader, *value.bool_value, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.bool_value, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.int_value.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.int_value.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.int_value)>>::Decode(
-        field_reader, *value.int_value, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3,
+      value.int_value, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.float_value.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.float_value.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.float_value)>>::Decode(
-        field_reader, *value.float_value, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4,
+      value.float_value, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.string_value.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.string_value.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.string_value)>>::Decode(
-        field_reader, *value.string_value, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.string_value, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  value.uuid_value.reset();
-  if (auto field = index->Field(6)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.uuid_value.emplace();
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.uuid_value)>>::Decode(
-        field_reader, *value.uuid_value, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result5 = internal::DecodeMessageField(*index, start, 6,
+      value.uuid_value, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
-  value.raw_value.reset();
-  if (auto field = index->Field(7)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.raw_value.emplace();
-    auto result6 =
-        Codec<std::remove_cvref_t<decltype(*value.raw_value)>>::Decode(
-        field_reader, *value.raw_value, context);
-    if (!result6) {
-      return std::unexpected(result6.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result6 = internal::DecodeMessageField(*index, start, 7,
+      value.raw_value, context);
+  if (!result6) {
+    return std::unexpected(result6.error());
   }
-  value.bytes_value.reset();
-  if (auto field = index->Field(8)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.bytes_value.emplace();
-    auto result7 =
-        Codec<std::remove_cvref_t<decltype(*value.bytes_value)>>::Decode(
-        field_reader, *value.bytes_value, context);
-    if (!result7) {
-      return std::unexpected(result7.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result7 = internal::DecodeMessageField(*index, start, 8,
+      value.bytes_value, context);
+  if (!result7) {
+    return std::unexpected(result7.error());
   }
-  value.timestamp_value.reset();
-  if (auto field = index->Field(9)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.timestamp_value.emplace();
-    auto result8 =
-        Codec<std::remove_cvref_t<decltype(*value.timestamp_value)>>::Decode(
-        field_reader, *value.timestamp_value, context);
-    if (!result8) {
-      return std::unexpected(result8.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result8 = internal::DecodeMessageField(*index, start, 9,
+      value.timestamp_value, context);
+  if (!result8) {
+    return std::unexpected(result8.error());
   }
-  value.duration_value.reset();
-  if (auto field = index->Field(10)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.duration_value.emplace();
-    auto result9 =
-        Codec<std::remove_cvref_t<decltype(*value.duration_value)>>::Decode(
-        field_reader, *value.duration_value, context);
-    if (!result9) {
-      return std::unexpected(result9.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result9 = internal::DecodeMessageField(*index, start, 10,
+      value.duration_value, context);
+  if (!result9) {
+    return std::unexpected(result9.error());
   }
-  value.integer_value.reset();
-  if (auto field = index->Field(11)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.integer_value.emplace();
-    auto result10 =
-        Codec<std::remove_cvref_t<decltype(*value.integer_value)>>::Decode(
-        field_reader, *value.integer_value, context);
-    if (!result10) {
-      return std::unexpected(result10.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result10 = internal::DecodeMessageField(*index, start, 11,
+      value.integer_value, context);
+  if (!result10) {
+    return std::unexpected(result10.error());
   }
   return {};
 }
@@ -1974,47 +1650,20 @@ inline Result<std::size_t> Codec<::bebop::DecoratorUsage>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 3> tags{};
   std::size_t count = 0;
-  if (value.fqn) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.fqn)>>::Size(*value.fqn,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.fqn, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.args) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.args)>>::Size(*value.args,
-        context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.args, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.export_data) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.export_data)>>::Size(
-        *value.export_data, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.export_data, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -2033,47 +1682,20 @@ inline Result<void> Codec<::bebop::DecoratorUsage>::Encode(Writer& writer,
   std::array<std::uint8_t, 3> tags{};
   std::array<std::uint32_t, 3> offsets{};
   std::size_t count = 0;
-  if (value.fqn) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.fqn)>>::Encode(writer,
-        *value.fqn, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.fqn,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.args) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.args)>>::Encode(writer,
-        *value.args, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2, value.args,
+      tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.export_data) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.export_data)>>::Encode(writer,
-         *value.export_data, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3,
+      value.export_data, tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -2085,70 +1707,25 @@ inline Result<void> Codec<::bebop::DecoratorUsage>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.fqn.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.fqn.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.fqn)>>::Decode(field_reader,
-        *value.fqn, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.fqn,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.args.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.args.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.args)>>::Decode(field_reader,
-        *value.args, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2, value.args,
+      context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.export_data.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.export_data.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.export_data)>>::Decode(
-        field_reader, *value.export_data, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3,
+      value.export_data, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
   return {};
 }
@@ -2162,75 +1739,30 @@ inline Result<std::size_t> Codec<::bebop::FieldDescriptor>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 5> tags{};
   std::size_t count = 0;
-  if (value.name) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Size(*value.name,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.name, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.documentation) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Size(
-        *value.documentation, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.documentation, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.type) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Size(*value.type,
-        context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.type, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.index) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.index)>>::Size(*value.index,
-        context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.index, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.decorators) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Size(
-        *value.decorators, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.decorators, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -2249,75 +1781,30 @@ inline Result<void> Codec<::bebop::FieldDescriptor>::Encode(Writer& writer,
   std::array<std::uint8_t, 5> tags{};
   std::array<std::uint32_t, 5> offsets{};
   std::size_t count = 0;
-  if (value.name) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Encode(writer,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.name,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.documentation) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Encode(
-        writer, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.documentation, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.type) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Encode(writer,
-        *value.type, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3, value.type,
+      tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.index) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.index)>>::Encode(writer,
-        *value.index, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4, value.index,
+      tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.decorators) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Encode(writer,
-        *value.decorators, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.decorators, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -2329,102 +1816,35 @@ inline Result<void> Codec<::bebop::FieldDescriptor>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.name.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.name.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.name,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.documentation.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.documentation.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
-        field_reader, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.documentation, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.type.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.type.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Decode(field_reader,
-        *value.type, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3, value.type,
+      context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.index.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.index.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.index)>>::Decode(field_reader,
-         *value.index, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4, value.index,
+      context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.decorators.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.decorators.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
-        field_reader, *value.decorators, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.decorators, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return {};
 }
@@ -2438,75 +1858,30 @@ inline Result<std::size_t> Codec<::bebop::EnumMemberDescriptor>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 5> tags{};
   std::size_t count = 0;
-  if (value.name) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Size(*value.name,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.name, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.documentation) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Size(
-        *value.documentation, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.documentation, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.value) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.value)>>::Size(*value.value,
-        context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.value, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.decorators) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Size(
-        *value.decorators, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.decorators, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.value_expr) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.value_expr)>>::Size(
-        *value.value_expr, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.value_expr, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -2526,75 +1901,30 @@ inline Result<void> Codec<::bebop::EnumMemberDescriptor>::Encode(Writer&
   std::array<std::uint8_t, 5> tags{};
   std::array<std::uint32_t, 5> offsets{};
   std::size_t count = 0;
-  if (value.name) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Encode(writer,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.name,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.documentation) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Encode(
-        writer, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.documentation, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.value)>>::Encode(writer,
-        *value.value, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3, value.value,
+      tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.decorators) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Encode(writer,
-        *value.decorators, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4,
+      value.decorators, tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.value_expr) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.value_expr)>>::Encode(writer,
-        *value.value_expr, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.value_expr, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -2607,102 +1937,35 @@ inline Result<void> Codec<::bebop::EnumMemberDescriptor>::Decode(Reader&
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.name.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.name.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.name,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.documentation.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.documentation.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
-        field_reader, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.documentation, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.value.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.value.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.value)>>::Decode(field_reader,
-         *value.value, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3, value.value,
+      context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.decorators.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.decorators.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
-        field_reader, *value.decorators, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4,
+      value.decorators, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.value_expr.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.value_expr.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.value_expr)>>::Decode(
-        field_reader, *value.value_expr, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.value_expr, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return {};
 }
@@ -2716,89 +1979,35 @@ inline Result<std::size_t> Codec<::bebop::UnionBranchDescriptor>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 6> tags{};
   std::size_t count = 0;
-  if (value.discriminator) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.discriminator)>>::Size(
-        *value.discriminator, context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.discriminator, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.documentation) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Size(
-        *value.documentation, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.documentation, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.inline_fqn) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.inline_fqn)>>::Size(
-        *value.inline_fqn, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.inline_fqn, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.type_ref_fqn) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.type_ref_fqn)>>::Size(
-        *value.type_ref_fqn, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.type_ref_fqn, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.name) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Size(*value.name,
-        context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.name, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
-  if (value.decorators) {
-    tags[count++] = 6;
-    auto field_size5 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Size(
-        *value.decorators, context);
-    if (!field_size5) {
-      return std::unexpected(field_size5.error());
-    }
-    auto total5 = internal::AddSize(size, *field_size5);
-    if (!total5) {
-      return std::unexpected(total5.error());
-    }
-    size = *total5;
+  auto field_size5 = internal::SizeMessageField(6, value.decorators, size,
+      tags.data(), count, context);
+  if (!field_size5) {
+    return std::unexpected(field_size5.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -2818,89 +2027,35 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Encode(Writer&
   std::array<std::uint8_t, 6> tags{};
   std::array<std::uint32_t, 6> offsets{};
   std::size_t count = 0;
-  if (value.discriminator) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.discriminator)>>::Encode(
-        writer, *value.discriminator, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1,
+      value.discriminator, tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.documentation) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Encode(
-        writer, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.documentation, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.inline_fqn) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.inline_fqn)>>::Encode(writer,
-        *value.inline_fqn, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3,
+      value.inline_fqn, tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.type_ref_fqn) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.type_ref_fqn)>>::Encode(
-        writer, *value.type_ref_fqn, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4,
+      value.type_ref_fqn, tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.name) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Encode(writer,
-        *value.name, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5, value.name,
+      tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  if (value.decorators) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 6;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Encode(writer,
-        *value.decorators, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
+  auto result5 = internal::EncodeMessageField(writer, start, 6,
+      value.decorators, tags.data(), offsets.data(), count, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -2913,118 +2068,40 @@ inline Result<void> Codec<::bebop::UnionBranchDescriptor>::Decode(Reader&
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.discriminator.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.discriminator.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.discriminator)>>::Decode(
-        field_reader, *value.discriminator, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1,
+      value.discriminator, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.documentation.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.documentation.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
-        field_reader, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.documentation, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.inline_fqn.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.inline_fqn.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.inline_fqn)>>::Decode(
-        field_reader, *value.inline_fqn, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3,
+      value.inline_fqn, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.type_ref_fqn.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.type_ref_fqn.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.type_ref_fqn)>>::Decode(
-        field_reader, *value.type_ref_fqn, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4,
+      value.type_ref_fqn, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.name.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.name.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
-        *value.name, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5, value.name,
+      context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  value.decorators.reset();
-  if (auto field = index->Field(6)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.decorators.emplace();
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
-        field_reader, *value.decorators, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result5 = internal::DecodeMessageField(*index, start, 6,
+      value.decorators, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
   return {};
 }
@@ -3038,103 +2115,40 @@ inline Result<std::size_t> Codec<::bebop::MethodDescriptor>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 7> tags{};
   std::size_t count = 0;
-  if (value.name) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Size(*value.name,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.name, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.documentation) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Size(
-        *value.documentation, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.documentation, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.request_type) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.request_type)>>::Size(
-        *value.request_type, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.request_type, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.response_type) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.response_type)>>::Size(
-        *value.response_type, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.response_type, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.method_type) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.method_type)>>::Size(
-        *value.method_type, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.method_type, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
-  if (value.id) {
-    tags[count++] = 6;
-    auto field_size5 =
-        Codec<std::remove_cvref_t<decltype(*value.id)>>::Size(*value.id,
-        context);
-    if (!field_size5) {
-      return std::unexpected(field_size5.error());
-    }
-    auto total5 = internal::AddSize(size, *field_size5);
-    if (!total5) {
-      return std::unexpected(total5.error());
-    }
-    size = *total5;
+  auto field_size5 = internal::SizeMessageField(6, value.id, size, tags.data(),
+      count, context);
+  if (!field_size5) {
+    return std::unexpected(field_size5.error());
   }
-  if (value.decorators) {
-    tags[count++] = 7;
-    auto field_size6 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Size(
-        *value.decorators, context);
-    if (!field_size6) {
-      return std::unexpected(field_size6.error());
-    }
-    auto total6 = internal::AddSize(size, *field_size6);
-    if (!total6) {
-      return std::unexpected(total6.error());
-    }
-    size = *total6;
+  auto field_size6 = internal::SizeMessageField(7, value.decorators, size,
+      tags.data(), count, context);
+  if (!field_size6) {
+    return std::unexpected(field_size6.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -3153,103 +2167,40 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Encode(Writer& writer,
   std::array<std::uint8_t, 7> tags{};
   std::array<std::uint32_t, 7> offsets{};
   std::size_t count = 0;
-  if (value.name) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Encode(writer,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.name,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.documentation) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Encode(
-        writer, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.documentation, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.request_type) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.request_type)>>::Encode(
-        writer, *value.request_type, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3,
+      value.request_type, tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.response_type) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.response_type)>>::Encode(
-        writer, *value.response_type, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4,
+      value.response_type, tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.method_type) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.method_type)>>::Encode(writer,
-         *value.method_type, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.method_type, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  if (value.id) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 6;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.id)>>::Encode(writer,
-        *value.id, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
+  auto result5 = internal::EncodeMessageField(writer, start, 6, value.id,
+      tags.data(), offsets.data(), count, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
-  if (value.decorators) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 7;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result6 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Encode(writer,
-        *value.decorators, context);
-    if (!result6) {
-      return std::unexpected(result6.error());
-    }
+  auto result6 = internal::EncodeMessageField(writer, start, 7,
+      value.decorators, tags.data(), offsets.data(), count, context);
+  if (!result6) {
+    return std::unexpected(result6.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -3261,134 +2212,45 @@ inline Result<void> Codec<::bebop::MethodDescriptor>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.name.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.name.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.name,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.documentation.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.documentation.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.documentation)>>::Decode(
-        field_reader, *value.documentation, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.documentation, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.request_type.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.request_type.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.request_type)>>::Decode(
-        field_reader, *value.request_type, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3,
+      value.request_type, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.response_type.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.response_type.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.response_type)>>::Decode(
-        field_reader, *value.response_type, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4,
+      value.response_type, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.method_type.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.method_type.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.method_type)>>::Decode(
-        field_reader, *value.method_type, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.method_type, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  value.id.reset();
-  if (auto field = index->Field(6)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.id.emplace();
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.id)>>::Decode(field_reader,
-        *value.id, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result5 = internal::DecodeMessageField(*index, start, 6, value.id,
+      context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
-  value.decorators.reset();
-  if (auto field = index->Field(7)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.decorators.emplace();
-    auto result6 =
-        Codec<std::remove_cvref_t<decltype(*value.decorators)>>::Decode(
-        field_reader, *value.decorators, context);
-    if (!result6) {
-      return std::unexpected(result6.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result6 = internal::DecodeMessageField(*index, start, 7,
+      value.decorators, context);
+  if (!result6) {
+    return std::unexpected(result6.error());
   }
   return {};
 }
@@ -3402,47 +2264,20 @@ inline Result<std::size_t> Codec<::bebop::EnumDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 3> tags{};
   std::size_t count = 0;
-  if (value.base_type) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.base_type)>>::Size(
-        *value.base_type, context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.base_type, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.members) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.members)>>::Size(
-        *value.members, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.members, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.is_flags) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.is_flags)>>::Size(
-        *value.is_flags, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.is_flags, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -3461,47 +2296,20 @@ inline Result<void> Codec<::bebop::EnumDef>::Encode(Writer& writer, const
   std::array<std::uint8_t, 3> tags{};
   std::array<std::uint32_t, 3> offsets{};
   std::size_t count = 0;
-  if (value.base_type) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.base_type)>>::Encode(writer,
-        *value.base_type, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1,
+      value.base_type, tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.members) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.members)>>::Encode(writer,
-        *value.members, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2, value.members,
+      tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.is_flags) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.is_flags)>>::Encode(writer,
-        *value.is_flags, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3, value.is_flags,
+      tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -3513,70 +2321,25 @@ inline Result<void> Codec<::bebop::EnumDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.base_type.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.base_type.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.base_type)>>::Decode(
-        field_reader, *value.base_type, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1,
+      value.base_type, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.members.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.members.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.members)>>::Decode(
-        field_reader, *value.members, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2, value.members,
+      context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.is_flags.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.is_flags.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.is_flags)>>::Decode(
-        field_reader, *value.is_flags, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3, value.is_flags,
+      context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
   return {};
 }
@@ -3590,47 +2353,20 @@ inline Result<std::size_t> Codec<::bebop::StructDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 3> tags{};
   std::size_t count = 0;
-  if (value.fields) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.fields)>>::Size(*value.fields,
-         context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.fields, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.is_mutable) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.is_mutable)>>::Size(
-        *value.is_mutable, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.is_mutable, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.fixed_size) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.fixed_size)>>::Size(
-        *value.fixed_size, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.fixed_size, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -3649,47 +2385,20 @@ inline Result<void> Codec<::bebop::StructDef>::Encode(Writer& writer, const
   std::array<std::uint8_t, 3> tags{};
   std::array<std::uint32_t, 3> offsets{};
   std::size_t count = 0;
-  if (value.fields) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.fields)>>::Encode(writer,
-        *value.fields, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.fields,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.is_mutable) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.is_mutable)>>::Encode(writer,
-        *value.is_mutable, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.is_mutable, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.fixed_size) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.fixed_size)>>::Encode(writer,
-        *value.fixed_size, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3,
+      value.fixed_size, tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -3701,70 +2410,25 @@ inline Result<void> Codec<::bebop::StructDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.fields.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.fields.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.fields)>>::Decode(
-        field_reader, *value.fields, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.fields,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.is_mutable.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.is_mutable.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.is_mutable)>>::Decode(
-        field_reader, *value.is_mutable, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.is_mutable, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.fixed_size.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.fixed_size.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.fixed_size)>>::Decode(
-        field_reader, *value.fixed_size, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3,
+      value.fixed_size, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
   return {};
 }
@@ -3778,19 +2442,10 @@ inline Result<std::size_t> Codec<::bebop::MessageDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 1> tags{};
   std::size_t count = 0;
-  if (value.fields) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.fields)>>::Size(*value.fields,
-         context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.fields, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -3809,19 +2464,10 @@ inline Result<void> Codec<::bebop::MessageDef>::Encode(Writer& writer, const
   std::array<std::uint8_t, 1> tags{};
   std::array<std::uint32_t, 1> offsets{};
   std::size_t count = 0;
-  if (value.fields) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.fields)>>::Encode(writer,
-        *value.fields, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.fields,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -3833,38 +2479,15 @@ inline Result<void> Codec<::bebop::MessageDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.fields.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.fields.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.fields)>>::Decode(
-        field_reader, *value.fields, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.fields,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return {};
 }
@@ -3878,19 +2501,10 @@ inline Result<std::size_t> Codec<::bebop::UnionDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 1> tags{};
   std::size_t count = 0;
-  if (value.branches) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.branches)>>::Size(
-        *value.branches, context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.branches, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -3909,19 +2523,10 @@ inline Result<void> Codec<::bebop::UnionDef>::Encode(Writer& writer, const
   std::array<std::uint8_t, 1> tags{};
   std::array<std::uint32_t, 1> offsets{};
   std::size_t count = 0;
-  if (value.branches) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.branches)>>::Encode(writer,
-        *value.branches, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.branches,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -3933,38 +2538,15 @@ inline Result<void> Codec<::bebop::UnionDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.branches.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.branches.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.branches)>>::Decode(
-        field_reader, *value.branches, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.branches,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return {};
 }
@@ -3978,19 +2560,10 @@ inline Result<std::size_t> Codec<::bebop::ServiceDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 1> tags{};
   std::size_t count = 0;
-  if (value.methods) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.methods)>>::Size(
-        *value.methods, context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.methods, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -4009,19 +2582,10 @@ inline Result<void> Codec<::bebop::ServiceDef>::Encode(Writer& writer, const
   std::array<std::uint8_t, 1> tags{};
   std::array<std::uint32_t, 1> offsets{};
   std::size_t count = 0;
-  if (value.methods) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.methods)>>::Encode(writer,
-        *value.methods, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.methods,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -4033,38 +2597,15 @@ inline Result<void> Codec<::bebop::ServiceDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.methods.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.methods.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.methods)>>::Decode(
-        field_reader, *value.methods, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.methods,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return {};
 }
@@ -4078,33 +2619,15 @@ inline Result<std::size_t> Codec<::bebop::ConstDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 2> tags{};
   std::size_t count = 0;
-  if (value.type) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Size(*value.type,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.type, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.value) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.value)>>::Size(*value.value,
-        context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.value, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -4123,33 +2646,15 @@ inline Result<void> Codec<::bebop::ConstDef>::Encode(Writer& writer, const
   std::array<std::uint8_t, 2> tags{};
   std::array<std::uint32_t, 2> offsets{};
   std::size_t count = 0;
-  if (value.type) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Encode(writer,
-        *value.type, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.type,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.value)>>::Encode(writer,
-        *value.value, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2, value.value,
+      tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -4161,54 +2666,20 @@ inline Result<void> Codec<::bebop::ConstDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.type.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.type.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Decode(field_reader,
-        *value.type, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.type,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.value.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.value.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.value)>>::Decode(field_reader,
-         *value.value, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2, value.value,
+      context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
   return {};
 }
@@ -4222,89 +2693,35 @@ inline Result<std::size_t> Codec<::bebop::DecoratorParamDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 6> tags{};
   std::size_t count = 0;
-  if (value.name) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Size(*value.name,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.name, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.description) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.description)>>::Size(
-        *value.description, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.description, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.type) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Size(*value.type,
-        context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.type, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.required) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.required)>>::Size(
-        *value.required, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.required, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.default_value) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.default_value)>>::Size(
-        *value.default_value, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.default_value, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
-  if (value.allowed_values) {
-    tags[count++] = 6;
-    auto field_size5 =
-        Codec<std::remove_cvref_t<decltype(*value.allowed_values)>>::Size(
-        *value.allowed_values, context);
-    if (!field_size5) {
-      return std::unexpected(field_size5.error());
-    }
-    auto total5 = internal::AddSize(size, *field_size5);
-    if (!total5) {
-      return std::unexpected(total5.error());
-    }
-    size = *total5;
+  auto field_size5 = internal::SizeMessageField(6, value.allowed_values, size,
+      tags.data(), count, context);
+  if (!field_size5) {
+    return std::unexpected(field_size5.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -4323,89 +2740,35 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Encode(Writer& writer,
   std::array<std::uint8_t, 6> tags{};
   std::array<std::uint32_t, 6> offsets{};
   std::size_t count = 0;
-  if (value.name) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Encode(writer,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.name,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.description) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.description)>>::Encode(writer,
-         *value.description, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.description, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.type) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Encode(writer,
-        *value.type, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3, value.type,
+      tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.required) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.required)>>::Encode(writer,
-        *value.required, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4, value.required,
+      tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.default_value) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.default_value)>>::Encode(
-        writer, *value.default_value, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.default_value, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  if (value.allowed_values) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 6;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.allowed_values)>>::Encode(
-        writer, *value.allowed_values, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
+  auto result5 = internal::EncodeMessageField(writer, start, 6,
+      value.allowed_values, tags.data(), offsets.data(), count, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -4417,118 +2780,40 @@ inline Result<void> Codec<::bebop::DecoratorParamDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.name.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.name.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.name)>>::Decode(field_reader,
-        *value.name, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.name,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.description.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.description.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.description)>>::Decode(
-        field_reader, *value.description, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.description, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.type.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.type.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.type)>>::Decode(field_reader,
-        *value.type, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3, value.type,
+      context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.required.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.required.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.required)>>::Decode(
-        field_reader, *value.required, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4, value.required,
+      context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.default_value.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.default_value.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.default_value)>>::Decode(
-        field_reader, *value.default_value, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.default_value, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  value.allowed_values.reset();
-  if (auto field = index->Field(6)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.allowed_values.emplace();
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.allowed_values)>>::Decode(
-        field_reader, *value.allowed_values, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result5 = internal::DecodeMessageField(*index, start, 6,
+      value.allowed_values, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
   return {};
 }
@@ -4542,75 +2827,30 @@ inline Result<std::size_t> Codec<::bebop::DecoratorDef>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 5> tags{};
   std::size_t count = 0;
-  if (value.targets) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.targets)>>::Size(
-        *value.targets, context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.targets, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.allow_multiple) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.allow_multiple)>>::Size(
-        *value.allow_multiple, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.allow_multiple, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.params) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.params)>>::Size(*value.params,
-         context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.params, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.validate_source) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.validate_source)>>::Size(
-        *value.validate_source, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.validate_source, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.export_source) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.export_source)>>::Size(
-        *value.export_source, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.export_source, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -4629,75 +2869,30 @@ inline Result<void> Codec<::bebop::DecoratorDef>::Encode(Writer& writer, const
   std::array<std::uint8_t, 5> tags{};
   std::array<std::uint32_t, 5> offsets{};
   std::size_t count = 0;
-  if (value.targets) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.targets)>>::Encode(writer,
-        *value.targets, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.targets,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.allow_multiple) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.allow_multiple)>>::Encode(
-        writer, *value.allow_multiple, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2,
+      value.allow_multiple, tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.params) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.params)>>::Encode(writer,
-        *value.params, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3, value.params,
+      tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.validate_source) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.validate_source)>>::Encode(
-        writer, *value.validate_source, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4,
+      value.validate_source, tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.export_source) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.export_source)>>::Encode(
-        writer, *value.export_source, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.export_source, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -4709,102 +2904,35 @@ inline Result<void> Codec<::bebop::DecoratorDef>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.targets.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.targets.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.targets)>>::Decode(
-        field_reader, *value.targets, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.targets,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.allow_multiple.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.allow_multiple.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.allow_multiple)>>::Decode(
-        field_reader, *value.allow_multiple, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2,
+      value.allow_multiple, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.params.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.params.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.params)>>::Decode(
-        field_reader, *value.params, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3, value.params,
+      context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.validate_source.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.validate_source.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.validate_source)>>::Decode(
-        field_reader, *value.validate_source, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4,
+      value.validate_source, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.export_source.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.export_source.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.export_source)>>::Decode(
-        field_reader, *value.export_source, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.export_source, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return {};
 }
@@ -4835,75 +2963,30 @@ inline Result<std::size_t> Codec<::bebop::Location>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 5> tags{};
   std::size_t count = 0;
-  if (value.path) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.path)>>::Size(*value.path,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.path, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.span) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.span)>>::Size(*value.span,
-        context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.span, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.leading_comments) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.leading_comments)>>::Size(
-        *value.leading_comments, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.leading_comments,
+      size, tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.trailing_comments) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.trailing_comments)>>::Size(
-        *value.trailing_comments, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.trailing_comments,
+      size, tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.detached_comments) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.detached_comments)>>::Size(
-        *value.detached_comments, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.detached_comments,
+      size, tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -4922,75 +3005,30 @@ inline Result<void> Codec<::bebop::Location>::Encode(Writer& writer, const
   std::array<std::uint8_t, 5> tags{};
   std::array<std::uint32_t, 5> offsets{};
   std::size_t count = 0;
-  if (value.path) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.path)>>::Encode(writer,
-        *value.path, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.path,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.span) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.span)>>::Encode(writer,
-        *value.span, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2, value.span,
+      tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.leading_comments) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.leading_comments)>>::Encode(
-        writer, *value.leading_comments, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3,
+      value.leading_comments, tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.trailing_comments) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.trailing_comments)>>::Encode(
-        writer, *value.trailing_comments, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4,
+      value.trailing_comments, tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.detached_comments) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.detached_comments)>>::Encode(
-        writer, *value.detached_comments, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.detached_comments, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -5002,102 +3040,35 @@ inline Result<void> Codec<::bebop::Location>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.path.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.path.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.path)>>::Decode(field_reader,
-        *value.path, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.path,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.span.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.span.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.span)>>::Decode(field_reader,
-        *value.span, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2, value.span,
+      context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.leading_comments.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.leading_comments.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.leading_comments)>>::Decode(
-        field_reader, *value.leading_comments, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3,
+      value.leading_comments, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.trailing_comments.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.trailing_comments.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.trailing_comments)>>::Decode(
-        field_reader, *value.trailing_comments, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4,
+      value.trailing_comments, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.detached_comments.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.detached_comments.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.detached_comments)>>::Decode(
-        field_reader, *value.detached_comments, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.detached_comments, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
   return {};
 }
@@ -5111,19 +3082,10 @@ inline Result<std::size_t> Codec<::bebop::SourceCodeInfo>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 1> tags{};
   std::size_t count = 0;
-  if (value.locations) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.locations)>>::Size(
-        *value.locations, context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.locations, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -5142,19 +3104,10 @@ inline Result<void> Codec<::bebop::SourceCodeInfo>::Encode(Writer& writer,
   std::array<std::uint8_t, 1> tags{};
   std::array<std::uint32_t, 1> offsets{};
   std::size_t count = 0;
-  if (value.locations) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.locations)>>::Encode(writer,
-        *value.locations, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1,
+      value.locations, tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -5166,38 +3119,15 @@ inline Result<void> Codec<::bebop::SourceCodeInfo>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.locations.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.locations.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.locations)>>::Decode(
-        field_reader, *value.locations, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1,
+      value.locations, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return {};
 }
@@ -5211,89 +3141,35 @@ inline Result<std::size_t> Codec<::bebop::SchemaDescriptor>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 6> tags{};
   std::size_t count = 0;
-  if (value.path) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.path)>>::Size(*value.path,
-        context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.path, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
-  if (value.package) {
-    tags[count++] = 2;
-    auto field_size1 =
-        Codec<std::remove_cvref_t<decltype(*value.package)>>::Size(
-        *value.package, context);
-    if (!field_size1) {
-      return std::unexpected(field_size1.error());
-    }
-    auto total1 = internal::AddSize(size, *field_size1);
-    if (!total1) {
-      return std::unexpected(total1.error());
-    }
-    size = *total1;
+  auto field_size1 = internal::SizeMessageField(2, value.package, size,
+      tags.data(), count, context);
+  if (!field_size1) {
+    return std::unexpected(field_size1.error());
   }
-  if (value.edition) {
-    tags[count++] = 3;
-    auto field_size2 =
-        Codec<std::remove_cvref_t<decltype(*value.edition)>>::Size(
-        *value.edition, context);
-    if (!field_size2) {
-      return std::unexpected(field_size2.error());
-    }
-    auto total2 = internal::AddSize(size, *field_size2);
-    if (!total2) {
-      return std::unexpected(total2.error());
-    }
-    size = *total2;
+  auto field_size2 = internal::SizeMessageField(3, value.edition, size,
+      tags.data(), count, context);
+  if (!field_size2) {
+    return std::unexpected(field_size2.error());
   }
-  if (value.imports) {
-    tags[count++] = 4;
-    auto field_size3 =
-        Codec<std::remove_cvref_t<decltype(*value.imports)>>::Size(
-        *value.imports, context);
-    if (!field_size3) {
-      return std::unexpected(field_size3.error());
-    }
-    auto total3 = internal::AddSize(size, *field_size3);
-    if (!total3) {
-      return std::unexpected(total3.error());
-    }
-    size = *total3;
+  auto field_size3 = internal::SizeMessageField(4, value.imports, size,
+      tags.data(), count, context);
+  if (!field_size3) {
+    return std::unexpected(field_size3.error());
   }
-  if (value.definitions) {
-    tags[count++] = 5;
-    auto field_size4 =
-        Codec<std::remove_cvref_t<decltype(*value.definitions)>>::Size(
-        *value.definitions, context);
-    if (!field_size4) {
-      return std::unexpected(field_size4.error());
-    }
-    auto total4 = internal::AddSize(size, *field_size4);
-    if (!total4) {
-      return std::unexpected(total4.error());
-    }
-    size = *total4;
+  auto field_size4 = internal::SizeMessageField(5, value.definitions, size,
+      tags.data(), count, context);
+  if (!field_size4) {
+    return std::unexpected(field_size4.error());
   }
-  if (value.source_code_info) {
-    tags[count++] = 6;
-    auto field_size5 =
-        Codec<std::remove_cvref_t<decltype(*value.source_code_info)>>::Size(
-        *value.source_code_info, context);
-    if (!field_size5) {
-      return std::unexpected(field_size5.error());
-    }
-    auto total5 = internal::AddSize(size, *field_size5);
-    if (!total5) {
-      return std::unexpected(total5.error());
-    }
-    size = *total5;
+  auto field_size5 = internal::SizeMessageField(6, value.source_code_info,
+      size, tags.data(), count, context);
+  if (!field_size5) {
+    return std::unexpected(field_size5.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -5312,89 +3188,35 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Encode(Writer& writer,
   std::array<std::uint8_t, 6> tags{};
   std::array<std::uint32_t, 6> offsets{};
   std::size_t count = 0;
-  if (value.path) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.path)>>::Encode(writer,
-        *value.path, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.path,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  if (value.package) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 2;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.package)>>::Encode(writer,
-        *value.package, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
+  auto result1 = internal::EncodeMessageField(writer, start, 2, value.package,
+      tags.data(), offsets.data(), count, context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  if (value.edition) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 3;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.edition)>>::Encode(writer,
-        *value.edition, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
+  auto result2 = internal::EncodeMessageField(writer, start, 3, value.edition,
+      tags.data(), offsets.data(), count, context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  if (value.imports) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 4;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.imports)>>::Encode(writer,
-        *value.imports, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
+  auto result3 = internal::EncodeMessageField(writer, start, 4, value.imports,
+      tags.data(), offsets.data(), count, context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  if (value.definitions) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 5;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.definitions)>>::Encode(writer,
-         *value.definitions, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
+  auto result4 = internal::EncodeMessageField(writer, start, 5,
+      value.definitions, tags.data(), offsets.data(), count, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  if (value.source_code_info) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 6;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.source_code_info)>>::Encode(
-        writer, *value.source_code_info, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
+  auto result5 = internal::EncodeMessageField(writer, start, 6,
+      value.source_code_info, tags.data(), offsets.data(), count, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -5406,118 +3228,40 @@ inline Result<void> Codec<::bebop::SchemaDescriptor>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.path.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.path.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.path)>>::Decode(field_reader,
-        *value.path, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.path,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
-  value.package.reset();
-  if (auto field = index->Field(2)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.package.emplace();
-    auto result1 =
-        Codec<std::remove_cvref_t<decltype(*value.package)>>::Decode(
-        field_reader, *value.package, context);
-    if (!result1) {
-      return std::unexpected(result1.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result1 = internal::DecodeMessageField(*index, start, 2, value.package,
+      context);
+  if (!result1) {
+    return std::unexpected(result1.error());
   }
-  value.edition.reset();
-  if (auto field = index->Field(3)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.edition.emplace();
-    auto result2 =
-        Codec<std::remove_cvref_t<decltype(*value.edition)>>::Decode(
-        field_reader, *value.edition, context);
-    if (!result2) {
-      return std::unexpected(result2.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result2 = internal::DecodeMessageField(*index, start, 3, value.edition,
+      context);
+  if (!result2) {
+    return std::unexpected(result2.error());
   }
-  value.imports.reset();
-  if (auto field = index->Field(4)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.imports.emplace();
-    auto result3 =
-        Codec<std::remove_cvref_t<decltype(*value.imports)>>::Decode(
-        field_reader, *value.imports, context);
-    if (!result3) {
-      return std::unexpected(result3.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result3 = internal::DecodeMessageField(*index, start, 4, value.imports,
+      context);
+  if (!result3) {
+    return std::unexpected(result3.error());
   }
-  value.definitions.reset();
-  if (auto field = index->Field(5)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.definitions.emplace();
-    auto result4 =
-        Codec<std::remove_cvref_t<decltype(*value.definitions)>>::Decode(
-        field_reader, *value.definitions, context);
-    if (!result4) {
-      return std::unexpected(result4.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result4 = internal::DecodeMessageField(*index, start, 5,
+      value.definitions, context);
+  if (!result4) {
+    return std::unexpected(result4.error());
   }
-  value.source_code_info.reset();
-  if (auto field = index->Field(6)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.source_code_info.emplace();
-    auto result5 =
-        Codec<std::remove_cvref_t<decltype(*value.source_code_info)>>::Decode(
-        field_reader, *value.source_code_info, context);
-    if (!result5) {
-      return std::unexpected(result5.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result5 = internal::DecodeMessageField(*index, start, 6,
+      value.source_code_info, context);
+  if (!result5) {
+    return std::unexpected(result5.error());
   }
   return {};
 }
@@ -5531,19 +3275,10 @@ inline Result<std::size_t> Codec<::bebop::DescriptorSet>::Size(const
   std::size_t size = 0;
   std::array<std::uint8_t, 1> tags{};
   std::size_t count = 0;
-  if (value.schemas) {
-    tags[count++] = 1;
-    auto field_size0 =
-        Codec<std::remove_cvref_t<decltype(*value.schemas)>>::Size(
-        *value.schemas, context);
-    if (!field_size0) {
-      return std::unexpected(field_size0.error());
-    }
-    auto total0 = internal::AddSize(size, *field_size0);
-    if (!total0) {
-      return std::unexpected(total0.error());
-    }
-    size = *total0;
+  auto field_size0 = internal::SizeMessageField(1, value.schemas, size,
+      tags.data(), count, context);
+  if (!field_size0) {
+    return std::unexpected(field_size0.error());
   }
   return MessageSize(size, std::span(tags).first(count));
 }
@@ -5562,19 +3297,10 @@ inline Result<void> Codec<::bebop::DescriptorSet>::Encode(Writer& writer, const
   std::array<std::uint8_t, 1> tags{};
   std::array<std::uint32_t, 1> offsets{};
   std::size_t count = 0;
-  if (value.schemas) {
-    const std::size_t offset = writer.position() - start - 4;
-    if (offset > std::numeric_limits<std::uint32_t>::max()) {
-      return std::unexpected(Error{ErrorCode::kOverflow, writer.position()});
-    }
-    tags[count] = 1;
-    offsets[count++] = static_cast<std::uint32_t>(offset);
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.schemas)>>::Encode(writer,
-        *value.schemas, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
+  auto result0 = internal::EncodeMessageField(writer, start, 1, value.schemas,
+      tags.data(), offsets.data(), count, context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return FinishMessage(writer, start, std::span(tags).first(count),
       std::span(offsets).first(count));
@@ -5586,38 +3312,15 @@ inline Result<void> Codec<::bebop::DescriptorSet>::Decode(Reader& reader,
   if (!scope) {
     return std::unexpected(scope.error());
   }
-  const auto bytes = reader.remaining_bytes();
   const std::size_t start = reader.absolute_position();
-  auto length = reader.Read<std::uint32_t>();
-  if (!length) {
-    return std::unexpected(length.error());
-  }
-  auto body = reader.ReadBytes(*length);
-  if (!body) {
-    return std::unexpected(body.error());
-  }
-  auto index = MessageIndex::Parse(bytes.first(4 +
-      static_cast<std::size_t>(*length)));
+  auto index = internal::ReadMessageIndex(reader);
   if (!index) {
-    Error error = index.error();
-    error.offset += start;
-    return std::unexpected(error);
+    return std::unexpected(index.error());
   }
-  value.schemas.reset();
-  if (auto field = index->Field(1)) {
-    Reader field_reader(*field, start + static_cast<std::size_t>(field->data()
-        - bytes.data()));
-    value.schemas.emplace();
-    auto result0 =
-        Codec<std::remove_cvref_t<decltype(*value.schemas)>>::Decode(
-        field_reader, *value.schemas, context);
-    if (!result0) {
-      return std::unexpected(result0.error());
-    }
-    if (field_reader.remaining() != 0) {
-      return std::unexpected(Error{ErrorCode::kTrailingData,
-          field_reader.absolute_position()});
-    }
+  auto result0 = internal::DecodeMessageField(*index, start, 1, value.schemas,
+      context);
+  if (!result0) {
+    return std::unexpected(result0.error());
   }
   return {};
 }

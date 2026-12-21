@@ -100,8 +100,10 @@ enum GenerateMessage {
         // ==
         var eqBody: [String] = []
         for field in fieldDecls {
+            let lhsField = "lhs._bebopStorage.\(field.swiftName)"
+            let rhsField = "rhs._bebopStorage.\(field.swiftName)"
             if CollectionConformance.containsFixedArray(field.type) {
-                eqBody.append("switch (lhs.\(field.swiftName), rhs.\(field.swiftName)) {")
+                eqBody.append("switch (\(lhsField), \(rhsField)) {")
                 eqBody.append("case (.none, .none): break")
                 eqBody.append("case let (.some(left), .some(right)):")
                 eqBody.append(
@@ -115,7 +117,7 @@ enum GenerateMessage {
                 eqBody.append("}")
             } else {
                 eqBody.append(
-                    "if lhs.\(field.swiftName) != rhs.\(field.swiftName) { return false }"
+                    "if \(lhsField) != \(rhsField) { return false }"
                 )
             }
         }
@@ -127,8 +129,9 @@ enum GenerateMessage {
         // hash
         var hashBody: [String] = []
         for f in fieldDecls {
+            let storageField = "_bebopStorage.\(f.swiftName)"
             if CollectionConformance.containsFixedArray(f.type) {
-                hashBody.append("if let value = \(f.swiftName) {")
+                hashBody.append("if let value = \(storageField) {")
                 hashBody.append("    hasher.combine(true)")
                 hashBody.append(
                     contentsOf: try CollectionConformance.hashLines(type: f.type, value: "value")
@@ -138,7 +141,7 @@ enum GenerateMessage {
                 hashBody.append("    hasher.combine(false)")
                 hashBody.append("}")
             } else {
-                hashBody.append("hasher.combine(\(f.swiftName))")
+                hashBody.append("hasher.combine(\(storageField))")
             }
         }
         let hashBodyStr = hashBody.map { indent($0) }.joined(separator: "\n")
@@ -186,7 +189,7 @@ enum GenerateMessage {
         for f in wireFields {
             let writeExpr = try TypeMapper.writeExpression(for: f.type, value: "_v")
             encodeBody.append(
-                "if let _v = \(f.swiftName) {\n    tags[fieldCount] = \(String(f.index))\n    offsets[fieldCount] = UInt32(writer.position - payloadStart)\n    fieldCount += 1\n\(indent(writeExpr))\n}"
+                "if let _v = _bebopStorage.\(f.swiftName) {\n    tags[fieldCount] = \(String(f.index))\n    offsets[fieldCount] = UInt32(writer.position - payloadStart)\n    fieldCount += 1\n\(indent(writeExpr))\n}"
             )
         }
         if wireFields.isEmpty {
@@ -215,10 +218,11 @@ enum GenerateMessage {
             for (row, field) in fieldDecls.enumerated() where !field.deprecated {
                 let statements = [
                     "tags[fieldCount] = \(field.index)",
-                    "offsets[fieldCount] = UInt32(writer.position - payloadStart)",
+                    "guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }",
+                    "offsets[fieldCount] = _bebopOffset",
                     "fieldCount += 1",
                 ] + (try GenerateViewIndex.field(field.type, value: "_value", row: row))
-                indexed.append("if let _value = self.\(field.swiftName) {\n"
+                indexed.append("if let _value = _bebopStorage.\(field.swiftName) {\n"
                     + statements.map { indent($0) }.joined(separator: "\n") + "\n}")
             }
             indexed.append(GenerateViewIndex.finishRecord(fields: fieldDecls.count))
@@ -245,11 +249,11 @@ enum GenerateMessage {
                 let needsValue = sizeExpr.contains("_v")
                 if needsValue {
                     sizeBody.append(
-                        "if let _v = \(f.swiftName) { tags[fieldCount] = \(f.index); fieldCount += 1; payloadSize += \(sizeExpr) }"
+                        "if let _v = _bebopStorage.\(f.swiftName) { tags[fieldCount] = \(f.index); fieldCount += 1; payloadSize += \(sizeExpr) }"
                     )
                 } else {
                     sizeBody.append(
-                        "if \(f.swiftName) != nil { tags[fieldCount] = \(f.index); fieldCount += 1; payloadSize += \(sizeExpr) }"
+                        "if _bebopStorage.\(f.swiftName) != nil { tags[fieldCount] = \(f.index); fieldCount += 1; payloadSize += \(sizeExpr) }"
                     )
                 }
             }
@@ -267,31 +271,17 @@ enum GenerateMessage {
         }
 
         if !fieldDecls.isEmpty {
-            if fieldDecls.contains(where: { CollectionConformance.containsStringMap($0.type) }) {
-                body.append(CollectionConformance.dictionaryKey)
-            }
             var encCodableBody = ["var container = encoder.container(keyedBy: CodingKeys.self)"]
             for f in fieldDecls {
-                if f.type.kind == .fixedArray {
-                    encCodableBody.append("if let \(f.swiftName) = \(f.swiftName) {")
-                    encCodableBody.append(
-                        "    var \(f.swiftName)Container = container.nestedUnkeyedContainer(forKey: .\(f.swiftName))"
-                    )
-                    let encLines = try fixedArrayEncodeLines(
-                        type: f.type, container: "\(f.swiftName)Container", value: f.swiftName
-                    )
-                    encCodableBody.append(contentsOf: encLines.map { "    " + $0 })
-                    encCodableBody.append("}")
-                } else if CollectionConformance.requiresCustomCoding(f.type) {
-                    encCodableBody.append("if let \(f.swiftName) = \(f.swiftName) {")
-                    encCodableBody.append(contentsOf: try CollectionConformance.encodeLines(
-                        type: f.type, value: f.swiftName,
-                        encoder: "container.superEncoder(forKey: .\(f.swiftName))"
-                    ).map { "    " + $0 })
+                if CollectionConformance.requiresCustomCoding(f.type) {
+                    encCodableBody.append("if let _value = _bebopStorage.\(f.swiftName) {")
+                    encCodableBody.append(contentsOf: try CollectionConformance.encodeFieldLines(
+                        type: f.type, value: "_value", key: f.swiftName
+                    ).map { indent($0) })
                     encCodableBody.append("}")
                 } else {
                     encCodableBody.append(
-                        "try container.encodeIfPresent(\(f.swiftName), forKey: .\(f.swiftName))"
+                        "try container.encodeIfPresent(_bebopStorage.\(f.swiftName), forKey: .\(f.swiftName))"
                     )
                 }
             }
@@ -303,26 +293,16 @@ enum GenerateMessage {
                 "self.init()",
             ]
             for f in fieldDecls {
-                if f.type.kind == .fixedArray {
-                    decCodableBody.append("if container.contains(.\(f.swiftName)) {")
-                    decCodableBody.append(
-                        "    var \(f.swiftName)Container = try container.nestedUnkeyedContainer(forKey: .\(f.swiftName))"
-                    )
-                    let decodeExpr = try fixedArrayDecodeExpr(
-                        type: f.type, container: "\(f.swiftName)Container"
-                    )
-                    decCodableBody.append("    \(f.swiftName) = try \(decodeExpr)")
-                    decCodableBody.append("}")
-                } else if CollectionConformance.requiresCustomCoding(f.type) {
+                if CollectionConformance.requiresCustomCoding(f.type) {
                     decCodableBody.append("if container.contains(.\(f.swiftName)), try !container.decodeNil(forKey: .\(f.swiftName)) {")
-                    let expression = try CollectionConformance.decodeExpression(
-                        type: f.type, decoder: "container.superDecoder(forKey: .\(f.swiftName))"
+                    let expression = try CollectionConformance.decodeFieldExpression(
+                        type: f.type, key: f.swiftName
                     ).replacingOccurrences(of: "\n", with: "\n    ")
-                    decCodableBody.append("    \(f.swiftName) = try \(expression)")
+                    decCodableBody.append("    _bebopStorage.\(f.swiftName) = try \(expression)")
                     decCodableBody.append("}")
                 } else {
                     decCodableBody.append(
-                        "\(f.swiftName) = try container.decodeIfPresent(\(f.swiftType).self, forKey: .\(f.swiftName))"
+                        "_bebopStorage.\(f.swiftName) = try container.decodeIfPresent(\(f.swiftType).self, forKey: .\(f.swiftName))"
                     )
                 }
             }
@@ -337,27 +317,34 @@ enum GenerateMessage {
             return field
         }
         var viewBody: [String] = ["private let message: BebopMessageView"]
+        for (slot, f) in viewFields.enumerated() where !f.deprecated {
+            let viewType = try TypeMapper.viewType(for: f.type)
+            let readExpr = try TypeMapper.viewReadExpression(for: f.type, reader: "fieldReader")
+            viewBody.append(
+                """
+                fileprivate static func _readField\(slot)(from fieldReader: inout BebopViewReader) throws -> \(viewType) {
+                \(indent(readExpr))
+                }
+                """)
+        }
         for (slot, f) in viewFields.enumerated() {
             let viewType = try TypeMapper.viewType(for: f.type)
             if f.deprecated {
                 viewBody.append("\(f.prefix)\(vis)var \(f.swiftName): \(viewType)? { nil }")
                 continue
             }
-            let readExpr = try TypeMapper.viewReadExpression(for: f.type, reader: "fieldReader")
-            var options = ""
+            let call: String
             if def.viewIndexId != nil {
-                options = ", slot: \(slot), fields: \(viewFields.count)"
-                if !GenerateViewIndex.hasBlock(f.type) {
-                    options += ", hasChildIndex: false"
-                }
+                let hasChild = GenerateViewIndex.hasBlock(f.type)
+                call = "try message._decodeIndexedField(\(f.index), slot: \(slot), fields: \(viewFields.count), hasChildIndex: \(hasChild), Self._readField\(slot))"
+            } else {
+                call = "try message.decodeField(\(f.index), Self._readField\(slot))"
             }
             viewBody.append(
                 """
                 \(f.prefix)\(vis)var \(f.swiftName): \(viewType)? {
                     get throws {
-                        try message.decodeField(\(f.index)\(options)) { fieldReader in
-                \(indent(readExpr, 3))
-                        }
+                        \(call)
                     }
                 }
                 """)
@@ -371,26 +358,20 @@ enum GenerateMessage {
             "\(vis)init(_ encoded: BebopView, limits: BebopDecodeLimits = .default) throws { try self.init(indexed: BebopMessageView(encoded, limits: limits)) }"
         )
         if def.viewIndexId != nil {
-            var open = [
-                "let message = try BebopMessageView.open(",
+            let open = [
+                "let (_bebopMessage, _bebopChecker) = try BebopMessageView._open(",
                 "    encoded, index: index, schemaID: \(name).viewIndexID, mapLookup: mapLookup, limits: limits",
                 ")",
-            ]
-            if wireFields.isEmpty {
-                open.append("self = View(indexed: message)")
-            } else {
-                open += [
-                    "if mapLookup == nil, index?.validation != .checked {",
-                    "    self = View(indexed: message)",
-                    "    return",
-                    "}",
-                    "self = try \(name).readView(message)",
-                ]
-            }
-            open += [
-                "if mapLookup == .hash {",
-                "    self.message.finishMapLookups()",
+                "var message = _bebopMessage",
+                "if message._needsViewIndexValidation {",
+                "    try \(name)._validateView(message, checker: _bebopChecker)",
+                "    try _bebopChecker?.finish()",
+                "    message = message._withValidatedViewIndex()",
                 "}",
+                "if mapLookup == .hash {",
+                "    message._finishMapLookups()",
+                "}",
+                "self = View(indexed: message)",
             ]
             viewBody += GenerateViewIndex.viewInitializers(record: name, visibility: vis, open: open)
         }
@@ -409,27 +390,48 @@ enum GenerateMessage {
         let viewBodyString = viewBody.map { indent($0) }.joined(separator: "\n\n")
         body.append("\(vis)struct View: BebopRecordView {\n\(viewBodyString)\n}")
 
-        if def.viewIndexId != nil, !wireFields.isEmpty {
-            let validation = try viewFields.filter { !$0.deprecated }.map { field in
-                let type = try TypeMapper.viewType(for: field.type)
-                return "let _: \(type)? = try view.\(field.swiftName)"
-            }.map { indent($0, 2) }.joined(separator: "\n")
+        if def.viewIndexId != nil {
+            var validationLines = [
+                "let _bebopTable = try message._beginValidation(fields: \(viewFields.count), checker: checker)",
+            ]
+            for (slot, field) in viewFields.enumerated() {
+                if field.deprecated {
+                    validationLines.append(
+                        "try message._validateAbsentField(slot: \(slot), table: _bebopTable)"
+                    )
+                } else {
+                    let hasChild = GenerateViewIndex.hasBlock(field.type)
+                    validationLines.append(
+                        "try message._validateField(\(field.index), slot: \(slot), table: _bebopTable, checker: checker, hasChildIndex: \(hasChild), View._readField\(slot))"
+                    )
+                }
+            }
+            validationLines.append(
+                "try message._validateEndRow(fields: \(viewFields.count), table: _bebopTable)"
+            )
+            let validationBody = validationLines.map { indent($0) }.joined(separator: "\n")
             body.append(
                 """
                 \(vis)static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
-                    if nested {
-                        return try reader.readNestedMessageView(readView)
-                    }
-                    return try readView(reader.readMessageView())
+                    try reader._readMessageView(nested: nested, _readView)
                 }
                 """)
             body.append(
                 """
-                private static func readView(_ message: consuming BebopMessageView) throws -> View {
-                    if message.needsViewIndexValidation {
-                        let view = View(indexed: copy message)
-                \(validation)
-                        return View(indexed: message.withValidatedViewIndex())
+                private static func _validateView(
+                    _ message: borrowing BebopMessageView, checker: _BebopIndexChecker?
+                ) throws {
+                \(validationBody)
+                }
+                """)
+            body.append(
+                """
+                private static func _readView(
+                    _ message: consuming BebopMessageView, _ checker: _BebopIndexChecker?
+                ) throws -> View {
+                    if message._needsViewIndexValidation {
+                        try _validateView(message, checker: checker)
+                        return View(indexed: message._withValidatedViewIndex())
                     }
                     return View(indexed: message)
                 }
@@ -465,5 +467,4 @@ enum GenerateMessage {
             "\(prefix)\(vis)struct \(name): \(def.viewIndexId == nil ? "BebopRecord" : "BebopIndexedRecord"), BebopFieldVisitable {\n\(bodyStr)\n}",
         ]
     }
-
 }

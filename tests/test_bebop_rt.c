@@ -177,6 +177,20 @@ void test_view_index_header(void)
   TEST_ASSERT_EQUAL(
       BEBOP_RESULT_MALFORMED, bebop_view_index_open(&index, input, empty, schema_id)
   );
+  // Empty {NULL, 0} payload accepted consistently, while BEBOP_VIEW_INDEX_NONE payload_size rejected
+  input.bytes = header;
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_OK, bebop_view_index_open(&index, input, bebop_view(NULL, 0), schema_id)
+  );
+  TEST_ASSERT_NOT_NULL(index.payload.data);
+  uint8_t sentinel_header[28];
+  memcpy(sentinel_header, header.data, sizeof(sentinel_header));
+  memset(sentinel_header + 16, 0xff, 4);
+  input.bytes = bebop_view(sentinel_header, sizeof(sentinel_header));
+  TEST_ASSERT_EQUAL(
+      BEBOP_RESULT_MALFORMED,
+      bebop_view_index_open(&index, input, bebop_view(sentinel_header, BEBOP_VIEW_INDEX_NONE), schema_id)
+  );
   bebop_context_free(ctx);
 }
 
@@ -1394,6 +1408,20 @@ void test_utility_functions(void)
   TEST_ASSERT_EQUAL(0, bebop_writer_available(NULL));
   TEST_ASSERT_EQUAL(0, bebop_reader_position(NULL));
   TEST_ASSERT_NULL(bebop_reader_data(NULL));
+
+  // Empty string map key with NULL data pointer must not invoke memcmp(NULL, ..., 0)
+  Bebop_Map str_map = {0};
+  BEBOP_MAP_INIT(&str_map, ctx, Bebop_String);
+  Bebop_String null_empty = {NULL, 0};
+  Bebop_String lit_empty = bebop_string("");
+  uint32_t map_val = 42;
+  TEST_ASSERT_TRUE(bebop_map_set(&str_map, &null_empty, &map_val));
+  uint32_t* looked_up = bebop_map_get(&str_map, &lit_empty);
+  TEST_ASSERT_NOT_NULL(looked_up);
+  TEST_ASSERT_EQUAL_UINT32(42, *looked_up);
+  looked_up = bebop_map_get(&str_map, &null_empty);
+  TEST_ASSERT_NOT_NULL(looked_up);
+  TEST_ASSERT_EQUAL_UINT32(42, *looked_up);
 
   bebop_context_free(ctx);
 }

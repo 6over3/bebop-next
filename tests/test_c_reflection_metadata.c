@@ -11,6 +11,7 @@ void tearDown(void) {}
 void test_enum_values(void);
 void test_decorator_literals(void);
 void test_field_metadata(void);
+void test_service_metadata(void);
 
 static const BebopReflection_Literal* find_literal(
     const BebopReflection_NamedLiteral* values, uint32_t count, const char* name
@@ -123,11 +124,27 @@ void test_field_metadata(void)
   TEST_ASSERT_EQUAL_STRING("inspection.Values", branch[0].type_fqn);
 }
 
+void test_service_metadata(void)
+{
+  const BebopReflection_DefinitionDescriptor* svc = &Inspection_Inspector_refl_descriptor;
+  TEST_ASSERT_EQUAL(BEBOP_REFLECTION_DEF_SERVICE, svc->kind);
+  TEST_ASSERT_EQUAL_STRING("Service metadata exposed through reflection.", svc->metadata.documentation);
+  TEST_ASSERT_EQUAL_UINT32(1, svc->metadata.n_decorators);
+  const BebopReflection_Decorator* decorator = svc->metadata.decorators[0];
+  TEST_ASSERT_EQUAL_STRING("inspection.service_info", decorator->fqn);
+  const BebopReflection_Literal* label =
+      find_literal(decorator->arguments, decorator->n_arguments, "label");
+  TEST_ASSERT_EQUAL(BEBOP_REFLECTION_LITERAL_STRING, label->kind);
+  TEST_ASSERT_EQUAL_UINT64(9, label->string.length);
+  TEST_ASSERT_EQUAL_MEMORY("inspector", label->string.data, 9);
+}
+
 int main(void)
 {
   UNITY_BEGIN();
   RUN_TEST(test_enum_values);
   RUN_TEST(test_decorator_literals);
   RUN_TEST(test_field_metadata);
+  RUN_TEST(test_service_metadata);
   return UNITY_END();
 }

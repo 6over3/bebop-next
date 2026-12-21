@@ -2,10 +2,10 @@
 // source: bebop/schemas/bebop/view_index.bop
 // bebopc 2026.0.0-alpha.8
 
-import { decode, encodeRecord, viewIndexNone, type BebopEncodeOptions, type BebopEncoding, type BebopIndexWriter, type BebopInput } from "./codec.js";
+import { decode, encodeRecord, viewIndexNone, type BebopEncodeOptions, type BebopIndexWriter, type BebopInput, type BebopRecordEncoder } from "./codec.js";
 import type { BebopFieldVisitor, BebopGeneratedCodec, BebopPresentFieldVisitor, BebopRecordCodec } from "./reflection.js";
-import { BebopViewReader, type BebopArrayView, type BebopViewOptions } from "./view.js";
-import { BebopReader, type BebopReaderOptions, type BebopWriter } from "./wire.js";
+import { BebopViewReader, readUint32At, type BebopArrayView, type BebopViewOptions } from "./view.js";
+import type { BebopReader, BebopReaderOptions, BebopWriter } from "./wire.js";
 
 /**
  * Locates a value and its optional child block.
@@ -33,14 +33,10 @@ export class RecordOffsetView {
   }
 
   static readFrom(reader: BebopViewReader): RecordOffsetView {
+    reader.assertNoIndex();
     const start = reader.position;
-    const _viewIndex0 = reader.recordIndex(2);
-    const payloadOffsetValue = _viewIndex0 === undefined
-      ? reader.readUint32()
-      : reader.indexedField(_viewIndex0, 0, (_r) => _r.readUint32());
-    const childOffsetValue = _viewIndex0 === undefined
-      ? reader.readUint32()
-      : reader.indexedField(_viewIndex0, 1, (_r) => _r.readUint32());
+    const payloadOffsetValue = reader.readUint32();
+    const childOffsetValue = reader.readUint32();
     return new RecordOffsetView(reader.encodedFrom(start), payloadOffsetValue, childOffsetValue);
   }
 
@@ -59,9 +55,7 @@ export class RecordOffsetView {
  */
 export const RecordOffset = {
   schemaId: 0xbc89b3e12706946c68e87cbdf2cb73c8n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<RecordOffset>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<RecordOffset, BebopInput<RecordOffset>, Options[0]>(RecordOffset, value, options[0]);
-  },
+  encode: ((value: BebopInput<RecordOffset>, options?: BebopEncodeOptions) => encodeRecord(RecordOffset, value, options)) as BebopRecordEncoder<BebopInput<RecordOffset>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): RecordOffset {
     return decode(RecordOffset, bytes, options);
   },
@@ -161,17 +155,11 @@ export class MapEntryOffsetView {
   }
 
   static readFrom(reader: BebopViewReader): MapEntryOffsetView {
+    reader.assertNoIndex();
     const start = reader.position;
-    const _viewIndex1 = reader.recordIndex(3);
-    const keyOffsetValue = _viewIndex1 === undefined
-      ? reader.readUint32()
-      : reader.indexedField(_viewIndex1, 0, (_r) => _r.readUint32());
-    const valueOffsetValue = _viewIndex1 === undefined
-      ? reader.readUint32()
-      : reader.indexedField(_viewIndex1, 1, (_r) => _r.readUint32());
-    const childOffsetValue = _viewIndex1 === undefined
-      ? reader.readUint32()
-      : reader.indexedField(_viewIndex1, 2, (_r) => _r.readUint32());
+    const keyOffsetValue = reader.readUint32();
+    const valueOffsetValue = reader.readUint32();
+    const childOffsetValue = reader.readUint32();
     return new MapEntryOffsetView(reader.encodedFrom(start), keyOffsetValue, valueOffsetValue, childOffsetValue);
   }
 
@@ -191,9 +179,7 @@ export class MapEntryOffsetView {
  */
 export const MapEntryOffset = {
   schemaId: 0x6d820e01f253e1a95c23924e6f324303n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<MapEntryOffset>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<MapEntryOffset, BebopInput<MapEntryOffset>, Options[0]>(MapEntryOffset, value, options[0]);
-  },
+  encode: ((value: BebopInput<MapEntryOffset>, options?: BebopEncodeOptions) => encodeRecord(MapEntryOffset, value, options)) as BebopRecordEncoder<BebopInput<MapEntryOffset>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): MapEntryOffset {
     return decode(MapEntryOffset, bytes, options);
   },
@@ -294,10 +280,10 @@ export class OffsetRunView {
 
   static readFrom(reader: BebopViewReader): OffsetRunView {
     const start = reader.position;
-    const _viewIndex2 = reader.recordIndex(1);
+    const _viewIndex2 = reader.structIndex(1);
     const offsetsValue = _viewIndex2 === undefined
-      ? reader.readArrayView((_r) => _r.readUint32(), 4)
-      : reader.indexedField(_viewIndex2, 0, (_r) => _r.readArrayView((_r) => _r.readUint32(), 4));
+      ? reader.readArrayView((_r) => _r.readUint32(), 4, undefined, false, readUint32At)
+      : reader.indexedField(_viewIndex2, 0, (_r) => _r.readArrayView((_r) => _r.readUint32(), 4, undefined, false, readUint32At));
     return new OffsetRunView(reader.encodedFrom(start), offsetsValue);
   }
 
@@ -315,9 +301,7 @@ export class OffsetRunView {
  */
 export const OffsetRun = {
   schemaId: 0xd6383999502ff6db7778df1dca811f8an,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<OffsetRun>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<OffsetRun, BebopInput<OffsetRun>, Options[0]>(OffsetRun, value, options[0]);
-  },
+  encode: ((value: BebopInput<OffsetRun>, options?: BebopEncodeOptions) => encodeRecord(OffsetRun, value, options)) as BebopRecordEncoder<BebopInput<OffsetRun>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): OffsetRun {
     return decode(OffsetRun, bytes, options);
   },
@@ -403,7 +387,7 @@ export class RecordOffsetsView {
 
   static readFrom(reader: BebopViewReader): RecordOffsetsView {
     const start = reader.position;
-    const _viewIndex5 = reader.recordIndex(1);
+    const _viewIndex5 = reader.structIndex(1);
     const entriesValue = _viewIndex5 === undefined
       ? reader.readArrayView((_r) => _r.readNestedView(RecordOffsetView), 8)
       : reader.indexedField(_viewIndex5, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(RecordOffsetView), 8));
@@ -424,9 +408,7 @@ export class RecordOffsetsView {
  */
 export const RecordOffsets = {
   schemaId: 0x64d0808e6f84d7fe99f18f99b19083fan,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<RecordOffsets>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<RecordOffsets, BebopInput<RecordOffsets>, Options[0]>(RecordOffsets, value, options[0]);
-  },
+  encode: ((value: BebopInput<RecordOffsets>, options?: BebopEncodeOptions) => encodeRecord(RecordOffsets, value, options)) as BebopRecordEncoder<BebopInput<RecordOffsets>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): RecordOffsets {
     return decode(RecordOffsets, bytes, options);
   },
@@ -518,7 +500,7 @@ export class MapOffsetsView {
 
   static readFrom(reader: BebopViewReader): MapOffsetsView {
     const start = reader.position;
-    const _viewIndex10 = reader.recordIndex(1);
+    const _viewIndex10 = reader.structIndex(1);
     const entriesValue = _viewIndex10 === undefined
       ? reader.readArrayView((_r) => _r.readNestedView(MapEntryOffsetView), 12)
       : reader.indexedField(_viewIndex10, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(MapEntryOffsetView), 12));
@@ -539,9 +521,7 @@ export class MapOffsetsView {
  */
 export const MapOffsets = {
   schemaId: 0x109d33665902eb65f0451a437d87ea16n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<MapOffsets>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<MapOffsets, BebopInput<MapOffsets>, Options[0]>(MapOffsets, value, options[0]);
-  },
+  encode: ((value: BebopInput<MapOffsets>, options?: BebopEncodeOptions) => encodeRecord(MapOffsets, value, options)) as BebopRecordEncoder<BebopInput<MapOffsets>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): MapOffsets {
     return decode(MapOffsets, bytes, options);
   },
@@ -634,10 +614,10 @@ export class IntegerFencesView {
 
   static readFrom(reader: BebopViewReader): IntegerFencesView {
     const start = reader.position;
-    const _viewIndex15 = reader.recordIndex(1);
+    const _viewIndex15 = reader.structIndex(1);
     const firstKeysValue = _viewIndex15 === undefined
-      ? reader.readArrayView((_r) => _r.readUint32(), 4)
-      : reader.indexedField(_viewIndex15, 0, (_r) => _r.readArrayView((_r) => _r.readUint32(), 4));
+      ? reader.readArrayView((_r) => _r.readUint32(), 4, undefined, false, readUint32At)
+      : reader.indexedField(_viewIndex15, 0, (_r) => _r.readArrayView((_r) => _r.readUint32(), 4, undefined, false, readUint32At));
     return new IntegerFencesView(reader.encodedFrom(start), firstKeysValue);
   }
 
@@ -655,9 +635,7 @@ export class IntegerFencesView {
  */
 export const IntegerFences = {
   schemaId: 0x9a7100a10b7cb72db90f5acb9765706bn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<IntegerFences>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<IntegerFences, BebopInput<IntegerFences>, Options[0]>(IntegerFences, value, options[0]);
-  },
+  encode: ((value: BebopInput<IntegerFences>, options?: BebopEncodeOptions) => encodeRecord(IntegerFences, value, options)) as BebopRecordEncoder<BebopInput<IntegerFences>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): IntegerFences {
     return decode(IntegerFences, bytes, options);
   },
@@ -804,11 +782,11 @@ export const ViewIndexBlockView = {
     const result = reader.readLengthPrefixedValue((_r) => {
       const discriminator = _r.readByte();
       switch (discriminator) {
-        case 1: return { kind: "offsets" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(OffsetRunView)) };
-        case 2: return { kind: "records" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(RecordOffsetsView)) };
-        case 3: return { kind: "mapEntries" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(MapOffsetsView)) };
-        case 4: return { kind: "fences" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(IntegerFencesView)) };
-        default: return { kind: "unknown" as const, discriminator, data: _r.readView(_r.remaining) };
+        case 1: return { kind: "offsets" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(OffsetRunView), true) };
+        case 2: return { kind: "records" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(RecordOffsetsView), true) };
+        case 3: return { kind: "mapEntries" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(MapOffsetsView), true) };
+        case 4: return { kind: "fences" as const, value: _r.indexedUnionValue((_b) => _b.readNestedView(IntegerFencesView), true) };
+        default: return { kind: "unknown" as const, discriminator, data: _r.readUnknownUnionBranch() };
       }
     });
     return {
@@ -829,9 +807,7 @@ export const ViewIndexBlockView = {
  */
 export const ViewIndexBlock = {
   schemaId: 0x9a4798315bca7b5f6e9c4d2b1adf9de1n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<ViewIndexBlock>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<ViewIndexBlock, BebopInput<ViewIndexBlock>, Options[0]>(ViewIndexBlock, value, options[0]);
-  },
+  encode: ((value: BebopInput<ViewIndexBlock>, options?: BebopEncodeOptions) => encodeRecord(ViewIndexBlock, value, options)) as BebopRecordEncoder<BebopInput<ViewIndexBlock>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): ViewIndexBlock {
     return decode(ViewIndexBlock, bytes, options);
   },
@@ -1008,7 +984,7 @@ export class ViewIndexView {
 
   static readFrom(reader: BebopViewReader): ViewIndexView {
     const start = reader.position;
-    const _viewIndex18 = reader.recordIndex(4);
+    const _viewIndex18 = reader.structIndex(4);
     const schemaIdValue = _viewIndex18 === undefined
       ? reader.readUint128()
       : reader.indexedField(_viewIndex18, 0, (_r) => _r.readUint128());
@@ -1019,8 +995,8 @@ export class ViewIndexView {
       ? reader.readUint32()
       : reader.indexedField(_viewIndex18, 2, (_r) => _r.readUint32());
     const blocksValue = _viewIndex18 === undefined
-      ? reader.readArrayView((_r) => _r.readNestedView(ViewIndexBlockView), undefined, (_r) => _r.skipNestedView(ViewIndexBlockView))
-      : reader.indexedField(_viewIndex18, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(ViewIndexBlockView), undefined, (_r) => _r.skipNestedView(ViewIndexBlockView)));
+      ? reader.readArrayView((_r) => _r.readNestedView(ViewIndexBlockView), undefined, (_r) => _r.skipNestedView(ViewIndexBlockView), true)
+      : reader.indexedField(_viewIndex18, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(ViewIndexBlockView), undefined, (_r) => _r.skipNestedView(ViewIndexBlockView), true), true);
     return new ViewIndexView(reader.encodedFrom(start), schemaIdValue, payloadSizeValue, rootBlockOffsetValue, blocksValue);
   }
 
@@ -1041,9 +1017,7 @@ export class ViewIndexView {
  */
 export const ViewIndex = {
   schemaId: 0xae4ca1dcf2115f67a90b96795df22940n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<ViewIndex>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<ViewIndex, BebopInput<ViewIndex>, Options[0]>(ViewIndex, value, options[0]);
-  },
+  encode: ((value: BebopInput<ViewIndex>, options?: BebopEncodeOptions) => encodeRecord(ViewIndex, value, options)) as BebopRecordEncoder<BebopInput<ViewIndex>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): ViewIndex {
     return decode(ViewIndex, bytes, options);
   },

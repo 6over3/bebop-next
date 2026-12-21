@@ -209,6 +209,11 @@ enum GenerateUnion {
 
         var readViewValueBody = [
             "let discriminator = try body.readByte()",
+        ]
+        if def.viewIndexId != nil {
+            readViewValueBody.append("let _bebopUnionOffsets = try body._recordIndex(fields: 1)")
+        }
+        readViewValueBody += [
             "let value: View.Content",
             "switch discriminator {",
         ]
@@ -220,14 +225,28 @@ enum GenerateUnion {
             let typeName = try branchTypeName(branch, unionName: defName)
             var value = "try body.readNested { nested in try \(typeName).readView(from: &nested) }"
             if def.viewIndexId != nil {
-                value = "try body.readIndexedField(0, offsets: body.recordIndex(fields: 1)) { field in try field.readNested { nested in try \(typeName).readView(from: &nested) } }"
+                guard let fqn = branch.typeRefFqn ?? branch.inlineFqn else {
+                    throw CodegenError.malformedDefinition("union '\(defName)' branch missing wire type")
+                }
+                let hasChild = GenerateViewIndex.hasBlock(TypeDescriptor(kind: .defined, definedFqn: fqn))
+                value = "try body._readIndexedField(0, offsets: _bebopUnionOffsets, hasChildIndex: \(hasChild)) { field in try field.readNested { nested in try \(typeName).readView(from: &nested) } }"
             }
             readViewValueBody.append("case \(disc): value = .\(caseName)(\(value))")
         }
-        readViewValueBody.append(
-            "default: value = .unknown(discriminator: discriminator, data: try body.readBytesView(count: body.remaining))"
-        )
-        readViewValueBody.append("}")
+        if def.viewIndexId != nil {
+            readViewValueBody.append(
+                "default: value = .unknown(discriminator: discriminator, data: try body._readIndexedUnknownBranch(offsets: _bebopUnionOffsets))"
+            )
+            readViewValueBody.append("}")
+            readViewValueBody.append("if let _bebopUnionOffsets {")
+            readViewValueBody.append("    try body._finishIndexedRecord(_bebopUnionOffsets, fields: 1)")
+            readViewValueBody.append("}")
+        } else {
+            readViewValueBody.append(
+                "default: value = .unknown(discriminator: discriminator, data: try body.readBytesView(count: body.remaining))"
+            )
+            readViewValueBody.append("}")
+        }
         readViewValueBody.append("return (discriminator, value)")
         let readViewValueBodyString = readViewValueBody.map { indent($0) }.joined(separator: "\n")
         var readViewBody = [

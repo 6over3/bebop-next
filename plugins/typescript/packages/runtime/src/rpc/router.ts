@@ -178,7 +178,7 @@ export class BebopRouterBuilder {
 
   registerUnary<Request, Response, RequestView>(
     method: BebopServiceMethod<Request, Response, RequestView>,
-    handler: (request: RequestView, context: RpcContext) => Awaitable<Response>,
+    handler: (request: RequestView, context: RpcContext) => Awaitable<BebopInput<Response>>,
   ): this {
     const viewOptions = this.viewOptions;
     return this.register(method.id, {
@@ -195,7 +195,7 @@ export class BebopRouterBuilder {
     handler: (
       request: RequestView,
       context: RpcContext,
-    ) => Awaitable<StreamSource<Response>>,
+    ) => Awaitable<StreamSource<BebopInput<Response>>>,
   ): this {
     const viewOptions = this.viewOptions;
     const registration: ServerStreamRegistration = {
@@ -216,7 +216,7 @@ export class BebopRouterBuilder {
 
   registerClientStream<Request, Response, RequestView>(
     method: BebopServiceMethod<Request, Response, RequestView>,
-    handler: (requests: ReadableStream<RequestView>, context: RpcContext) => Awaitable<Response>,
+    handler: (requests: ReadableStream<RequestView>, context: RpcContext) => Awaitable<BebopInput<Response>>,
   ): this {
     const bufferSize = this.requestStreamBufferSize;
     const viewOptions = this.viewOptions;
@@ -241,7 +241,7 @@ export class BebopRouterBuilder {
     handler: (
       requests: ReadableStream<RequestView>,
       context: RpcContext,
-    ) => Awaitable<StreamSource<Response>>,
+    ) => Awaitable<StreamSource<BebopInput<Response>>>,
   ): this {
     const bufferSize = this.requestStreamBufferSize;
     const viewOptions = this.viewOptions;
@@ -335,10 +335,7 @@ class DefaultBebopRouter implements BebopRouter {
       ),
       allowUnauthenticatedFutureOwners: config.allowUnauthenticatedFutureOwners ?? false,
     };
-    this.readerOptions = {
-      maxCollectionLength: readerOptions.maxCollectionLength,
-      maxDepth: readerOptions.maxDepth,
-    };
+    this.readerOptions = readerOptions;
   }
 
   async unary(methodId: number, payload: Uint8Array, context = new RpcContext()): Promise<Uint8Array> {

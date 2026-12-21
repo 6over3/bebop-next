@@ -44,12 +44,12 @@ public struct Version: BebopIndexedRecord, BebopFieldVisitable {
         self.suffix = suffix
     }
 
-    public static func decode(from reader: inout BebopReader) throws -> Version {
+    public static func decode(from _reader: inout BebopReader) throws -> Version {
         // @@bebop_insertion_point(decode_start:Version)
-        let major = try reader.readInt32()
-        let minor = try reader.readInt32()
-        let patch = try reader.readInt32()
-        let suffix = try reader.readString()
+        let major = try _reader.readInt32()
+        let minor = try _reader.readInt32()
+        let patch = try _reader.readInt32()
+        let suffix = try _reader.readString()
         // @@bebop_insertion_point(decode_end:Version)
         return Version(major: major, minor: minor, patch: patch, suffix: suffix)
     }
@@ -113,11 +113,17 @@ public struct Version: BebopIndexedRecord, BebopFieldVisitable {
 
         private let _decodeLimits: BebopDecodeLimits
 
-        private struct _BebopViewFields: Sendable {
+        private final class _BebopViewFields: Sendable {
             let major: Int32
             let minor: Int32
             let patch: Int32
             let suffix: BebopStringView
+            init(major: Int32, minor: Int32, patch: Int32, suffix: BebopStringView) {
+                self.major = major
+                self.minor = minor
+                self.patch = patch
+                self.suffix = suffix
+            }
         }
 
         private enum _BebopViewStorage: Sendable {
@@ -126,48 +132,44 @@ public struct Version: BebopIndexedRecord, BebopFieldVisitable {
         }
         private let _bebopStorage: _BebopViewStorage
 
+        fileprivate static func _readField3(from _field: inout BebopViewReader) throws -> BebopStringView {
+            try _field.readStringView()
+        }
+
         public var major: Int32 {
             switch _bebopStorage {
-            case .values(let values):
-                return values.major
-            case .indexed(let indexed):
-                return indexed.field(0) { _field in
-                    try _field.readInt32()
-                }
+            case .values(let _values):
+                return _values.major
+            case .indexed(let _indexed):
+                return _indexed._field(0) { try $0.readInt32() }
             }
         }
 
         public var minor: Int32 {
             switch _bebopStorage {
-            case .values(let values):
-                return values.minor
-            case .indexed(let indexed):
-                return indexed.field(1) { _field in
-                    try _field.readInt32()
-                }
+            case .values(let _values):
+                return _values.minor
+            case .indexed(let _indexed):
+                return _indexed._field(1) { try $0.readInt32() }
             }
         }
 
         public var patch: Int32 {
             switch _bebopStorage {
-            case .values(let values):
-                return values.patch
-            case .indexed(let indexed):
-                return indexed.field(2) { _field in
-                    try _field.readInt32()
-                }
+            case .values(let _values):
+                return _values.patch
+            case .indexed(let _indexed):
+                return _indexed._field(2) { try $0.readInt32() }
             }
         }
 
         /// Pre-release suffix (`alpha.1`, `rc.2`). Empty for stable releases.
         public var suffix: BebopStringView {
             switch _bebopStorage {
-            case .values(let values):
-                return values.suffix
-            case .indexed(let indexed):
-                return indexed.field(3) { _field in
-                    try _field.readStringView()
-                }
+            case .values(let _values):
+                return _values.suffix
+            case .indexed(let _indexed):
+                return _indexed._field(3, Self._readField3)
             }
         }
 
@@ -193,11 +195,7 @@ public struct Version: BebopIndexedRecord, BebopFieldVisitable {
             var reader = try BebopViewReader(
                 encoded, index: index, schemaID: Version.viewIndexID, mapLookup: mapLookup, limits: limits)
             self = try Version.readView(from: &reader)
-            if mapLookup == .hash {
-                try reader.finishIndexed()
-            } else {
-                try reader.finish()
-            }
+            try reader.finishIndexed()
         }
 
         fileprivate init(indexed: BebopIndexedStructView, limits: BebopDecodeLimits) {
@@ -221,48 +219,49 @@ public struct Version: BebopIndexedRecord, BebopFieldVisitable {
     }
 
     private static func _validateIndexedFields(
-        from reader: inout BebopViewReader, offsets: BebopIndexTable
+        from _reader: inout BebopViewReader, offsets: BebopIndexTable
     ) throws {
-        try reader.skipIndexedScalar(0, size: 4, offsets: offsets)
-        try reader.skipIndexedScalar(1, size: 4, offsets: offsets)
-        try reader.skipIndexedScalar(2, size: 4, offsets: offsets)
-        let _: BebopStringView = try reader.readIndexedField(3, offsets: offsets) { _field in
-            try _field.readStringView()
-        }
+        try _reader._skipIndexedScalar(0, size: 4, offsets: offsets)
+        try _reader._skipIndexedScalar(1, size: 4, offsets: offsets)
+        try _reader._skipIndexedScalar(2, size: 4, offsets: offsets)
+        try _reader._validateIndexedField(3, offsets: offsets, hasChildIndex: false, View._readField3)
     }
 
-    public static func readView(from reader: inout BebopViewReader) throws -> View {
-        let _bebopRecordStart = reader.position
-        let _bebopFieldOffsets = try reader.recordIndex(fields: 4)
-        if let _bebopFieldOffsets,
-           let indexed = try reader.borrowIndexedStruct(_bebopFieldOffsets, fields: 4)
-        {
-            return View(indexed: indexed, limits: reader.limits)
+    public static func readView(from _reader: inout BebopViewReader) throws -> View {
+        let _bebopRecordStart = _reader.position
+        if let _bebopFieldOffsets = try _reader._recordIndex(fields: 4) {
+            if let _bebopIndexed = try _reader._borrowIndexedStruct(_bebopFieldOffsets, fields: 4) {
+                return View(indexed: _bebopIndexed, limits: _reader.limits)
+            }
+            if !_bebopFieldOffsets._isChecked {
+                try _validateIndexedFields(from: &_reader, offsets: _bebopFieldOffsets)
+                try _reader._finishIndexedRecord(_bebopFieldOffsets, fields: 4)
+                return View(indexed: _reader._makeIndexedStructView(from: _bebopRecordStart, table: _bebopFieldOffsets, fields: 4), limits: _reader.limits)
+            }
+            let major = try _reader._readIndexedScalar(0, size: 4, offsets: _bebopFieldOffsets) { try $0.readInt32() }
+            let minor = try _reader._readIndexedScalar(1, size: 4, offsets: _bebopFieldOffsets) { try $0.readInt32() }
+            let patch = try _reader._readIndexedScalar(2, size: 4, offsets: _bebopFieldOffsets) { try $0.readInt32() }
+            let suffix = try _reader._readIndexedField(3, offsets: _bebopFieldOffsets, hasChildIndex: false, View._readField3)
+            try _reader._finishIndexedRecord(_bebopFieldOffsets, fields: 4)
+            return View(validated: _reader.view(from: _bebopRecordStart), limits: _reader.limits, major: major, minor: minor, patch: patch, suffix: suffix)
         }
-        let major = try reader.readIndexedField(0, offsets: _bebopFieldOffsets) { _field in
-            try _field.readInt32()
-        }
-        let minor = try reader.readIndexedField(1, offsets: _bebopFieldOffsets) { _field in
-            try _field.readInt32()
-        }
-        let patch = try reader.readIndexedField(2, offsets: _bebopFieldOffsets) { _field in
-            try _field.readInt32()
-        }
-        let suffix = try reader.readIndexedField(3, offsets: _bebopFieldOffsets) { _field in
-            try _field.readStringView()
-        }
-        return View(validated: reader.view(from: _bebopRecordStart), limits: reader.limits, major: major, minor: minor, patch: patch, suffix: suffix)
+        let major = try _reader.readInt32()
+        let minor = try _reader.readInt32()
+        let patch = try _reader.readInt32()
+        let suffix = try View._readField3(from: &_reader)
+        return View(validated: _reader.view(from: _bebopRecordStart), limits: _reader.limits, major: major, minor: minor, patch: patch, suffix: suffix)
     }
 
-    public static func skipView(from reader: inout BebopViewReader) throws {
-        if let offsets = try reader.recordIndex(fields: 4) {
-            try _validateIndexedFields(from: &reader, offsets: offsets)
+    public static func skipView(from _reader: inout BebopViewReader) throws {
+        if let offsets = try _reader._recordIndex(fields: 4) {
+            try _validateIndexedFields(from: &_reader, offsets: offsets)
+            try _reader._finishIndexedRecord(offsets, fields: 4)
             return
         }
-        try reader.skipBytes(count: 4)
-        try reader.skipBytes(count: 4)
-        try reader.skipBytes(count: 4)
-        let _: BebopStringView = try reader.readStringView()
+        try _reader.skipBytes(count: 4)
+        try _reader.skipBytes(count: 4)
+        try _reader.skipBytes(count: 4)
+        let _ = try View._readField3(from: &_reader)
     }
 
     public static let bebopReflection = BebopTypeReflection(
@@ -313,11 +312,7 @@ public struct Version: BebopIndexedRecord, BebopFieldVisitable {
     }
 
     public func visitPresentFields<Visitor: BebopFieldVisitor>(_ visitor: inout Visitor) {
-        let fields = Self.bebopReflection.fields
-        visitor.visit(self.major, field: fields[0])
-        visitor.visit(self.minor, field: fields[1])
-        visitor.visit(self.patch, field: fields[2])
-        visitor.visit(self.suffix, field: fields[3])
+        visitFields(&visitor)
     }
 
     // @@bebop_insertion_point(struct_scope:Version)
@@ -402,20 +397,20 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
     public init(filesToGenerate: [String]? = nil, parameter: String? = nil, compilerVersion: Version? = nil, schemas: [SchemaDescriptor]? = nil, hostOptions: [BebopStringKey: String]? = nil) { _bebopStorage = _BebopStorage(filesToGenerate: filesToGenerate, parameter: parameter, compilerVersion: compilerVersion, schemas: schemas, hostOptions: hostOptions) }
 
     public static func == (lhs: CodeGeneratorRequest, rhs: CodeGeneratorRequest) -> Bool {
-        if lhs.filesToGenerate != rhs.filesToGenerate { return false }
-        if lhs.parameter != rhs.parameter { return false }
-        if lhs.compilerVersion != rhs.compilerVersion { return false }
-        if lhs.schemas != rhs.schemas { return false }
-        if lhs.hostOptions != rhs.hostOptions { return false }
+        if lhs._bebopStorage.filesToGenerate != rhs._bebopStorage.filesToGenerate { return false }
+        if lhs._bebopStorage.parameter != rhs._bebopStorage.parameter { return false }
+        if lhs._bebopStorage.compilerVersion != rhs._bebopStorage.compilerVersion { return false }
+        if lhs._bebopStorage.schemas != rhs._bebopStorage.schemas { return false }
+        if lhs._bebopStorage.hostOptions != rhs._bebopStorage.hostOptions { return false }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(filesToGenerate)
-        hasher.combine(parameter)
-        hasher.combine(compilerVersion)
-        hasher.combine(schemas)
-        hasher.combine(hostOptions)
+        hasher.combine(_bebopStorage.filesToGenerate)
+        hasher.combine(_bebopStorage.parameter)
+        hasher.combine(_bebopStorage.compilerVersion)
+        hasher.combine(_bebopStorage.schemas)
+        hasher.combine(_bebopStorage.hostOptions)
     }
 
     public static func decode(from reader: inout BebopReader) throws -> CodeGeneratorRequest {
@@ -460,7 +455,7 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var offsets = InlineArray<5, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = filesToGenerate {
+        if let _v = _bebopStorage.filesToGenerate {
             tags[fieldCount] = 1
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
@@ -468,19 +463,19 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
                 _elementWriter0.writeString(_element0)
             }
         }
-        if let _v = parameter {
+        if let _v = _bebopStorage.parameter {
             tags[fieldCount] = 2
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = compilerVersion {
+        if let _v = _bebopStorage.compilerVersion {
             tags[fieldCount] = 3
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             _v.encode(to: &writer)
         }
-        if let _v = schemas {
+        if let _v = _bebopStorage.schemas {
             tags[fieldCount] = 4
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
@@ -488,7 +483,7 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
                 _element0.encode(to: &_elementWriter0)
             }
         }
-        if let _v = hostOptions {
+        if let _v = _bebopStorage.hostOptions {
             tags[fieldCount] = 5
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
@@ -513,16 +508,17 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var offsets = InlineArray<5, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _value = self.filesToGenerate {
+        if let _value = _bebopStorage.filesToGenerate {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
                 let link: UInt32
                 do {
                     let count = _value.count
-                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    guard UInt64(count) < UInt64(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                     writer.writeArrayLength(UInt32(count))
                     let block = try state.reserve(.offsets, count: count + 1, in: &index)
                     for _bebopRow0 in 0..<count {
@@ -538,9 +534,10 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 0, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.parameter {
+        if let _value = _bebopStorage.parameter {
             tags[fieldCount] = 2
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -549,9 +546,10 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 1, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.compilerVersion {
+        if let _value = _bebopStorage.compilerVersion {
             tags[fieldCount] = 3
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -559,16 +557,17 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 2, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.schemas {
+        if let _value = _bebopStorage.schemas {
             tags[fieldCount] = 4
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
                 let link: UInt32
                 do {
                     let count = _value.count
-                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    guard UInt64(count) < UInt64(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                     writer.writeArrayLength(UInt32(count))
                     let block = try state.reserve(.records, count: count + 1, in: &index)
                     for _bebopRow0 in 0..<count {
@@ -583,19 +582,20 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 3, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.hostOptions {
+        if let _value = _bebopStorage.hostOptions {
             tags[fieldCount] = 5
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
                 let link: UInt32
                 do {
                     let count = _value.count
-                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    guard UInt64(count) < UInt64(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                     writer.writeMapLength(UInt32(count))
                     let block = try state.reserve(.offsets, count: count + 1, in: &index)
-                    try BebopIndexEncoding.forEachSortedEntry(_value, orderedBy: { $0.key < $1.key }) { _bebopRow0, _bebopEntry0 in
+                    try BebopIndexEncoding.forEachSortedEntry(_value, orderedBy: { $0 < $1 }) { _bebopRow0, _bebopEntry0 in
                         state.word(block, row: _bebopRow0, member: 0, value: try state.position(writer.position), in: &index)
                         writer.writeStringKey(_bebopEntry0.key)
                         writer.writeString(_bebopEntry0.value)
@@ -615,11 +615,11 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = filesToGenerate { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + (4 + _el.utf8.count + 1) }) }
-        if let _v = parameter { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = compilerVersion { tags[fieldCount] = 3; fieldCount += 1; payloadSize += _v.encodedSize }
-        if let _v = schemas { tags[fieldCount] = 4; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + _el.encodedSize }) }
-        if let _v = hostOptions { tags[fieldCount] = 5; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _kv in let (_k, _v) = _kv; return _acc + (5 + _k.utf8Count) + (4 + _v.utf8.count + 1) }) }
+        if let _v = _bebopStorage.filesToGenerate { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc0, _el0 in _acc0 + (4 + _el0.utf8.count + 1) }) }
+        if let _v = _bebopStorage.parameter { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = _bebopStorage.compilerVersion { tags[fieldCount] = 3; fieldCount += 1; payloadSize += _v.encodedSize }
+        if let _v = _bebopStorage.schemas { tags[fieldCount] = 4; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc0, _el0 in _acc0 + _el0.encodedSize }) }
+        if let _v = _bebopStorage.hostOptions { tags[fieldCount] = 5; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc0, _kv0 in let (_k0, _v0) = _kv0; return _acc0 + (5 + _k0.utf8Count) + (4 + _v0.utf8.count + 1) }) }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -631,35 +631,21 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         case hostOptions = "host_options"
     }
 
-    private struct _BebopDictionaryKey: CodingKey {
-        let stringValue: Swift.String
-        var intValue: Swift.Int? { nil }
-
-        init(stringValue: Swift.String) {
-            self.stringValue = stringValue
-        }
-
-        init?(intValue: Swift.Int) {
-            return nil
-        }
-    }
-
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(filesToGenerate, forKey: .filesToGenerate)
-        try container.encodeIfPresent(parameter, forKey: .parameter)
-        try container.encodeIfPresent(compilerVersion, forKey: .compilerVersion)
-        try container.encodeIfPresent(schemas, forKey: .schemas)
-        if let hostOptions = hostOptions {
-            var _container0 = container.superEncoder(forKey: .hostOptions).container(keyedBy: _BebopDictionaryKey.self)
-            var _keys0 = Set<Swift.String>(minimumCapacity: hostOptions.count)
-            for (_key0, _value0) in hostOptions {
+        try container.encodeIfPresent(_bebopStorage.filesToGenerate, forKey: .filesToGenerate)
+        try container.encodeIfPresent(_bebopStorage.parameter, forKey: .parameter)
+        try container.encodeIfPresent(_bebopStorage.compilerVersion, forKey: .compilerVersion)
+        try container.encodeIfPresent(_bebopStorage.schemas, forKey: .schemas)
+        if let _value = _bebopStorage.hostOptions {
+            var _container0 = container.nestedContainer(keyedBy: _BebopDictionaryKey.self, forKey: .hostOptions)
+            var _keys0 = Set<Swift.String>(minimumCapacity: _value.count)
+            for (_key0, _value0) in _value {
                 let _spelling0 = _key0.string
                 guard _keys0.insert(_spelling0).inserted else {
                     throw EncodingError.invalidValue(_spelling0, .init(codingPath: _container0.codingPath, debugDescription: "Bebop map keys collide as Swift strings"))
                 }
-                let _encoder0 = _container0.superEncoder(forKey: _BebopDictionaryKey(stringValue: _spelling0))
-                try _value0.encode(to: _encoder0)
+                try _container0.encode(_value0, forKey: _BebopDictionaryKey(stringValue: _spelling0))
             }
         }
     }
@@ -667,18 +653,17 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init()
-        filesToGenerate = try container.decodeIfPresent([String].self, forKey: .filesToGenerate)
-        parameter = try container.decodeIfPresent(String.self, forKey: .parameter)
-        compilerVersion = try container.decodeIfPresent(Version.self, forKey: .compilerVersion)
-        schemas = try container.decodeIfPresent([SchemaDescriptor].self, forKey: .schemas)
+        _bebopStorage.filesToGenerate = try container.decodeIfPresent([String].self, forKey: .filesToGenerate)
+        _bebopStorage.parameter = try container.decodeIfPresent(String.self, forKey: .parameter)
+        _bebopStorage.compilerVersion = try container.decodeIfPresent(Version.self, forKey: .compilerVersion)
+        _bebopStorage.schemas = try container.decodeIfPresent([SchemaDescriptor].self, forKey: .schemas)
         if container.contains(.hostOptions), try !container.decodeNil(forKey: .hostOptions) {
-            hostOptions = try { () throws -> [BebopStringKey: String] in
-                let _container0 = try container.superDecoder(forKey: .hostOptions).container(keyedBy: _BebopDictionaryKey.self)
+            _bebopStorage.hostOptions = try { () throws -> [BebopStringKey: String] in
+                let _container0 = try container.nestedContainer(keyedBy: _BebopDictionaryKey.self, forKey: .hostOptions)
                 var result: [BebopStringKey: String] = [:]
                 result.reserveCapacity(_container0.allKeys.count)
-                for key in _container0.allKeys {
-                    let _decoder0 = try _container0.superDecoder(forKey: key)
-                    result[BebopStringKey(key.stringValue)] = try String(from: _decoder0)
+                for _key0 in _container0.allKeys {
+                    result[BebopStringKey(_key0.stringValue)] = try _container0.decode(String.self, forKey: _key0)
                 }
                 return result
             }()
@@ -688,15 +673,46 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
     public struct View: BebopRecordView {
         private let message: BebopMessageView
 
+        fileprivate static func _readField0(from fieldReader: inout BebopViewReader) throws -> BebopArrayView<BebopStringView> {
+            try fieldReader.readArrayView { _elementReader0 in
+                try _elementReader0.readStringView()
+            }
+        }
+
+        fileprivate static func _readField1(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField2(from fieldReader: inout BebopViewReader) throws -> Version.View {
+            try fieldReader.readNested { _nestedReader0 in try Version.readView(from: &_nestedReader0) }
+        }
+
+        fileprivate static func _readField3(from fieldReader: inout BebopViewReader) throws -> BebopArrayView<SchemaDescriptor.View> {
+            try fieldReader.readArrayView(
+                leafElements: false
+            ) { _elementReader0 in
+                try SchemaDescriptor.readView(from: &_elementReader0, nested: true)
+            }
+        }
+
+        fileprivate static func _readField4(from fieldReader: inout BebopViewReader) throws -> BebopMapView<BebopStringKey, BebopStringView> {
+            try fieldReader.readMapView(
+                orderedBy: { $0 < $1 },
+                leafValues: true,
+                key: { _keyReader0 in
+                    try _keyReader0.readStringKey()
+                },
+                value: { _valueReader0 in
+                    try _valueReader0.readStringView()
+                }
+            )
+        }
+
         /// The .bop files to generate code for (explicitly listed on command line).
         /// Each file's descriptor is included in `schemas`.
         public var filesToGenerate: BebopArrayView<BebopStringView>? {
             get throws {
-                try message.decodeField(1, slot: 0, fields: 5) { fieldReader in
-                    try fieldReader.readArrayView { _elementReader0 in
-                        try _elementReader0.readStringView()
-                    }
-                }
+                try message._decodeIndexedField(1, slot: 0, fields: 5, hasChildIndex: true, Self._readField0)
             }
         }
 
@@ -704,9 +720,7 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         /// in the output path. Format is plugin-defined (commonly key=value pairs).
         public var parameter: BebopStringView? {
             get throws {
-                try message.decodeField(2, slot: 1, fields: 5, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(2, slot: 1, fields: 5, hasChildIndex: false, Self._readField1)
             }
         }
 
@@ -714,9 +728,7 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         /// incompatibilities or enable version-specific behavior.
         public var compilerVersion: Version.View? {
             get throws {
-                try message.decodeField(3, slot: 2, fields: 5) { fieldReader in
-                    try fieldReader.readNested { _nestedReader0 in try Version.readView(from: &_nestedReader0) }
-                }
+                try message._decodeIndexedField(3, slot: 2, fields: 5, hasChildIndex: true, Self._readField2)
             }
         }
 
@@ -727,11 +739,7 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         /// and generate code only for those files. The rest are for type resolution.
         public var schemas: BebopArrayView<SchemaDescriptor.View>? {
             get throws {
-                try message.decodeField(4, slot: 3, fields: 5) { fieldReader in
-                    try fieldReader.readArrayView { _elementReader0 in
-                        try SchemaDescriptor.readView(from: &_elementReader0, nested: true)
-                    }
-                }
+                try message._decodeIndexedField(4, slot: 3, fields: 5, hasChildIndex: true, Self._readField3)
             }
         }
 
@@ -739,18 +747,7 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
         /// on global settings.
         public var hostOptions: BebopMapView<BebopStringKey, BebopStringView>? {
             get throws {
-                try message.decodeField(5, slot: 4, fields: 5) { fieldReader in
-                    try fieldReader.readMapView(
-                        orderedBy: { $0 < $1 },
-                        leafValues: true,
-                        key: { _keyReader0 in
-                            try _keyReader0.readStringKey()
-                        },
-                        value: { _valueReader0 in
-                            try _valueReader0.readStringView()
-                        }
-                    )
-                }
+                try message._decodeIndexedField(5, slot: 4, fields: 5, hasChildIndex: true, Self._readField4)
             }
         }
 
@@ -773,17 +770,19 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
             _ encoded: BebopView, index: BebopViewIndexInput? = nil,
             mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            let message = try BebopMessageView.open(
+            let (_bebopMessage, _bebopChecker) = try BebopMessageView._open(
                 encoded, index: index, schemaID: CodeGeneratorRequest.viewIndexID, mapLookup: mapLookup, limits: limits
             )
-            if mapLookup == nil, index?.validation != .checked {
-                self = View(indexed: message)
-                return
+            var message = _bebopMessage
+            if message._needsViewIndexValidation {
+                try CodeGeneratorRequest._validateView(message, checker: _bebopChecker)
+                try _bebopChecker?.finish()
+                message = message._withValidatedViewIndex()
             }
-            self = try CodeGeneratorRequest.readView(message)
             if mapLookup == .hash {
-                self.message.finishMapLookups()
+                message._finishMapLookups()
             }
+            self = View(indexed: message)
         }
 
         fileprivate init(indexed message: consuming BebopMessageView) {
@@ -799,21 +798,27 @@ public struct CodeGeneratorRequest: BebopIndexedRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
-        if nested {
-            return try reader.readNestedMessageView(readView)
-        }
-        return try readView(reader.readMessageView())
+        try reader._readMessageView(nested: nested, _readView)
     }
 
-    private static func readView(_ message: consuming BebopMessageView) throws -> View {
-        if message.needsViewIndexValidation {
-            let view = View(indexed: copy message)
-            let _: BebopArrayView<BebopStringView>? = try view.filesToGenerate
-            let _: BebopStringView? = try view.parameter
-            let _: Version.View? = try view.compilerVersion
-            let _: BebopArrayView<SchemaDescriptor.View>? = try view.schemas
-            let _: BebopMapView<BebopStringKey, BebopStringView>? = try view.hostOptions
-            return View(indexed: message.withValidatedViewIndex())
+    private static func _validateView(
+        _ message: borrowing BebopMessageView, checker: _BebopIndexChecker?
+    ) throws {
+        let _bebopTable = try message._beginValidation(fields: 5, checker: checker)
+        try message._validateField(1, slot: 0, table: _bebopTable, checker: checker, hasChildIndex: true, View._readField0)
+        try message._validateField(2, slot: 1, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField1)
+        try message._validateField(3, slot: 2, table: _bebopTable, checker: checker, hasChildIndex: true, View._readField2)
+        try message._validateField(4, slot: 3, table: _bebopTable, checker: checker, hasChildIndex: true, View._readField3)
+        try message._validateField(5, slot: 4, table: _bebopTable, checker: checker, hasChildIndex: true, View._readField4)
+        try message._validateEndRow(fields: 5, table: _bebopTable)
+    }
+
+    private static func _readView(
+        _ message: consuming BebopMessageView, _ checker: _BebopIndexChecker?
+    ) throws -> View {
+        if message._needsViewIndexValidation {
+            try _validateView(message, checker: checker)
+            return View(indexed: message._withValidatedViewIndex())
         }
         return View(indexed: message)
     }
@@ -1031,11 +1036,11 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
     public init(severity: DiagnosticSeverity? = nil, text: String? = nil, hint: String? = nil, file: String? = nil, span: InlineArray<4, Int32>? = nil) { _bebopStorage = _BebopStorage(severity: severity, text: text, hint: hint, file: file, span: span) }
 
     public static func == (lhs: Diagnostic, rhs: Diagnostic) -> Bool {
-        if lhs.severity != rhs.severity { return false }
-        if lhs.text != rhs.text { return false }
-        if lhs.hint != rhs.hint { return false }
-        if lhs.file != rhs.file { return false }
-        switch (lhs.span, rhs.span) {
+        if lhs._bebopStorage.severity != rhs._bebopStorage.severity { return false }
+        if lhs._bebopStorage.text != rhs._bebopStorage.text { return false }
+        if lhs._bebopStorage.hint != rhs._bebopStorage.hint { return false }
+        if lhs._bebopStorage.file != rhs._bebopStorage.file { return false }
+        switch (lhs._bebopStorage.span, rhs._bebopStorage.span) {
         case (.none, .none): break
         case let (.some(left), .some(right)):
             for _i0 in 0..<4 {
@@ -1049,11 +1054,11 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(severity)
-        hasher.combine(text)
-        hasher.combine(hint)
-        hasher.combine(file)
-        if let value = span {
+        hasher.combine(_bebopStorage.severity)
+        hasher.combine(_bebopStorage.text)
+        hasher.combine(_bebopStorage.hint)
+        hasher.combine(_bebopStorage.file)
+        if let value = _bebopStorage.span {
             hasher.combine(true)
             for _i0 in 0..<4 {
                 hasher.combine(value[_i0])
@@ -1097,31 +1102,31 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var offsets = InlineArray<5, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = severity {
+        if let _v = _bebopStorage.severity {
             tags[fieldCount] = 1
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             _v.encode(to: &writer)
         }
-        if let _v = text {
+        if let _v = _bebopStorage.text {
             tags[fieldCount] = 2
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = hint {
+        if let _v = _bebopStorage.hint {
             tags[fieldCount] = 3
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = file {
+        if let _v = _bebopStorage.file {
             tags[fieldCount] = 4
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = span {
+        if let _v = _bebopStorage.span {
             tags[fieldCount] = 5
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
@@ -1143,9 +1148,10 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var offsets = InlineArray<5, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _value = self.severity {
+        if let _value = _bebopStorage.severity {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1154,9 +1160,10 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 0, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.text {
+        if let _value = _bebopStorage.text {
             tags[fieldCount] = 2
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1165,9 +1172,10 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 1, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.hint {
+        if let _value = _bebopStorage.hint {
             tags[fieldCount] = 3
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1176,9 +1184,10 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 2, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.file {
+        if let _value = _bebopStorage.file {
             tags[fieldCount] = 4
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1187,9 +1196,10 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 3, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.span {
+        if let _value = _bebopStorage.span {
             tags[fieldCount] = 5
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1207,11 +1217,11 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<5, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = severity { tags[fieldCount] = 1; fieldCount += 1; payloadSize += _v.encodedSize }
-        if let _v = text { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = hint { tags[fieldCount] = 3; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = file { tags[fieldCount] = 4; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if span != nil { tags[fieldCount] = 5; fieldCount += 1; payloadSize += 16 }
+        if _bebopStorage.severity != nil { tags[fieldCount] = 1; fieldCount += 1; payloadSize += 1 }
+        if let _v = _bebopStorage.text { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = _bebopStorage.hint { tags[fieldCount] = 3; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = _bebopStorage.file { tags[fieldCount] = 4; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if _bebopStorage.span != nil { tags[fieldCount] = 5; fieldCount += 1; payloadSize += 16 }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -1225,64 +1235,91 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(severity, forKey: .severity)
-        try container.encodeIfPresent(text, forKey: .text)
-        try container.encodeIfPresent(hint, forKey: .hint)
-        try container.encodeIfPresent(file, forKey: .file)
-        if let span = span {
-            var spanContainer = container.nestedUnkeyedContainer(forKey: .span)
-            for i0 in 0..<4 { try spanContainer.encode(span[i0]) }
+        try container.encodeIfPresent(_bebopStorage.severity, forKey: .severity)
+        try container.encodeIfPresent(_bebopStorage.text, forKey: .text)
+        try container.encodeIfPresent(_bebopStorage.hint, forKey: .hint)
+        try container.encodeIfPresent(_bebopStorage.file, forKey: .file)
+        if let _value = _bebopStorage.span {
+            var _container0 = container.nestedUnkeyedContainer(forKey: .span)
+            for _i0 in _value.indices {
+                try _container0.encode(_value[_i0])
+            }
         }
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init()
-        severity = try container.decodeIfPresent(DiagnosticSeverity.self, forKey: .severity)
-        text = try container.decodeIfPresent(String.self, forKey: .text)
-        hint = try container.decodeIfPresent(String.self, forKey: .hint)
-        file = try container.decodeIfPresent(String.self, forKey: .file)
-        if container.contains(.span) {
-            var spanContainer = try container.nestedUnkeyedContainer(forKey: .span)
-            span = try InlineArray<4, Int32> { _ in try spanContainer.decode(Int32.self) }
+        _bebopStorage.severity = try container.decodeIfPresent(DiagnosticSeverity.self, forKey: .severity)
+        _bebopStorage.text = try container.decodeIfPresent(String.self, forKey: .text)
+        _bebopStorage.hint = try container.decodeIfPresent(String.self, forKey: .hint)
+        _bebopStorage.file = try container.decodeIfPresent(String.self, forKey: .file)
+        if container.contains(.span), try !container.decodeNil(forKey: .span) {
+            _bebopStorage.span = try { () throws -> InlineArray<4, Int32> in
+                var _container0 = try container.nestedUnkeyedContainer(forKey: .span)
+                let result = try InlineArray<4, Int32> { _ in
+                    try _container0.decode(Int32.self)
+                }
+                guard _container0.isAtEnd else {
+                    throw DecodingError.dataCorrupted(.init(codingPath: _container0.codingPath, debugDescription: "Too many fixed-array elements"))
+                }
+                return result
+            }()
         }
     }
 
     public struct View: BebopRecordView {
         private let message: BebopMessageView
 
+        fileprivate static func _readField0(from fieldReader: inout BebopViewReader) throws -> DiagnosticSeverity.View {
+            try fieldReader.readNested { _nestedReader0 in try DiagnosticSeverity.readView(from: &_nestedReader0) }
+        }
+
+        fileprivate static func _readField1(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField2(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField3(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField4(from fieldReader: inout BebopViewReader) throws -> BebopArrayView<Int32> {
+            try fieldReader.readContiguousFixedArrayView(
+                count: 4,
+                elementSize: 4
+            ) { _elementReader0 in
+                try _elementReader0.readInt32()
+            }
+        }
+
         public var severity: DiagnosticSeverity.View? {
             get throws {
-                try message.decodeField(1, slot: 0, fields: 5, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readNested { _nestedReader0 in try DiagnosticSeverity.readView(from: &_nestedReader0) }
-                }
+                try message._decodeIndexedField(1, slot: 0, fields: 5, hasChildIndex: false, Self._readField0)
             }
         }
 
         /// Human-readable diagnostic text.
         public var text: BebopStringView? {
             get throws {
-                try message.decodeField(2, slot: 1, fields: 5, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(2, slot: 1, fields: 5, hasChildIndex: false, Self._readField1)
             }
         }
 
         /// Optional hint for fixing the issue.
         public var hint: BebopStringView? {
             get throws {
-                try message.decodeField(3, slot: 2, fields: 5, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(3, slot: 2, fields: 5, hasChildIndex: false, Self._readField2)
             }
         }
 
         /// Source file path this diagnostic relates to.
         public var file: BebopStringView? {
             get throws {
-                try message.decodeField(4, slot: 3, fields: 5, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(4, slot: 3, fields: 5, hasChildIndex: false, Self._readField3)
             }
         }
 
@@ -1290,14 +1327,7 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
         /// 1-based. Absent if not applicable.
         public var span: BebopArrayView<Int32>? {
             get throws {
-                try message.decodeField(5, slot: 4, fields: 5, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readContiguousFixedArrayView(
-                        count: 4,
-                        elementSize: 4
-                    ) { _elementReader0 in
-                        try _elementReader0.readInt32()
-                    }
-                }
+                try message._decodeIndexedField(5, slot: 4, fields: 5, hasChildIndex: false, Self._readField4)
             }
         }
 
@@ -1320,17 +1350,19 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
             _ encoded: BebopView, index: BebopViewIndexInput? = nil,
             mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            let message = try BebopMessageView.open(
+            let (_bebopMessage, _bebopChecker) = try BebopMessageView._open(
                 encoded, index: index, schemaID: Diagnostic.viewIndexID, mapLookup: mapLookup, limits: limits
             )
-            if mapLookup == nil, index?.validation != .checked {
-                self = View(indexed: message)
-                return
+            var message = _bebopMessage
+            if message._needsViewIndexValidation {
+                try Diagnostic._validateView(message, checker: _bebopChecker)
+                try _bebopChecker?.finish()
+                message = message._withValidatedViewIndex()
             }
-            self = try Diagnostic.readView(message)
             if mapLookup == .hash {
-                self.message.finishMapLookups()
+                message._finishMapLookups()
             }
+            self = View(indexed: message)
         }
 
         fileprivate init(indexed message: consuming BebopMessageView) {
@@ -1346,21 +1378,27 @@ public struct Diagnostic: BebopIndexedRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
-        if nested {
-            return try reader.readNestedMessageView(readView)
-        }
-        return try readView(reader.readMessageView())
+        try reader._readMessageView(nested: nested, _readView)
     }
 
-    private static func readView(_ message: consuming BebopMessageView) throws -> View {
-        if message.needsViewIndexValidation {
-            let view = View(indexed: copy message)
-            let _: DiagnosticSeverity.View? = try view.severity
-            let _: BebopStringView? = try view.text
-            let _: BebopStringView? = try view.hint
-            let _: BebopStringView? = try view.file
-            let _: BebopArrayView<Int32>? = try view.span
-            return View(indexed: message.withValidatedViewIndex())
+    private static func _validateView(
+        _ message: borrowing BebopMessageView, checker: _BebopIndexChecker?
+    ) throws {
+        let _bebopTable = try message._beginValidation(fields: 5, checker: checker)
+        try message._validateField(1, slot: 0, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField0)
+        try message._validateField(2, slot: 1, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField1)
+        try message._validateField(3, slot: 2, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField2)
+        try message._validateField(4, slot: 3, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField3)
+        try message._validateField(5, slot: 4, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField4)
+        try message._validateEndRow(fields: 5, table: _bebopTable)
+    }
+
+    private static func _readView(
+        _ message: consuming BebopMessageView, _ checker: _BebopIndexChecker?
+    ) throws -> View {
+        if message._needsViewIndexValidation {
+            try _validateView(message, checker: checker)
+            return View(indexed: message._withValidatedViewIndex())
         }
         return View(indexed: message)
     }
@@ -1516,18 +1554,18 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
     public init(name: String? = nil, insertionPoint: String? = nil, content: String? = nil, generatedCodeInfo: SourceCodeInfo? = nil) { _bebopStorage = _BebopStorage(name: name, insertionPoint: insertionPoint, content: content, generatedCodeInfo: generatedCodeInfo) }
 
     public static func == (lhs: GeneratedFile, rhs: GeneratedFile) -> Bool {
-        if lhs.name != rhs.name { return false }
-        if lhs.insertionPoint != rhs.insertionPoint { return false }
-        if lhs.content != rhs.content { return false }
-        if lhs.generatedCodeInfo != rhs.generatedCodeInfo { return false }
+        if lhs._bebopStorage.name != rhs._bebopStorage.name { return false }
+        if lhs._bebopStorage.insertionPoint != rhs._bebopStorage.insertionPoint { return false }
+        if lhs._bebopStorage.content != rhs._bebopStorage.content { return false }
+        if lhs._bebopStorage.generatedCodeInfo != rhs._bebopStorage.generatedCodeInfo { return false }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(name)
-        hasher.combine(insertionPoint)
-        hasher.combine(content)
-        hasher.combine(generatedCodeInfo)
+        hasher.combine(_bebopStorage.name)
+        hasher.combine(_bebopStorage.insertionPoint)
+        hasher.combine(_bebopStorage.content)
+        hasher.combine(_bebopStorage.generatedCodeInfo)
     }
 
     public static func decode(from reader: inout BebopReader) throws -> GeneratedFile {
@@ -1560,25 +1598,25 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<4, UInt8> { _ in 0 }
         var offsets = InlineArray<4, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = name {
+        if let _v = _bebopStorage.name {
             tags[fieldCount] = 1
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = insertionPoint {
+        if let _v = _bebopStorage.insertionPoint {
             tags[fieldCount] = 2
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = content {
+        if let _v = _bebopStorage.content {
             tags[fieldCount] = 3
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = generatedCodeInfo {
+        if let _v = _bebopStorage.generatedCodeInfo {
             tags[fieldCount] = 4
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
@@ -1600,9 +1638,10 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<4, UInt8> { _ in 0 }
         var offsets = InlineArray<4, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _value = self.name {
+        if let _value = _bebopStorage.name {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1611,9 +1650,10 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 0, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.insertionPoint {
+        if let _value = _bebopStorage.insertionPoint {
             tags[fieldCount] = 2
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1622,9 +1662,10 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 1, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.content {
+        if let _value = _bebopStorage.content {
             tags[fieldCount] = 3
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1633,9 +1674,10 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 2, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.generatedCodeInfo {
+        if let _value = _bebopStorage.generatedCodeInfo {
             tags[fieldCount] = 4
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -1652,10 +1694,10 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<4, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = name { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = insertionPoint { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = content { tags[fieldCount] = 3; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = generatedCodeInfo { tags[fieldCount] = 4; fieldCount += 1; payloadSize += _v.encodedSize }
+        if let _v = _bebopStorage.name { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = _bebopStorage.insertionPoint { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = _bebopStorage.content { tags[fieldCount] = 3; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = _bebopStorage.generatedCodeInfo { tags[fieldCount] = 4; fieldCount += 1; payloadSize += _v.encodedSize }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -1668,23 +1710,39 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(name, forKey: .name)
-        try container.encodeIfPresent(insertionPoint, forKey: .insertionPoint)
-        try container.encodeIfPresent(content, forKey: .content)
-        try container.encodeIfPresent(generatedCodeInfo, forKey: .generatedCodeInfo)
+        try container.encodeIfPresent(_bebopStorage.name, forKey: .name)
+        try container.encodeIfPresent(_bebopStorage.insertionPoint, forKey: .insertionPoint)
+        try container.encodeIfPresent(_bebopStorage.content, forKey: .content)
+        try container.encodeIfPresent(_bebopStorage.generatedCodeInfo, forKey: .generatedCodeInfo)
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init()
-        name = try container.decodeIfPresent(String.self, forKey: .name)
-        insertionPoint = try container.decodeIfPresent(String.self, forKey: .insertionPoint)
-        content = try container.decodeIfPresent(String.self, forKey: .content)
-        generatedCodeInfo = try container.decodeIfPresent(SourceCodeInfo.self, forKey: .generatedCodeInfo)
+        _bebopStorage.name = try container.decodeIfPresent(String.self, forKey: .name)
+        _bebopStorage.insertionPoint = try container.decodeIfPresent(String.self, forKey: .insertionPoint)
+        _bebopStorage.content = try container.decodeIfPresent(String.self, forKey: .content)
+        _bebopStorage.generatedCodeInfo = try container.decodeIfPresent(SourceCodeInfo.self, forKey: .generatedCodeInfo)
     }
 
     public struct View: BebopRecordView {
         private let message: BebopMessageView
+
+        fileprivate static func _readField0(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField1(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField2(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField3(from fieldReader: inout BebopViewReader) throws -> SourceCodeInfo.View {
+            try SourceCodeInfo.readView(from: &fieldReader, nested: true)
+        }
 
         /// Output path relative to output directory. No `..` components or
         /// leading `/`. Use `/` as separator on all platforms.
@@ -1694,9 +1752,7 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
         /// to stream large files in chunks.
         public var name: BebopStringView? {
             get throws {
-                try message.decodeField(1, slot: 0, fields: 4, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(1, slot: 0, fields: 4, hasChildIndex: false, Self._readField0)
             }
         }
 
@@ -1710,9 +1766,7 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
         /// When set, `name` must also be set to identify the target file.
         public var insertionPoint: BebopStringView? {
             get throws {
-                try message.decodeField(2, slot: 1, fields: 4, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(2, slot: 1, fields: 4, hasChildIndex: false, Self._readField1)
             }
         }
 
@@ -1720,9 +1774,7 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
         /// For insertions, typically includes a trailing newline.
         public var content: BebopStringView? {
             get throws {
-                try message.decodeField(3, slot: 2, fields: 4, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(3, slot: 2, fields: 4, hasChildIndex: false, Self._readField2)
             }
         }
 
@@ -1730,9 +1782,7 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
         /// Optional; enables IDE features like go-to-definition.
         public var generatedCodeInfo: SourceCodeInfo.View? {
             get throws {
-                try message.decodeField(4, slot: 3, fields: 4) { fieldReader in
-                    try SourceCodeInfo.readView(from: &fieldReader, nested: true)
-                }
+                try message._decodeIndexedField(4, slot: 3, fields: 4, hasChildIndex: true, Self._readField3)
             }
         }
 
@@ -1755,17 +1805,19 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
             _ encoded: BebopView, index: BebopViewIndexInput? = nil,
             mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            let message = try BebopMessageView.open(
+            let (_bebopMessage, _bebopChecker) = try BebopMessageView._open(
                 encoded, index: index, schemaID: GeneratedFile.viewIndexID, mapLookup: mapLookup, limits: limits
             )
-            if mapLookup == nil, index?.validation != .checked {
-                self = View(indexed: message)
-                return
+            var message = _bebopMessage
+            if message._needsViewIndexValidation {
+                try GeneratedFile._validateView(message, checker: _bebopChecker)
+                try _bebopChecker?.finish()
+                message = message._withValidatedViewIndex()
             }
-            self = try GeneratedFile.readView(message)
             if mapLookup == .hash {
-                self.message.finishMapLookups()
+                message._finishMapLookups()
             }
+            self = View(indexed: message)
         }
 
         fileprivate init(indexed message: consuming BebopMessageView) {
@@ -1781,20 +1833,26 @@ public struct GeneratedFile: BebopIndexedRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
-        if nested {
-            return try reader.readNestedMessageView(readView)
-        }
-        return try readView(reader.readMessageView())
+        try reader._readMessageView(nested: nested, _readView)
     }
 
-    private static func readView(_ message: consuming BebopMessageView) throws -> View {
-        if message.needsViewIndexValidation {
-            let view = View(indexed: copy message)
-            let _: BebopStringView? = try view.name
-            let _: BebopStringView? = try view.insertionPoint
-            let _: BebopStringView? = try view.content
-            let _: SourceCodeInfo.View? = try view.generatedCodeInfo
-            return View(indexed: message.withValidatedViewIndex())
+    private static func _validateView(
+        _ message: borrowing BebopMessageView, checker: _BebopIndexChecker?
+    ) throws {
+        let _bebopTable = try message._beginValidation(fields: 4, checker: checker)
+        try message._validateField(1, slot: 0, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField0)
+        try message._validateField(2, slot: 1, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField1)
+        try message._validateField(3, slot: 2, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField2)
+        try message._validateField(4, slot: 3, table: _bebopTable, checker: checker, hasChildIndex: true, View._readField3)
+        try message._validateEndRow(fields: 4, table: _bebopTable)
+    }
+
+    private static func _readView(
+        _ message: consuming BebopMessageView, _ checker: _BebopIndexChecker?
+    ) throws -> View {
+        if message._needsViewIndexValidation {
+            try _validateView(message, checker: checker)
+            return View(indexed: message._withValidatedViewIndex())
         }
         return View(indexed: message)
     }
@@ -1928,16 +1986,16 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
     public init(error: String? = nil, files: [GeneratedFile]? = nil, diagnostics: [Diagnostic]? = nil) { _bebopStorage = _BebopStorage(error: error, files: files, diagnostics: diagnostics) }
 
     public static func == (lhs: CodeGeneratorResponse, rhs: CodeGeneratorResponse) -> Bool {
-        if lhs.error != rhs.error { return false }
-        if lhs.files != rhs.files { return false }
-        if lhs.diagnostics != rhs.diagnostics { return false }
+        if lhs._bebopStorage.error != rhs._bebopStorage.error { return false }
+        if lhs._bebopStorage.files != rhs._bebopStorage.files { return false }
+        if lhs._bebopStorage.diagnostics != rhs._bebopStorage.diagnostics { return false }
         return true
     }
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(error)
-        hasher.combine(files)
-        hasher.combine(diagnostics)
+        hasher.combine(_bebopStorage.error)
+        hasher.combine(_bebopStorage.files)
+        hasher.combine(_bebopStorage.diagnostics)
     }
 
     public static func decode(from reader: inout BebopReader) throws -> CodeGeneratorResponse {
@@ -1970,13 +2028,13 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<3, UInt8> { _ in 0 }
         var offsets = InlineArray<3, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _v = error {
+        if let _v = _bebopStorage.error {
             tags[fieldCount] = 1
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
             writer.writeString(_v)
         }
-        if let _v = files {
+        if let _v = _bebopStorage.files {
             tags[fieldCount] = 2
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
@@ -1984,7 +2042,7 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
                 _element0.encode(to: &_elementWriter0)
             }
         }
-        if let _v = diagnostics {
+        if let _v = _bebopStorage.diagnostics {
             tags[fieldCount] = 3
             offsets[fieldCount] = UInt32(writer.position - payloadStart)
             fieldCount += 1
@@ -2008,9 +2066,10 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<3, UInt8> { _ in 0 }
         var offsets = InlineArray<3, UInt32> { _ in 0 }
         var fieldCount = 0
-        if let _value = self.error {
+        if let _value = _bebopStorage.error {
             tags[fieldCount] = 1
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
@@ -2019,16 +2078,17 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 0, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.files {
+        if let _value = _bebopStorage.files {
             tags[fieldCount] = 2
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
                 let link: UInt32
                 do {
                     let count = _value.count
-                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    guard UInt64(count) < UInt64(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                     writer.writeArrayLength(UInt32(count))
                     let block = try state.reserve(.records, count: count + 1, in: &index)
                     for _bebopRow0 in 0..<count {
@@ -2043,16 +2103,17 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
                 state.record(record, row: 1, offset: offset, child: link, in: &index)
             }
         }
-        if let _value = self.diagnostics {
+        if let _value = _bebopStorage.diagnostics {
             tags[fieldCount] = 3
-            offsets[fieldCount] = UInt32(writer.position - payloadStart)
+            guard let _bebopOffset = UInt32(exactly: writer.position - payloadStart) else { throw BebopIndexError.sizeOverflow }
+            offsets[fieldCount] = _bebopOffset
             fieldCount += 1
             do {
                 let offset = try state.position(writer.position)
                 let link: UInt32
                 do {
                     let count = _value.count
-                    guard count < Int(UInt32.max) else { throw BebopIndexError.sizeOverflow }
+                    guard UInt64(count) < UInt64(UInt32.max) else { throw BebopIndexError.sizeOverflow }
                     writer.writeArrayLength(UInt32(count))
                     let block = try state.reserve(.records, count: count + 1, in: &index)
                     for _bebopRow0 in 0..<count {
@@ -2076,9 +2137,9 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
         var tags = InlineArray<3, UInt8> { _ in 0 }
         var fieldCount = 0
         var payloadSize = 0
-        if let _v = error { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
-        if let _v = files { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + _el.encodedSize }) }
-        if let _v = diagnostics { tags[fieldCount] = 3; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc, _el in _acc + _el.encodedSize }) }
+        if let _v = _bebopStorage.error { tags[fieldCount] = 1; fieldCount += 1; payloadSize += (4 + _v.utf8.count + 1) }
+        if let _v = _bebopStorage.files { tags[fieldCount] = 2; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc0, _el0 in _acc0 + _el0.encodedSize }) }
+        if let _v = _bebopStorage.diagnostics { tags[fieldCount] = 3; fieldCount += 1; payloadSize += (4 + _v.reduce(0) { _acc0, _el0 in _acc0 + _el0.encodedSize }) }
         return BebopMessageLayout.encodedSize(payloadSize: payloadSize, tags: tags, count: fieldCount)
     }
 
@@ -2090,21 +2151,41 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(error, forKey: .error)
-        try container.encodeIfPresent(files, forKey: .files)
-        try container.encodeIfPresent(diagnostics, forKey: .diagnostics)
+        try container.encodeIfPresent(_bebopStorage.error, forKey: .error)
+        try container.encodeIfPresent(_bebopStorage.files, forKey: .files)
+        try container.encodeIfPresent(_bebopStorage.diagnostics, forKey: .diagnostics)
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init()
-        error = try container.decodeIfPresent(String.self, forKey: .error)
-        files = try container.decodeIfPresent([GeneratedFile].self, forKey: .files)
-        diagnostics = try container.decodeIfPresent([Diagnostic].self, forKey: .diagnostics)
+        _bebopStorage.error = try container.decodeIfPresent(String.self, forKey: .error)
+        _bebopStorage.files = try container.decodeIfPresent([GeneratedFile].self, forKey: .files)
+        _bebopStorage.diagnostics = try container.decodeIfPresent([Diagnostic].self, forKey: .diagnostics)
     }
 
     public struct View: BebopRecordView {
         private let message: BebopMessageView
+
+        fileprivate static func _readField0(from fieldReader: inout BebopViewReader) throws -> BebopStringView {
+            try fieldReader.readStringView()
+        }
+
+        fileprivate static func _readField1(from fieldReader: inout BebopViewReader) throws -> BebopArrayView<GeneratedFile.View> {
+            try fieldReader.readArrayView(
+                leafElements: false
+            ) { _elementReader0 in
+                try GeneratedFile.readView(from: &_elementReader0, nested: true)
+            }
+        }
+
+        fileprivate static func _readField2(from fieldReader: inout BebopViewReader) throws -> BebopArrayView<Diagnostic.View> {
+            try fieldReader.readArrayView(
+                leafElements: false
+            ) { _elementReader0 in
+                try Diagnostic.readView(from: &_elementReader0, nested: true)
+            }
+        }
 
         /// Error message. If non-empty, code generation failed.
         /// Set for schema problems that prevent generating correct code. Exit
@@ -2113,9 +2194,7 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
         /// memory), write to stderr and exit non-zero instead.
         public var error: BebopStringView? {
             get throws {
-                try message.decodeField(1, slot: 0, fields: 3, hasChildIndex: false) { fieldReader in
-                    try fieldReader.readStringView()
-                }
+                try message._decodeIndexedField(1, slot: 0, fields: 3, hasChildIndex: false, Self._readField0)
             }
         }
 
@@ -2124,22 +2203,14 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
         /// extend earlier files in the same response.
         public var files: BebopArrayView<GeneratedFile.View>? {
             get throws {
-                try message.decodeField(2, slot: 1, fields: 3) { fieldReader in
-                    try fieldReader.readArrayView { _elementReader0 in
-                        try GeneratedFile.readView(from: &_elementReader0, nested: true)
-                    }
-                }
+                try message._decodeIndexedField(2, slot: 1, fields: 3, hasChildIndex: true, Self._readField1)
             }
         }
 
         /// Diagnostics to report. Displayed even on success (for warnings/info).
         public var diagnostics: BebopArrayView<Diagnostic.View>? {
             get throws {
-                try message.decodeField(3, slot: 2, fields: 3) { fieldReader in
-                    try fieldReader.readArrayView { _elementReader0 in
-                        try Diagnostic.readView(from: &_elementReader0, nested: true)
-                    }
-                }
+                try message._decodeIndexedField(3, slot: 2, fields: 3, hasChildIndex: true, Self._readField2)
             }
         }
 
@@ -2162,17 +2233,19 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
             _ encoded: BebopView, index: BebopViewIndexInput? = nil,
             mapLookup: BebopMapLookup? = nil, limits: BebopDecodeLimits = .default
         ) throws {
-            let message = try BebopMessageView.open(
+            let (_bebopMessage, _bebopChecker) = try BebopMessageView._open(
                 encoded, index: index, schemaID: CodeGeneratorResponse.viewIndexID, mapLookup: mapLookup, limits: limits
             )
-            if mapLookup == nil, index?.validation != .checked {
-                self = View(indexed: message)
-                return
+            var message = _bebopMessage
+            if message._needsViewIndexValidation {
+                try CodeGeneratorResponse._validateView(message, checker: _bebopChecker)
+                try _bebopChecker?.finish()
+                message = message._withValidatedViewIndex()
             }
-            self = try CodeGeneratorResponse.readView(message)
             if mapLookup == .hash {
-                self.message.finishMapLookups()
+                message._finishMapLookups()
             }
+            self = View(indexed: message)
         }
 
         fileprivate init(indexed message: consuming BebopMessageView) {
@@ -2188,19 +2261,25 @@ public struct CodeGeneratorResponse: BebopIndexedRecord, BebopFieldVisitable {
     }
 
     public static func readView(from reader: inout BebopViewReader, nested: Swift.Bool = false) throws -> View {
-        if nested {
-            return try reader.readNestedMessageView(readView)
-        }
-        return try readView(reader.readMessageView())
+        try reader._readMessageView(nested: nested, _readView)
     }
 
-    private static func readView(_ message: consuming BebopMessageView) throws -> View {
-        if message.needsViewIndexValidation {
-            let view = View(indexed: copy message)
-            let _: BebopStringView? = try view.error
-            let _: BebopArrayView<GeneratedFile.View>? = try view.files
-            let _: BebopArrayView<Diagnostic.View>? = try view.diagnostics
-            return View(indexed: message.withValidatedViewIndex())
+    private static func _validateView(
+        _ message: borrowing BebopMessageView, checker: _BebopIndexChecker?
+    ) throws {
+        let _bebopTable = try message._beginValidation(fields: 3, checker: checker)
+        try message._validateField(1, slot: 0, table: _bebopTable, checker: checker, hasChildIndex: false, View._readField0)
+        try message._validateField(2, slot: 1, table: _bebopTable, checker: checker, hasChildIndex: true, View._readField1)
+        try message._validateField(3, slot: 2, table: _bebopTable, checker: checker, hasChildIndex: true, View._readField2)
+        try message._validateEndRow(fields: 3, table: _bebopTable)
+    }
+
+    private static func _readView(
+        _ message: consuming BebopMessageView, _ checker: _BebopIndexChecker?
+    ) throws -> View {
+        if message._needsViewIndexValidation {
+            try _validateView(message, checker: checker)
+            return View(indexed: message._withValidatedViewIndex())
         }
         return View(indexed: message)
     }

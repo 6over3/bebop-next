@@ -12,7 +12,6 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <memory_resource>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -1010,6 +1009,12 @@ class Generator {
     std::unordered_map<Definition, std::size_t> definitions;
     std::unordered_map<Field, std::size_t> fields;
     std::unordered_map<Definition, std::vector<Field>> storage;
+    std::unordered_map<Definition, std::uint32_t> min_sizes;
+    std::unordered_map<Definition, bool> fixed_wire_sizes;
+    std::unordered_map<Definition, bool> zero_wire_sizes;
+    std::unordered_map<Definition, bool> trivial_views;
+    std::unordered_map<Definition, std::size_t> fixed_depths;
+    std::unordered_map<Definition, std::size_t> fixed_elements;
   };
 
   std::size_t TypeAlignment(Type type, std::string_view map_kind) const {
@@ -1534,18 +1539,143 @@ class Generator {
     return std::format("Codec<std::remove_cvref_t<decltype({})>>", access);
   }
 
+  static std::uint32_t AddSaturating(std::uint32_t a, std::uint32_t b) {
+    constexpr auto kMax = std::numeric_limits<std::uint32_t>::max();
+    if (b > kMax - a) {
+      return kMax;
+    }
+    return a + b;
+  }
+
+  static std::uint32_t MultiplySaturating(std::uint32_t a, std::uint32_t b) {
+    constexpr auto kMax = std::numeric_limits<std::uint32_t>::max();
+    if (a == 0 || b == 0) {
+      return 0;
+    }
+    if (a > kMax / b) {
+      return kMax;
+    }
+    return a * b;
+  }
+
+  static std::uint32_t EnumWireSize(TypeKind base) {
+    switch (base) {
+      case TypeKind::kByte:
+      case TypeKind::kInt8:
+        return 1;
+      case TypeKind::kInt16:
+      case TypeKind::kUint16:
+        return 2;
+      case TypeKind::kInt32:
+      case TypeKind::kUint32:
+        return 4;
+      case TypeKind::kInt64:
+      case TypeKind::kUint64:
+        return 8;
+      default:
+        return 0;
+    }
+  }
+
+  std::uint32_t MinimumWireSize(
+      Type type, std::set<Definition>& active) const {
+    switch (descriptor::Kind(type)) {
+      case TypeKind::kBool:
+      case TypeKind::kByte:
+      case TypeKind::kInt8:
+        return 1;
+      case TypeKind::kInt16:
+      case TypeKind::kUint16:
+      case TypeKind::kFloat16:
+      case TypeKind::kBfloat16:
+        return 2;
+      case TypeKind::kInt32:
+      case TypeKind::kUint32:
+      case TypeKind::kFloat32:
+        return 4;
+      case TypeKind::kInt64:
+      case TypeKind::kUint64:
+      case TypeKind::kFloat64:
+        return 8;
+      case TypeKind::kInt128:
+      case TypeKind::kUint128:
+      case TypeKind::kUuid:
+      case TypeKind::kTimestamp:
+        return 16;
+      case TypeKind::kDuration:
+        return 12;
+      case TypeKind::kString:
+        return 5;
+      case TypeKind::kArray:
+      case TypeKind::kMap:
+        return 4;
+      case TypeKind::kFixedArray: {
+        const auto count = type->fixed_array_size.value_or(0);
+        if (count == 0) {
+          return 0;
+        }
+        return MultiplySaturating(
+            count, MinimumWireSize(descriptor::Element(type), active));
+      }
+      case TypeKind::kDefined: {
+        const auto target =
+            definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
+                .definition;
+        return MinimumWireSize(target, active);
+      }
+      default:
+        return 0;
+    }
+  }
+
+  std::uint32_t MinimumWireSize(
+      Definition definition, std::set<Definition>& active) const {
+    auto& cache = layouts_.min_sizes;
+    if (const auto found = cache.find(definition); found != cache.end()) {
+      return found->second;
+    }
+    const auto kind = descriptor::Kind(definition);
+    std::uint32_t minimum = 0;
+    if (kind == DefinitionKind::kEnum) {
+      minimum = EnumWireSize(descriptor::BaseType(definition));
+    } else if (kind == DefinitionKind::kMessage ||
+               kind == DefinitionKind::kUnion) {
+      minimum = 5;
+    } else if (kind == DefinitionKind::kStruct) {
+      if (!active.insert(definition).second) {
+        return 0;
+      }
+      for (Field field : WireFields(definition)) {
+        minimum = AddSaturating(
+            minimum, MinimumWireSize(descriptor::Pointer(field->type), active));
+      }
+      active.erase(definition);
+    }
+    cache.emplace(definition, minimum);
+    return minimum;
+  }
+
+  std::uint32_t MinimumWireSize(Definition definition) const {
+    std::set<Definition> active;
+    return MinimumWireSize(definition, active);
+  }
+
   void EmitCodecDeclaration(
       Output& out, Definition definition, bool borrowed) const {
     const auto type = QualifiedType(definition, borrowed);
-    std::uint32_t minimum = descriptor::FixedSize(definition);
-    if (IsMessage(definition) ||
-        descriptor::Kind(definition) == DefinitionKind::kUnion) {
-      minimum = 5;
-    }
+    const std::uint32_t minimum = MinimumWireSize(definition);
+    const bool fixed = HasFixedWireSize(definition);
     out.Line("template <>");
     out.Struct(std::format("Codec<{}>", type), [&] {
       out.Line("static constexpr bool kRecord = true;");
+      out.Line("static constexpr bool kFixed = {};", fixed);
       out.Line("static constexpr std::size_t kMinSize = {};", minimum);
+      if (fixed) {
+        out.Line("static constexpr std::size_t kFixedDepth = {};",
+            FixedDepth(definition));
+        out.Line("static constexpr std::size_t kFixedElements = {};",
+            FixedElements(definition));
+      }
       if (definition->view_index_id) {
         const auto [low, high] = std::bit_cast<std::array<std::uint64_t, 2>>(
             *definition->view_index_id);
@@ -1554,7 +1684,6 @@ class Generator {
             "UINT64_C({:#018x}), UINT64_C({:#018x}));",
             low,
             high);
-        const bool fixed = HasFixedWireSize(definition);
         out.Line("static constexpr bool kViewIndexFixed = {};", fixed);
       }
       if (ScalarRecord(definition)) {
@@ -1630,25 +1759,52 @@ class Generator {
   void EmitSize(Output& out, Definition definition, bool borrowed) const {
     const auto type = QualifiedType(definition, borrowed);
     const auto fields = WireFields(definition);
+    const bool fixed = HasFixedWireSize(definition);
     out.Function(
            "inline Result<std::size_t> Codec<{}>::Size({}, "
            "internal::Traversal& context)",
            type,
-           Parameter(std::format("const {}&", type), "value", !fields.empty()))
+           Parameter(std::format("const {}&", type),
+               "value",
+               !fixed && !fields.empty()))
         .Body([&] {
+          if (fixed) {
+            out.Line(
+                "auto accounted = internal::AccountFixed<{}, {}>(context);",
+                FixedDepth(definition),
+                FixedElements(definition));
+            CheckResult(out, "accounted");
+            out.Return("kMinSize");
+            return;
+          }
           Enter(out);
-          out.Line("std::size_t size = 0;");
           if (IsMessage(definition)) {
+            if (fields.empty()) {
+              out.Return("MessageSize(0, {})");
+              return;
+            }
+            out.Line("std::size_t size = 0;");
             out.Line("std::array<std::uint8_t, {}> tags{{}};", fields.size());
             out.Line("std::size_t count = 0;");
+            std::size_t index = 0;
+            for (Field field : fields) {
+              const auto result = std::format("field_size{}", index++);
+              out.Line(
+                  "auto {} = internal::SizeMessageField({}, {}, size, "
+                  "tags.data(), count, context);",
+                  result,
+                  field->index.value_or(0),
+                  Access(definition, field, borrowed));
+              CheckResult(out, result);
+            }
+            out.Return("MessageSize(size, std::span(tags).first(count))");
+            return;
           }
+          out.Line("std::size_t size = 0;");
           PresentFields(out,
               definition,
               borrowed,
-              [&](Field field, const std::string& access, std::size_t index) {
-                if (IsMessage(definition)) {
-                  out.Line("tags[count++] = {};", field->index.value_or(0));
-                }
+              [&](Field, const std::string& access, std::size_t index) {
                 const auto field_size = std::format("field_size{}", index);
                 const auto total = std::format("total{}", index);
                 out.Line("auto {} = {}::Size({}, context);",
@@ -1662,16 +1818,12 @@ class Generator {
                 CheckResult(out, total);
                 out.Line("size = *{};", total);
               });
-          if (IsMessage(definition)) {
-            out.Return("MessageSize(size, std::span(tags).first(count))");
-          } else {
-            out.Return("size");
-          }
+          out.Return("size");
         });
     out.Line();
   }
 
-  bool ScalarWireType(Type type) const {
+  bool FixedScalarFieldType(Type type) const {
     const auto kind = descriptor::Kind(type);
     if (kind == TypeKind::kDefined) {
       const auto definition =
@@ -1679,19 +1831,25 @@ class Generator {
               .definition;
       return descriptor::Kind(definition) == DefinitionKind::kEnum;
     }
-    return kind >= TypeKind::kBool && kind <= TypeKind::kBfloat16;
+    if (kind == TypeKind::kFixedArray) {
+      return FixedScalarFieldType(descriptor::Element(type));
+    }
+    return (kind >= TypeKind::kBool && kind <= TypeKind::kBfloat16) ||
+           kind == TypeKind::kUuid || kind == TypeKind::kTimestamp ||
+           kind == TypeKind::kDuration;
   }
 
   static constexpr std::size_t kMaxScalarRun = 128;
 
   bool ScalarRecord(Definition definition) const {
-    if (descriptor::Kind(definition) != DefinitionKind::kStruct) {
+    if (descriptor::Kind(definition) != DefinitionKind::kStruct ||
+        descriptor::FixedSize(definition) == 0) {
       return false;
     }
     const auto fields = WireFields(definition);
-    return fields.size() > 1 && fields.size() <= kMaxScalarRun &&
+    return !fields.empty() && fields.size() <= kMaxScalarRun &&
            std::ranges::all_of(fields, [&](Field field) {
-             return ScalarWireType(descriptor::Pointer(field->type));
+             return FixedScalarFieldType(descriptor::Pointer(field->type));
            });
   }
 
@@ -1718,6 +1876,16 @@ class Generator {
               "writer.TryWriteScalarRecords<kMinSize>(values, "
               "ScalarFields<const {}>)", type);
         });
+    if (!borrowed) {
+      out.Line();
+      out.Function("static bool TryDecodeRange(Reader& reader, "
+                   "{}* values, std::size_t count) noexcept", type)
+          .Body([&] {
+            out.Return(
+                "reader.TryReadScalarRecords<kMinSize>(values, count, "
+                "ScalarFields<{}>)", type);
+          });
+    }
   }
 
   void EmitStructCodecFields(
@@ -1739,11 +1907,28 @@ class Generator {
       auto end = first;
       while (end < fields.size() &&
              end - first < kMaxScalarRun &&
-             ScalarWireType(descriptor::Pointer(fields[end]->type))) {
+             FixedScalarFieldType(descriptor::Pointer(fields[end]->type))) {
         ++end;
       }
       const auto result = std::format("result{}", first);
       if (end - first > 1) {
+        std::size_t run_depth = 0;
+        std::size_t run_elements = 0;
+        for (auto field = first; field < end; ++field) {
+          const Type type = descriptor::Pointer(fields[field]->type);
+          run_depth = std::max(run_depth, FixedDepth(type));
+          run_elements = ::bebop::internal::AddSaturating(
+              run_elements, FixedElements(type));
+        }
+        if (run_depth != 0 || run_elements != 0) {
+          const auto accounted = std::format("accounted{}", first);
+          out.Line(
+              "auto {} = internal::AccountFixed<{}, {}>(context);",
+              accounted,
+              run_depth,
+              run_elements);
+          CheckResult(out, accounted);
+        }
         std::string arguments = Access(definition, fields[first], borrowed);
         for (auto field = first + 1; field < end; ++field) {
           arguments += ", ";
@@ -1782,6 +1967,15 @@ class Generator {
            Parameter("Writer&", "writer", writer_used),
            Parameter(std::format("const {}&", type), "value", !fields.empty()))
         .Body([&] {
+          if (!IsMessage(definition) && ScalarRecord(definition)) {
+            out.Line(
+                "auto accounted = internal::AccountFixed<{}, {}>(context);",
+                FixedDepth(definition),
+                FixedElements(definition));
+            CheckResult(out, "accounted");
+            EmitStructCodecFields(out, definition, borrowed, false);
+            return;
+          }
           Enter(out);
           if (!IsMessage(definition)) {
             EmitStructCodecFields(out, definition, borrowed, false);
@@ -1790,28 +1984,24 @@ class Generator {
           out.Line("const std::size_t start = writer.position();");
           out.Line("auto prefix = writer.Write(std::uint32_t{0});");
           CheckResult(out, "prefix");
+          if (fields.empty()) {
+            out.Return("FinishMessage(writer, start, {}, {})");
+            return;
+          }
           out.Line("std::array<std::uint8_t, {}> tags{{}};", fields.size());
           out.Line("std::array<std::uint32_t, {}> offsets{{}};", fields.size());
           out.Line("std::size_t count = 0;");
-          PresentFields(out,
-              definition,
-              borrowed,
-              [&](Field field, const std::string& access, std::size_t index) {
-                out.Line("const std::size_t offset = writer.position() - start - 4;");
-                out.If("offset > std::numeric_limits<std::uint32_t>::max()", [&] {
-                  out.Return(
-                      "std::unexpected(Error{ErrorCode::kOverflow, "
-                      "writer.position()})");
-                });
-                out.Line("tags[count] = {};", field->index.value_or(0));
-                out.Line("offsets[count++] = static_cast<std::uint32_t>(offset);");
-                const auto result = std::format("result{}", index);
-                out.Line("auto {} = {}::Encode(writer, {}, context);",
-                    result,
-                    FieldCodec(access),
-                    access);
-                CheckResult(out, result);
-              });
+          std::size_t index = 0;
+          for (Field field : fields) {
+            const auto result = std::format("result{}", index++);
+            out.Line(
+                "auto {} = internal::EncodeMessageField(writer, start, {}, {}, "
+                "tags.data(), offsets.data(), count, context);",
+                result,
+                field->index.value_or(0),
+                Access(definition, field, borrowed));
+            CheckResult(out, result);
+          }
           out.Return(
               "FinishMessage(writer, start, std::span(tags).first(count), "
               "std::span(offsets).first(count))");
@@ -1830,49 +2020,37 @@ class Generator {
            Parameter("Reader&", "reader", reader_used),
            Parameter(type + '&', "value", !Fields(definition).empty()))
         .Body([&] {
+          if (!IsMessage(definition) && ScalarRecord(definition)) {
+            ClearDeprecatedFields(out, definition);
+            out.Line(
+                "auto accounted = internal::AccountFixed<{}, {}>(context);",
+                FixedDepth(definition),
+                FixedElements(definition));
+            CheckResult(out, "accounted");
+            EmitStructCodecFields(out, definition, false, true);
+            return;
+          }
           Enter(out);
           ClearDeprecatedFields(out, definition);
           if (!IsMessage(definition)) {
             EmitStructCodecFields(out, definition, false, true);
             return;
           }
-          out.Line("const auto bytes = reader.remaining_bytes();");
-          out.Line("const std::size_t start = reader.absolute_position();");
-          out.Line("auto length = reader.Read<std::uint32_t>();");
-          CheckResult(out, "length");
-          out.Line("auto body = reader.ReadBytes(*length);");
-          CheckResult(out, "body");
-          out.Line(
-              "auto index = MessageIndex::Parse(bytes.first(4 + "
-              "static_cast<std::size_t>(*length)));");
-          out.If("!index", [&] {
-            out.Line("Error error = index.error();");
-            out.Line("error.offset += start;");
-            out.Return("std::unexpected(error)");
-          });
+          if (!fields.empty()) {
+            out.Line("const std::size_t start = reader.absolute_position();");
+          }
+          out.Line("auto index = internal::ReadMessageIndex(reader);");
+          CheckResult(out, "index");
           std::size_t index = 0;
           for (Field field : fields) {
-            const auto access = Access(definition, field, false);
             const auto result = std::format("result{}", index++);
-            out.Line("{}.reset();", access);
-            out.If(std::format("auto field = index->Field({})",
-                       field->index.value_or(0)),
-                [&] {
-                  out.Line(
-                      "Reader field_reader(*field, start + "
-                      "static_cast<std::size_t>(field->data() - "
-                      "bytes.data()));");
-                  out.Line("{}.emplace();", access);
-                  const auto target = '*' + access;
-                  out.Line("auto {} = {}::Decode(field_reader, {}, context);",
-                      result, FieldCodec(target), target);
-                  CheckResult(out, result);
-                  out.If("field_reader.remaining() != 0", [&] {
-                    out.Return(
-                        "std::unexpected(Error{ErrorCode::kTrailingData, "
-                        "field_reader.absolute_position()})");
-                  });
-                });
+            out.Line(
+                "auto {} = internal::DecodeMessageField(*index, start, {}, {}, "
+                "context);",
+                result,
+                field->index.value_or(0),
+                Access(definition, field, false));
+            CheckResult(out, result);
           }
           out.Return("{}");
         });
@@ -2173,16 +2351,24 @@ class Generator {
   bool HasZeroWireSize(Type type) const {
     switch (descriptor::Kind(type)) {
       case TypeKind::kFixedArray:
-        return HasZeroWireSize(descriptor::Element(type));
+        return type->fixed_array_size.value_or(0) == 0 ||
+               HasZeroWireSize(descriptor::Element(type));
       case TypeKind::kDefined: {
         const auto definition =
             definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
                 .definition;
-        return descriptor::Kind(definition) == DefinitionKind::kStruct &&
-               descriptor::FixedSize(definition) == 0 &&
-               std::ranges::all_of(Fields(definition), [this](Field field) {
-                 return HasZeroWireSize(descriptor::Pointer(field->type));
-               });
+        auto& cache = layouts_.zero_wire_sizes;
+        if (const auto found = cache.find(definition); found != cache.end()) {
+          return found->second;
+        }
+        const bool zero =
+            descriptor::Kind(definition) == DefinitionKind::kStruct &&
+            descriptor::FixedSize(definition) == 0 &&
+            std::ranges::all_of(Fields(definition), [this](Field field) {
+              return HasZeroWireSize(descriptor::Pointer(field->type));
+            });
+        cache.emplace(definition, zero);
+        return zero;
       }
       default:
         return false;
@@ -2190,11 +2376,132 @@ class Generator {
   }
 
   bool HasFixedWireSize(Definition definition) const {
-    return descriptor::Kind(definition) == DefinitionKind::kStruct &&
-           (descriptor::FixedSize(definition) != 0 ||
-               std::ranges::all_of(Fields(definition), [this](Field field) {
-                 return HasZeroWireSize(descriptor::Pointer(field->type));
-               }));
+    auto& cache = layouts_.fixed_wire_sizes;
+    if (const auto found = cache.find(definition); found != cache.end()) {
+      return found->second;
+    }
+    const bool fixed =
+        descriptor::Kind(definition) == DefinitionKind::kStruct &&
+        (descriptor::FixedSize(definition) != 0 ||
+            std::ranges::all_of(Fields(definition), [this](Field field) {
+              return HasZeroWireSize(descriptor::Pointer(field->type));
+            }));
+    cache.emplace(definition, fixed);
+    return fixed;
+  }
+
+  bool TrivialViewType(Type type) const {
+    const auto kind = descriptor::Kind(type);
+    if ((kind >= TypeKind::kBool && kind <= TypeKind::kBfloat16) ||
+        kind == TypeKind::kUuid || kind == TypeKind::kTimestamp ||
+        kind == TypeKind::kDuration) {
+      return true;
+    }
+    if (kind == TypeKind::kFixedArray) {
+      return type->fixed_array_size.value_or(0) == 0 ||
+             TrivialViewType(descriptor::Element(type));
+    }
+    if (kind == TypeKind::kDefined) {
+      const auto target =
+          definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
+              .definition;
+      if (descriptor::Kind(target) == DefinitionKind::kEnum) {
+        return true;
+      }
+      return TrivialViewRecord(target);
+    }
+    return false;
+  }
+
+  std::size_t FixedDepth(Type type) const {
+    const auto kind = descriptor::Kind(type);
+    if (kind == TypeKind::kFixedArray) {
+      const auto count = type->fixed_array_size.value_or(0);
+      if (count == 0) {
+        return 1;
+      }
+      return 1 + FixedDepth(descriptor::Element(type));
+    }
+    if (kind == TypeKind::kDefined) {
+      const auto target =
+          definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
+              .definition;
+      if (descriptor::Kind(target) == DefinitionKind::kEnum) {
+        return 0;
+      }
+      return FixedDepth(target);
+    }
+    return 0;
+  }
+
+  std::size_t FixedDepth(Definition definition) const {
+    auto& cache = layouts_.fixed_depths;
+    if (const auto found = cache.find(definition); found != cache.end()) {
+      return found->second;
+    }
+    std::size_t depth = 0;
+    if (HasFixedWireSize(definition)) {
+      std::size_t child = 0;
+      for (Field field : WireFields(definition)) {
+        child = std::max(child, FixedDepth(descriptor::Pointer(field->type)));
+      }
+      depth = 1 + child;
+    }
+    cache.emplace(definition, depth);
+    return depth;
+  }
+
+  std::size_t FixedElements(Type type) const {
+    const auto kind = descriptor::Kind(type);
+    if (kind == TypeKind::kFixedArray) {
+      const auto count =
+          static_cast<std::size_t>(type->fixed_array_size.value_or(0));
+      if (count == 0) {
+        return 0;
+      }
+      return ::bebop::internal::FixedArrayElements(
+          count, FixedElements(descriptor::Element(type)));
+    }
+    if (kind == TypeKind::kDefined) {
+      const auto target =
+          definitions_.at(Text(descriptor::TextValue(type->defined_fqn)))
+              .definition;
+      if (descriptor::Kind(target) == DefinitionKind::kEnum) {
+        return 0;
+      }
+      return FixedElements(target);
+    }
+    return 0;
+  }
+
+  std::size_t FixedElements(Definition definition) const {
+    auto& cache = layouts_.fixed_elements;
+    if (const auto found = cache.find(definition); found != cache.end()) {
+      return found->second;
+    }
+    std::size_t total = 0;
+    if (HasFixedWireSize(definition)) {
+      for (Field field : WireFields(definition)) {
+        total = ::bebop::internal::AddSaturating(
+            total, FixedElements(descriptor::Pointer(field->type)));
+      }
+    }
+    cache.emplace(definition, total);
+    return total;
+  }
+
+  bool TrivialViewRecord(Definition definition) const {
+    auto& cache = layouts_.trivial_views;
+    if (const auto found = cache.find(definition); found != cache.end()) {
+      return found->second;
+    }
+    const bool trivial =
+        HasFixedWireSize(definition) &&
+        std::ranges::all_of(Fields(definition), [this](Field field) {
+          return TrivialViewType(descriptor::Pointer(field->type));
+        });
+    cache.emplace(definition, trivial);
+    return trivial;
   }
 
   bool VariableWireType(Type type) const {
@@ -2271,6 +2578,17 @@ class Generator {
     return NeedsViewIndex(definition, visited);
   }
 
+  static std::string ViewTypeName(std::string name) {
+    if (name == "Parse" || name == "encoded" || name == "Index" ||
+        name == "encoded_" || name == "index_" || name == "view_index_") {
+      while (!name.empty() && name.back() == '_') {
+        name.pop_back();
+      }
+      name += "Type";
+    }
+    return name;
+  }
+
   std::string ViewFieldName(Field field) const {
     auto name = FieldName(field);
     if (name == "Parse" || name == "encoded" || name == "Index" ||
@@ -2335,12 +2653,21 @@ class Generator {
       const auto& owner = Qualified(definition);
       out.Line("template <>");
       out.Struct(std::format("ViewTraits<{}>", owner), [&] {
+        const bool fixed = HasFixedWireSize(definition);
         out.Line("using Type = {};", QualifiedView(definition));
+        out.Line("static constexpr bool kFixed = {};", fixed);
         out.Line("static constexpr std::size_t kFixedSize = {};",
             descriptor::FixedSize(definition));
         out.Line("static constexpr std::size_t kMinSize = Codec<{}>::kMinSize;",
             owner);
-        out.Line("static constexpr bool kTrivial = false;");
+        out.Line("static constexpr bool kTrivial = {};",
+            TrivialViewRecord(definition));
+        if (fixed) {
+          out.Line("static constexpr std::size_t kFixedDepth = {};",
+              FixedDepth(definition));
+          out.Line("static constexpr std::size_t kFixedElements = {};",
+              FixedElements(definition));
+        }
         out.Declaration(
             "static Result<Type> Read(Reader& reader, Traversal& context) "
             "noexcept");
@@ -2365,14 +2692,29 @@ class Generator {
         out.Documentation(descriptor::TextValue(definition->documentation));
         out.Class(DeprecationPrefix(DeprecatedUsage(definition)) + name, [&] {
           out.Access("public:");
+          std::set<std::string> names{name,
+              "Parse",
+              "encoded",
+              "Index",
+              "encoded_",
+              "index_",
+              "view_index_"};
+          if (is_union) {
+            names.insert({"Variant", "Kind", "value", "kind"});
+          }
           for (const auto& child : descriptor::Items(definition->nested)) {
             if (is_union) {
               break;
             }
             const Definition nested = std::addressof(child);
             if (IsRecord(nested)) {
+              const auto nested_name = ViewTypeName(DefinitionName(nested));
+              if (!names.insert(nested_name).second) {
+                throw std::runtime_error(
+                    "C++ view nested type collision: " + nested_name);
+              }
               out.Line("using {}{} = {};",
-                  DefinitionName(nested),
+                  nested_name,
                   DeprecationSuffix(DeprecatedUsage(nested)),
                   QualifiedView(nested));
             }
@@ -2405,7 +2747,11 @@ class Generator {
                 ++i) {
               const auto* branch =
                   std::addressof(descriptor::Branches(definition)[i]);
-              const auto branch_name = BranchName(branch);
+              const auto branch_name = ViewTypeName(BranchName(branch));
+              if (!names.insert(branch_name).second) {
+                throw std::runtime_error(
+                    "C++ view union branch collision: " + branch_name);
+              }
               out.Line("using {}{} = {};",
                   branch_name,
                   DeprecationSuffix(DeprecatedUsage(branch)),
@@ -2418,7 +2764,6 @@ class Generator {
             out.Declaration("Variant value() const noexcept");
             out.Declaration("std::optional<Kind> kind() const noexcept");
           } else {
-            std::set<std::string> names;
             for (Field field : Fields(definition)) {
               const auto field_name = ViewFieldName(field);
               if (!names.insert(field_name).second) {
@@ -2475,7 +2820,7 @@ class Generator {
               "ViewIndexRef index) noexcept");
           out.Declaration(
               "static Result<void> Push(IndexTraversal& machine, "
-              "Reader& reader, std::size_t node)");
+              "Reader& reader, IndexLink link)");
         } else {
           out.Line("using Type = {};", QualifiedView(definition));
         }
@@ -2529,11 +2874,11 @@ class Generator {
         const auto owner = Qualified(definition);
         out.Function(
                "inline Result<void> IndexTraits<{}>::Push(IndexTraversal& "
-               "machine, Reader& reader, std::size_t node)",
+               "machine, Reader& reader, IndexLink link)",
                owner)
             .Body([&] {
               out.Return(
-                  "machine.stack.Push<RecordIndexFrame<{}>>(reader, node)",
+                  "machine.stack.Push<RecordIndexFrame<{}>>(reader, link)",
                   owner);
             });
         out.Function(
@@ -2591,13 +2936,17 @@ class Generator {
                 "Type(encoded.first(encoded.size() - reader.remaining()))");
             return;
           }
-          Enter(out);
-          if (ScalarRecord(definition)) {
+          if (TrivialViewRecord(definition)) {
+            out.Line(
+                "auto accounted = AccountFixed<kFixedDepth, kFixedElements>("
+                "context);");
+            CheckResult(out, "accounted");
             out.Line("auto encoded = reader.ReadBytes(kFixedSize);");
             CheckResult(out, "encoded");
             out.Return("Type(*encoded)");
             return;
           }
+          Enter(out);
           out.Line("const auto encoded = reader.remaining_bytes();");
           std::size_t index = 0;
           for (Field field : Fields(definition)) {
@@ -2630,37 +2979,22 @@ class Generator {
             return;
           }
           Enter(out);
-          out.Line("const auto encoded = reader.remaining_bytes();");
-          out.Line("const std::size_t start = reader.absolute_position();");
-          out.Line("auto length = reader.Read<std::uint32_t>();");
-          CheckResult(out, "length");
-          out.Line("auto message_bytes = reader.ReadBytes(*length);");
-          CheckResult(out, "message_bytes");
-          out.Line(
-              "auto index = MessageIndex::Parse(encoded.first(4 + "
-              "static_cast<std::size_t>(*length)));");
-          out.If("!index", [&] {
-            out.Line("Error error = index.error();");
-            out.Line("error.offset += start;");
-            out.Return("std::unexpected(error)");
-          });
-          for (Field field : WireFields(definition)) {
-            out.If(std::format("auto field_bytes = index->Field({})",
-                       field->index.value_or(0)),
-                [&] {
-                  out.Line(
-                      "Reader field_reader(*field_bytes, start + "
-                      "static_cast<std::size_t>(field_bytes->data() - "
-                      "encoded.data()));");
-                  out.Line("auto field = {}::Read(field_reader, context);",
-                      FieldViewTraits(field));
-                  CheckResult(out, "field");
-                  out.If("field_reader.remaining() != 0", [&] {
-                    out.Return(
-                        "std::unexpected(Error{ErrorCode::kTrailingData, "
-                        "field_reader.absolute_position()})");
-                  });
-                });
+          const auto fields = WireFields(definition);
+          if (!fields.empty()) {
+            out.Line("const std::size_t start = reader.absolute_position();");
+          }
+          out.Line("auto index = ReadMessageIndex(reader);");
+          CheckResult(out, "index");
+          std::size_t index = 0;
+          for (Field field : fields) {
+            const auto result = std::format("field{}", index++);
+            out.Line(
+                "auto {} = ValidateMessageField<{}>(*index, start, {}, "
+                "context);",
+                result,
+                TypeName(descriptor::Pointer(field->type), MapKind(field)),
+                field->index.value_or(0));
+            CheckResult(out, result);
           }
           out.Return("Type(*index)");
         });
@@ -2776,8 +3110,7 @@ class Generator {
                 "const auto length = "
                 "ViewTraits<std::uint32_t>::ReadTrusted(reader);");
             out.Line("AdvanceTrusted(reader, length);");
-          } else if (descriptor::FixedSize(definition) != 0 ||
-                     Fields(definition).empty()) {
+          } else if (HasFixedWireSize(definition)) {
             out.Line("AdvanceTrusted(reader, {});",
                 descriptor::FixedSize(definition));
           } else {
@@ -3457,15 +3790,49 @@ class Generator {
         ";");
   }
 
+  bool SharesReflectionFields(
+      Definition definition, ReflectionTarget target) const {
+    if (target == ReflectionTarget::kRecord) {
+      return false;
+    }
+    if (target == ReflectionTarget::kRef) {
+      return true;
+    }
+    return std::ranges::all_of(Fields(definition), [this](Field field) {
+      return ViewFieldName(field) == FieldName(field);
+    });
+  }
+
+  bool SharesReflectionBranches(
+      Definition definition, ReflectionTarget target) const {
+    if (target == ReflectionTarget::kRecord) {
+      return false;
+    }
+    if (target == ReflectionTarget::kRef) {
+      return true;
+    }
+    for (const auto& branch : descriptor::Branches(definition)) {
+      const auto name = BranchName(std::addressof(branch));
+      if (ViewTypeName(name) != name) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   void EmitReflectionDeclaration(
       Output& out, Definition definition, ReflectionTarget target) const {
     const auto type = ReflectionType(definition, target);
+    const auto owner = QualifiedType(definition, false);
     const auto kind = descriptor::Kind(definition);
+    const bool primary = target == ReflectionTarget::kRecord;
     out.Line("template <>");
     out.Struct(std::format("Traits<{}>", type), [&] {
       out.Declaration("static const Definition kDefinition");
-      EmitReflectionDecorators(
-          out, "kDefinition", descriptor::Items(definition->decorators));
+      if (primary) {
+        EmitReflectionDecorators(
+            out, "kDefinition", descriptor::Items(definition->decorators));
+      }
       if (kind == DefinitionKind::kEnum) {
         const auto count = descriptor::Members(definition).size();
         for (std::uint32_t index = 0; index < count; ++index) {
@@ -3493,25 +3860,46 @@ class Generator {
             ";");
       } else if (kind == DefinitionKind::kUnion) {
         const auto count = descriptor::Branches(definition).size();
-        for (std::uint32_t index = 0; index < count; ++index) {
-          const auto* branch =
-              std::addressof(descriptor::Branches(definition)[index]);
-          EmitReflectionDecorators(out,
-              "kBranch" + std::to_string(index),
-              descriptor::Items(branch->decorators));
+        if (primary) {
+          for (std::uint32_t index = 0; index < count; ++index) {
+            const auto* branch =
+                std::addressof(descriptor::Branches(definition)[index]);
+            EmitReflectionDecorators(out,
+                "kBranch" + std::to_string(index),
+                descriptor::Items(branch->decorators));
+          }
         }
-        out.Declaration("static const std::array<Branch, {}> kBranches", count);
+        if (SharesReflectionBranches(definition, target)) {
+          out.Line(
+              "static constexpr const std::array<Branch, {}>& kBranches = "
+              "Traits<{}>::kBranches;",
+              count,
+              owner);
+        } else {
+          out.Declaration(
+              "static const std::array<Branch, {}> kBranches", count);
+        }
         out.Line("static constexpr auto kValue = &{}::value;", type);
       } else {
         const auto fields = Fields(definition);
-        for (std::size_t index = 0; index < fields.size(); ++index) {
-          const auto field = fields[index];
-          EmitReflectionDecorators(out,
-              "kField" + std::to_string(index),
-              descriptor::Items(field->decorators));
+        if (primary) {
+          for (std::size_t index = 0; index < fields.size(); ++index) {
+            const auto field = fields[index];
+            EmitReflectionDecorators(out,
+                "kField" + std::to_string(index),
+                descriptor::Items(field->decorators));
+          }
         }
-        out.Declaration(
-            "static const std::array<Field, {}> kFieldData", fields.size());
+        if (SharesReflectionFields(definition, target)) {
+          out.Line(
+              "static constexpr const std::array<Field, {}>& kFieldData = "
+              "Traits<{}>::kFieldData;",
+              fields.size(),
+              owner);
+        } else {
+          out.Declaration(
+              "static const std::array<Field, {}> kFieldData", fields.size());
+        }
         out.Block(
             "static constexpr auto kFields = std::tuple",
             [&] {
@@ -3533,16 +3921,18 @@ class Generator {
             },
             ";");
       }
-      std::size_t nested = 0;
-      for (const auto& value : descriptor::Items(definition->nested)) {
-        const auto child = std::addressof(value);
-        if (IsRecord(child) ||
-            descriptor::Kind(child) == DefinitionKind::kEnum) {
-          ++nested;
+      if (primary) {
+        std::size_t nested = 0;
+        for (const auto& value : descriptor::Items(definition->nested)) {
+          const auto child = std::addressof(value);
+          if (IsRecord(child) ||
+              descriptor::Kind(child) == DefinitionKind::kEnum) {
+            ++nested;
+          }
         }
+        out.Declaration(
+            "static const std::array<const Definition*, {}> kNested", nested);
       }
-      out.Declaration(
-          "static const std::array<const Definition*, {}> kNested", nested);
     });
     out.Line();
   }
@@ -3552,6 +3942,7 @@ class Generator {
     const auto type = ReflectionType(definition, target);
     const auto kind = descriptor::Kind(definition);
     const auto owner = QualifiedType(definition, false);
+    const bool primary = target == ReflectionTarget::kRecord;
     if (kind == DefinitionKind::kEnum) {
       const auto count = descriptor::Members(definition).size();
       out.Block(
@@ -3576,79 +3967,93 @@ class Generator {
           },
           ";");
     } else if (kind == DefinitionKind::kUnion) {
-      const auto count = descriptor::Branches(definition).size();
-      out.Block(
-          std::format(
-              "inline constexpr std::array<Branch, {}> Traits<{}>::kBranches",
-              count,
-              type),
-          [&] {
-            for (std::uint32_t index = 0; index < count; ++index) {
-              const auto* branch =
-                  std::addressof(descriptor::Branches(definition)[index]);
-              std::string name = Text(descriptor::TextValue(branch->name));
-              if (name.empty()) {
-                name = Text(descriptor::TextValue(
-                    (BranchInfo(branch).definition)->name));
+      if (!SharesReflectionBranches(definition, target)) {
+        const auto count = descriptor::Branches(definition).size();
+        out.Block(
+            std::format(
+                "inline constexpr std::array<Branch, {}> Traits<{}>::kBranches",
+                count,
+                type),
+            [&] {
+              for (std::uint32_t index = 0; index < count; ++index) {
+                const auto* branch =
+                    std::addressof(descriptor::Branches(definition)[index]);
+                std::string name = Text(descriptor::TextValue(branch->name));
+                if (name.empty()) {
+                  name = Text(descriptor::TextValue(
+                      (BranchInfo(branch).definition)->name));
+                }
+                auto cpp_name = BranchName(branch);
+                if (target == ReflectionTarget::kView) {
+                  cpp_name = ViewTypeName(cpp_name);
+                }
+                out.Line(
+                    "Branch{{{}, {}, {}, &TypeOf<{}>(), {}, "
+                    "Traits<{}>::kBranch{}Decorators}},",
+                    ViewLiteral(name),
+                    ViewLiteral(cpp_name),
+                    ViewLiteral(
+                        Text(descriptor::TextValue(branch->documentation))),
+                    QualifiedType(BranchInfo(branch).definition, false),
+                    branch->discriminator.value_or(0),
+                    owner,
+                    index);
               }
-              out.Line(
-                  "Branch{{{}, {}, {}, &TypeOf<{}>(), {}, "
-                  "kBranch{}Decorators}},",
-                  ViewLiteral(name),
-                  ViewLiteral(BranchName(branch)),
-                  ViewLiteral(
-                      Text(descriptor::TextValue(branch->documentation))),
-                  QualifiedType(BranchInfo(branch).definition, false),
-                  branch->discriminator.value_or(0),
-                  index);
-            }
-          },
-          ";");
+            },
+            ";");
+      }
     } else {
-      const auto fields = Fields(definition);
-      out.Block(
-          std::format(
-              "inline constexpr std::array<Field, {}> Traits<{}>::kFieldData",
-              fields.size(),
-              type),
-          [&] {
-            for (std::size_t index = 0; index < fields.size(); ++index) {
-              const auto field = fields[index];
-              auto name = FieldName(field);
-              if (target == ReflectionTarget::kView) {
-                name = ViewFieldName(field);
+      if (!SharesReflectionFields(definition, target)) {
+        const auto fields = Fields(definition);
+        out.Block(
+            std::format(
+                "inline constexpr std::array<Field, {}> Traits<{}>::kFieldData",
+                fields.size(),
+                type),
+            [&] {
+              for (std::size_t index = 0; index < fields.size(); ++index) {
+                const auto field = fields[index];
+                auto name = FieldName(field);
+                if (target == ReflectionTarget::kView) {
+                  name = ViewFieldName(field);
+                }
+                out.Line(
+                    "Field{{{}, {}, {}, &TypeOf<{}>(), {}, "
+                    "Traits<{}>::kField{}Decorators}},",
+                    ViewLiteral(Text(descriptor::TextValue(field->name))),
+                    ViewLiteral(name),
+                    ViewLiteral(
+                        Text(descriptor::TextValue(field->documentation))),
+                    TypeName(descriptor::Pointer(field->type), MapKind(field)),
+                    field->index.value_or(0),
+                    owner,
+                    index);
               }
-              out.Line(
-                  "Field{{{}, {}, {}, &TypeOf<{}>(), {}, kField{}Decorators}},",
-                  ViewLiteral(Text(descriptor::TextValue(field->name))),
-                  ViewLiteral(name),
-                  ViewLiteral(
-                      Text(descriptor::TextValue(field->documentation))),
-                  TypeName(descriptor::Pointer(field->type), MapKind(field)),
-                  field->index.value_or(0),
-                  index);
-            }
-          },
-          ";");
-    }
-    std::vector<Definition> nested;
-    for (const auto& value : descriptor::Items(definition->nested)) {
-      const auto child = std::addressof(value);
-      if (IsRecord(child) || descriptor::Kind(child) == DefinitionKind::kEnum) {
-        nested.push_back(child);
+            },
+            ";");
       }
     }
-    out.Block(
-        std::format("inline constexpr std::array<const Definition*, {}> "
-                    "Traits<{}>::kNested",
-            nested.size(),
-            type),
-        [&] {
-          for (Definition child : nested) {
-            out.Line("&Traits<{}>::kDefinition,", QualifiedType(child, false));
-          }
-        },
-        ";");
+    if (primary) {
+      std::vector<Definition> nested;
+      for (const auto& value : descriptor::Items(definition->nested)) {
+        const auto child = std::addressof(value);
+        if (IsRecord(child) ||
+            descriptor::Kind(child) == DefinitionKind::kEnum) {
+          nested.push_back(child);
+        }
+      }
+      out.Block(
+          std::format("inline constexpr std::array<const Definition*, {}> "
+                      "Traits<{}>::kNested",
+              nested.size(),
+              type),
+          [&] {
+            for (Definition child : nested) {
+              out.Line("&Traits<{}>::kDefinition,", QualifiedType(child, false));
+            }
+          },
+          ";");
+    }
     std::string kind_name;
     switch (kind) {
       case DefinitionKind::kEnum:
@@ -3720,8 +4125,8 @@ class Generator {
           if (kind == DefinitionKind::kUnion) {
             out.Line(".branches = kBranches,");
           }
-          out.Line(".nested = kNested,");
-          out.Line(".decorators = kDefinitionDecorators,");
+          out.Line(".nested = Traits<{}>::kNested,", owner);
+          out.Line(".decorators = Traits<{}>::kDefinitionDecorators,", owner);
         },
         ";");
     out.Line();
@@ -3882,7 +4287,11 @@ int Run() {
   std::vector<std::byte> traversal(128 * 1024);
   const bebop::DecodeOptions limits{
       .max_depth = 512, .traversal_scratch = traversal};
-  std::vector<std::byte> memory(input.size());
+  const std::size_t initial_capacity =
+      input.size() > std::numeric_limits<std::size_t>::max() / 4
+          ? input.size()
+          : std::max<std::size_t>(input.size() * 4, 64 * 1024);
+  std::vector<std::byte> memory(initial_capacity);
   auto request = [&] {
     for (;;) {
       bebop::Arena arena(memory);

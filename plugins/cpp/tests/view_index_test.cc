@@ -26,6 +26,24 @@ auto Bytes(Bebop_View view) {
   return std::as_bytes(std::span(view.data, view.length));
 }
 
+static_assert(
+    bebop::internal::IndexSequence<std::array<std::string_view, 0>>::kExtent ==
+    0);
+static_assert(bebop::internal::IndexFixed<std::array<std::string_view, 0>>());
+static_assert(
+    !bebop::internal::HasViewIndexBlock<std::array<std::string_view, 0>>());
+static_assert(bebop::Codec<std::array<std::string_view, 0>>::kFixed);
+static_assert(
+    bebop::internal::ViewTraits<std::array<std::string_view, 0>>::kFixed);
+static_assert(
+    !bebop::internal::IndexTraits<std::array<std::string_view, 0>>::kEnabled);
+static_assert(bebop::internal::IndexSequence<
+                  std::span<const std::string_view, 0>>::kExtent == 0);
+static_assert(
+    bebop::internal::IndexFixed<std::span<const std::string_view, 0>>());
+static_assert(!bebop::internal::HasViewIndexBlock<
+              std::vector<std::array<std::string_view, 0>>>());
+
 void CheckZeroWidthValues() {
   view_index_test::ZeroWidthValues source;
   ArenaFixture fixture;
@@ -44,6 +62,26 @@ void CheckZeroWidthValues() {
   Check(reader && reader->values().At(2).has_value(),
       "array of zero-width values");
   Check(reader->by_id().Find(13).has_value(), "map of zero-width values");
+
+  auto plain = view_index_test::ZeroWidthValuesView::Parse(bytes);
+  Check(plain && plain->values().At(2).has_value(), "plain zero-width array");
+  std::array<std::size_t, 64> local_words;
+  bebop::IndexBuffer local_buffer(local_words);
+  auto indexed = plain->Index(local_buffer);
+  Check(indexed && indexed->values().At(2).has_value() &&
+            indexed->by_id().Find(13).has_value(),
+      "local indexed zero-width values");
+  bebop::IndexBuffer zero_words({});
+  auto zero_array_indexed = plain->values().Index(zero_words);
+  Check(zero_array_indexed && zero_array_indexed->At(2).has_value() &&
+            zero_words.used() == 0,
+      "ArrayView<ZeroWidth>::Index uses zero words");
+  bebop::MapLookupStorage lookup;
+  auto prepared = view_index_test::ZeroWidthValuesView::Parse(
+      bytes, bebop::IndexInput(lookup));
+  Check(prepared && prepared->values().At(2).has_value() &&
+            prepared->by_id().Find(13).has_value(),
+      "payload-only prepared zero-width values");
 
   Bebop_Context* context = bebop_context_new(nullptr);
   Check(context != nullptr, "C context");
@@ -97,6 +135,23 @@ void CheckIntegerMap() {
   Check(fixture.arena.used() == occupied, "rewind workspace after success");
   const auto bytes = std::span(payload).first(written->payload);
   const auto metadata = std::span(index).first(written->index);
+
+  std::array<std::byte, 4600> one_pass_workspace;
+  bebop::Arena one_pass_arena(one_pass_workspace);
+  std::array<std::byte, 8192> fallback_payload;
+  std::array<std::byte, 8192> fallback_index;
+  const auto fallback_written = bebop::EncodeTo(value,
+      fallback_payload,
+      bebop::IndexOutput(fallback_index, &one_pass_arena));
+  Check(fallback_written.has_value(),
+      "in-place sort fallback when radix scratch does not fit");
+  Check(one_pass_arena.used() == 0, "rewind workspace after in-place sort");
+  Check(std::ranges::equal(
+            bytes, std::span(fallback_payload).first(fallback_written->payload)),
+      "in-place sort payload bytes match");
+  Check(std::ranges::equal(metadata,
+            std::span(fallback_index).first(fallback_written->index)),
+      "in-place sort index bytes match");
 
   Bebop_Context* context = bebop_context_new(nullptr);
   Check(context != nullptr, "C integer map context");
@@ -165,6 +220,342 @@ void CheckIntegerMap() {
             BEBOP_RESULT_MALFORMED,
       "duplicate fixed-width key rejected in C");
   bebop_context_free(context);
+}
+
+}  // namespace
+
+namespace fixture {
+
+struct ZeroWidthMessage {
+  std::optional<bebop::Array<view_index_test::Marker>> empty_list{};
+  std::optional<std::array<view_index_test::Marker, 3>> empty_fixed{};
+  std::optional<bebop::Map<std::uint32_t, std::uint32_t>> scores{};
+  std::optional<bebop::Array<std::string_view>> labels{};
+};
+
+class ZeroWidthMessageView {
+ public:
+  static bebop::Result<ZeroWidthMessageView> Parse(
+      bebop::internal::BorrowedBytes encoded,
+      bebop::DecodeOptions options = {}) noexcept;
+  static bebop::Result<ZeroWidthMessageView> Parse(
+      bebop::internal::BorrowedBytes encoded,
+      bebop::IndexInput index) noexcept;
+
+  std::span<const std::byte> encoded() const noexcept {
+    return index_.encoded();
+  }
+
+  bebop::Result<ZeroWidthMessageView> Index(
+      bebop::IndexBuffer& buffer,
+      bebop::DecodeOptions options = {}) const noexcept;
+
+  std::optional<bebop::ArrayView<view_index_test::Marker>>
+  empty_list() const noexcept {
+    auto bytes = index_.Field(1);
+    if (!bytes) {
+      return std::nullopt;
+    }
+    return bebop::internal::ViewTraits<
+        bebop::Array<view_index_test::Marker>>::FromValidated(*bytes);
+  }
+
+  std::optional<bebop::ArrayView<view_index_test::Marker>>
+  empty_fixed() const noexcept {
+    auto bytes = index_.Field(2);
+    if (!bytes) {
+      return std::nullopt;
+    }
+    return bebop::internal::ViewTraits<
+        std::array<view_index_test::Marker, 3>>::FromValidated(*bytes);
+  }
+
+  std::optional<bebop::MapView<std::uint32_t, std::uint32_t>>
+  scores() const noexcept {
+    auto bytes = index_.Field(3);
+    if (!bytes) {
+      return std::nullopt;
+    }
+    return bebop::internal::MakeView<bebop::Map<std::uint32_t, std::uint32_t>>(
+        *bytes,
+        view_index_.Child(0, 2, bebop::internal::ViewIndexBlockKind::kRecords));
+  }
+
+  std::optional<bebop::ArrayView<std::string_view>> labels() const noexcept {
+    auto bytes = index_.Field(4);
+    if (!bytes) {
+      return std::nullopt;
+    }
+    return bebop::internal::MakeView<bebop::Array<std::string_view>>(*bytes,
+        view_index_.Child(1, 3, bebop::internal::ViewIndexBlockKind::kRecords));
+  }
+
+ private:
+  explicit ZeroWidthMessageView(bebop::MessageIndex index) : index_(index) {
+  }
+
+  bebop::MessageIndex index_;
+  bebop::internal::ViewIndexRef view_index_;
+
+  friend struct bebop::internal::ViewTraits<ZeroWidthMessage>;
+  friend struct bebop::internal::IndexTraits<ZeroWidthMessage>;
+};
+
+}  // namespace fixture
+
+namespace bebop {
+
+template <>
+struct Codec<fixture::ZeroWidthMessage> {
+  static constexpr bool kRecord = true;
+  static constexpr bool kFixed = false;
+  static constexpr std::size_t kMinSize = 5;
+  static constexpr auto kViewIndexId =
+      MakeUInt128(UINT64_C(0x1122334455667788), UINT64_C(0x99aabbccddeeff00));
+  static constexpr bool kViewIndexFixed = false;
+
+  static Result<std::size_t> Size(
+      const fixture::ZeroWidthMessage& value, internal::Traversal& context) {
+    auto scope = context.Enter();
+    if (!scope) {
+      return std::unexpected(scope.error());
+    }
+    std::size_t size = 0;
+    std::array<std::uint8_t, 4> tags{};
+    std::size_t count = 0;
+    auto r0 = internal::SizeMessageField(
+        1, value.empty_list, size, tags.data(), count, context);
+    if (!r0) return std::unexpected(r0.error());
+    auto r1 = internal::SizeMessageField(
+        2, value.empty_fixed, size, tags.data(), count, context);
+    if (!r1) return std::unexpected(r1.error());
+    auto r2 = internal::SizeMessageField(
+        3, value.scores, size, tags.data(), count, context);
+    if (!r2) return std::unexpected(r2.error());
+    auto r3 = internal::SizeMessageField(
+        4, value.labels, size, tags.data(), count, context);
+    if (!r3) return std::unexpected(r3.error());
+    return MessageSize(size, std::span(tags).first(count));
+  }
+
+  static Result<void> Encode(Writer& writer,
+      const fixture::ZeroWidthMessage& value,
+      internal::Traversal& context) {
+    auto scope = context.Enter();
+    if (!scope) {
+      return std::unexpected(scope.error());
+    }
+    const std::size_t start = writer.position();
+    auto prefix = writer.Write(std::uint32_t{0});
+    if (!prefix) return prefix;
+    std::array<std::uint8_t, 4> tags{};
+    std::array<std::uint32_t, 4> offsets{};
+    std::size_t count = 0;
+    auto r0 = internal::EncodeMessageField(
+        writer, start, 1, value.empty_list, tags.data(), offsets.data(), count, context);
+    if (!r0) return r0;
+    auto r1 = internal::EncodeMessageField(
+        writer, start, 2, value.empty_fixed, tags.data(), offsets.data(), count, context);
+    if (!r1) return r1;
+    auto r2 = internal::EncodeMessageField(
+        writer, start, 3, value.scores, tags.data(), offsets.data(), count, context);
+    if (!r2) return r2;
+    auto r3 = internal::EncodeMessageField(
+        writer, start, 4, value.labels, tags.data(), offsets.data(), count, context);
+    if (!r3) return r3;
+    return FinishMessage(writer,
+        start,
+        std::span(tags).first(count),
+        std::span(offsets).first(count));
+  }
+};
+
+}  // namespace bebop
+
+namespace bebop::internal {
+
+template <>
+struct ViewIndexEncoding<fixture::ZeroWidthMessage> {
+  static constexpr bool kMessage = true;
+  static constexpr auto kFields = std::tuple{
+      ViewIndexField<1, &fixture::ZeroWidthMessage::empty_list>{},
+      ViewIndexField<2, &fixture::ZeroWidthMessage::empty_fixed>{},
+      ViewIndexField<3, &fixture::ZeroWidthMessage::scores>{},
+      ViewIndexField<4, &fixture::ZeroWidthMessage::labels>{},
+  };
+};
+
+template <>
+struct ViewTraits<fixture::ZeroWidthMessage> {
+  using Type = fixture::ZeroWidthMessageView;
+  static constexpr bool kFixed = false;
+  static constexpr std::size_t kFixedSize = 0;
+  static constexpr std::size_t kMinSize = 5;
+  static constexpr bool kTrivial = false;
+
+  static Result<Type> Read(Reader& reader, Traversal& context) noexcept {
+    auto scope = context.Enter();
+    if (!scope) return std::unexpected(scope.error());
+    const std::size_t start = reader.absolute_position();
+    auto index = ReadMessageIndex(reader);
+    if (!index) return std::unexpected(index.error());
+    auto f0 = ValidateMessageField<Array<view_index_test::Marker>>(
+        *index, start, 1, context);
+    if (!f0) return std::unexpected(f0.error());
+    auto f1 = ValidateMessageField<std::array<view_index_test::Marker, 3>>(
+        *index, start, 2, context);
+    if (!f1) return std::unexpected(f1.error());
+    auto f2 = ValidateMessageField<Map<std::uint32_t, std::uint32_t>>(
+        *index, start, 3, context);
+    if (!f2) return std::unexpected(f2.error());
+    auto f3 = ValidateMessageField<Array<std::string_view>>(
+        *index, start, 4, context);
+    if (!f3) return std::unexpected(f3.error());
+    return Type(*index);
+  }
+
+  static Type FromValidated(std::span<const std::byte> encoded) noexcept {
+    auto index = MessageIndex::Parse(encoded);
+    if (!index) std::unreachable();
+    return Type(*index);
+  }
+
+  static void SkipTrusted(Reader& reader) noexcept {
+    const auto length = ViewTraits<std::uint32_t>::ReadTrusted(reader);
+    AdvanceTrusted(reader, length);
+  }
+};
+
+template <>
+struct IndexTraits<fixture::ZeroWidthMessage> {
+  static constexpr bool kEnabled = true;
+  using Type = fixture::ZeroWidthMessageView;
+
+  static Type Make(
+      std::span<const std::byte> encoded, ViewIndexRef index) noexcept {
+    auto view = ViewTraits<fixture::ZeroWidthMessage>::FromValidated(encoded);
+    view.view_index_ = index;
+    return view;
+  }
+
+  static Result<void> Push(
+      IndexTraversal& machine, Reader& reader, IndexLink link) {
+    return machine.stack.Push<RecordIndexFrame<fixture::ZeroWidthMessage>>(
+        reader, link);
+  }
+};
+
+template <>
+struct IndexRecordFields<fixture::ZeroWidthMessage> {
+  static constexpr bool kMessage = true;
+  static constexpr bool kUnion = false;
+  static constexpr auto kFields = std::tuple{
+      IndexField<1, Array<view_index_test::Marker>, false>{},
+      IndexField<2, std::array<view_index_test::Marker, 3>, false>{},
+      IndexField<3, Map<std::uint32_t, std::uint32_t>, false>{},
+      IndexField<4, Array<std::string_view>, false>{},
+  };
+};
+
+}  // namespace bebop::internal
+
+namespace fixture {
+
+bebop::Result<ZeroWidthMessageView> ZeroWidthMessageView::Parse(
+    bebop::internal::BorrowedBytes encoded,
+    bebop::DecodeOptions options) noexcept {
+  return bebop::ParseView<ZeroWidthMessage>(encoded, options);
+}
+
+bebop::Result<ZeroWidthMessageView> ZeroWidthMessageView::Parse(
+    bebop::internal::BorrowedBytes encoded,
+    bebop::IndexInput index) noexcept {
+  return bebop::ParseView<ZeroWidthMessage>(encoded, index);
+}
+
+bebop::Result<ZeroWidthMessageView> ZeroWidthMessageView::Index(
+    bebop::IndexBuffer& buffer, bebop::DecodeOptions options) const noexcept {
+  return bebop::internal::IndexView<ZeroWidthMessage>(*this, buffer, options);
+}
+
+}  // namespace fixture
+
+namespace {
+
+void CheckZeroWidthMessageSlots() {
+  using fixture::ZeroWidthMessage;
+  using fixture::ZeroWidthMessageView;
+  static_assert(bebop::internal::ViewTraits<view_index_test::Marker>::kFixed);
+  static_assert(
+      bebop::internal::ViewTraits<view_index_test::Marker>::kFixedSize == 0);
+  static_assert(bebop::internal::ViewTraits<view_index_test::Marker>::kTrivial);
+  static_assert(!bebop::internal::IndexTraits<
+                bebop::Array<view_index_test::Marker>>::kEnabled);
+  static_assert(!bebop::internal::IndexTraits<
+                std::array<view_index_test::Marker, 3>>::kEnabled);
+
+  ArenaFixture fixture;
+  ZeroWidthMessage msg;
+  const std::array<view_index_test::Marker, 4> markers{};
+  msg.empty_list = bebop::Array<view_index_test::Marker>(markers);
+  msg.empty_fixed = std::array<view_index_test::Marker, 3>{};
+  msg.scores = fixture.MakeMap<bebop::Map<std::uint32_t, std::uint32_t>>(
+      {{42, 99}, {7, 11}});
+  msg.labels = fixture.MakeArray<std::string_view>({"alpha", "beta", "gamma"});
+
+  std::array<std::byte, 512> payload;
+  std::array<std::byte, 512> index;
+  auto written = bebop::EncodeTo(msg, payload, bebop::IndexOutput(index));
+  Check(written.has_value(), "encode ZeroWidthMessage");
+  const auto bytes = std::span(payload).first(written->payload);
+  const auto metadata = std::span(index).first(written->index);
+
+  auto verify = [](const ZeroWidthMessageView& view, std::string_view mode) {
+    Check(view.empty_list() && view.empty_list()->size() == 4 &&
+              view.empty_list()->At(3).has_value() &&
+              !view.empty_list()->At(4).has_value(),
+        mode);
+    Check(view.empty_fixed() && view.empty_fixed()->size() == 3 &&
+              view.empty_fixed()->At(2).has_value() &&
+              !view.empty_fixed()->At(3).has_value(),
+        mode);
+    Check(view.scores() && view.scores()->Find(42) == 99 &&
+              view.scores()->Find(7) == 11 && !view.scores()->Find(1),
+        mode);
+    Check(view.labels() && view.labels()->size() == 3 &&
+              view.labels()->At(0) == "alpha" &&
+              view.labels()->At(1) == "beta" &&
+              view.labels()->At(2) == "gamma",
+        mode);
+  };
+
+  auto plain = ZeroWidthMessageView::Parse(bytes);
+  Check(plain.has_value(), "parse plain ZeroWidthMessage");
+  verify(*plain, "plain ZeroWidthMessage");
+
+  std::array<std::size_t, 128> words;
+  bebop::IndexBuffer local(words);
+  auto indexed = plain->Index(local);
+  Check(indexed.has_value(), "local index ZeroWidthMessage");
+  verify(*indexed, "local indexed ZeroWidthMessage");
+
+  bebop::MapLookupStorage lookup;
+  auto prepared = ZeroWidthMessageView::Parse(bytes, bebop::IndexInput(lookup));
+  Check(prepared.has_value(), "payload-only prepared ZeroWidthMessage");
+  verify(*prepared, "payload-only prepared ZeroWidthMessage");
+
+  auto portable =
+      ZeroWidthMessageView::Parse(bytes, bebop::IndexInput(metadata));
+  Check(portable.has_value(), "portable ZeroWidthMessage");
+  verify(*portable, "portable ZeroWidthMessage");
+
+  lookup.Reset();
+  auto portable_prepared_input = bebop::IndexInput(metadata);
+  portable_prepared_input.map_lookup = &lookup;
+  auto portable_prepared =
+      ZeroWidthMessageView::Parse(bytes, portable_prepared_input);
+  Check(portable_prepared.has_value(), "portable prepared ZeroWidthMessage");
+  verify(*portable_prepared, "portable prepared ZeroWidthMessage");
 }
 
 }  // namespace
@@ -370,9 +761,95 @@ int main() {
   Check(!sample::EnvelopeView::Parse(
             bytes, bebop::IndexInput(metadata.first(27))),
       "short index rejected");
+  {
+    bebop::MapLookupStorage empty_lookup;
+    std::vector<std::byte> empty_index;
+    auto empty_input = bebop::IndexInput(empty_index);
+    empty_input.map_lookup = &empty_lookup;
+    Check(empty_input.has_index(), "empty vector IndexInput marks has_index");
+    auto rejected = sample::EnvelopeView::Parse(bytes, empty_input);
+    Check(!rejected && rejected.error().code == bebop::ErrorCode::kInvalidMessage,
+        "empty index buffer with map_lookup is rejected");
+
+    auto null_span = bebop::IndexInput(std::span<const std::byte>{});
+    null_span.map_lookup = &empty_lookup;
+    auto rejected_span = sample::EnvelopeView::Parse(bytes, null_span);
+    Check(!rejected_span &&
+              rejected_span.error().code == bebop::ErrorCode::kInvalidMessage,
+        "empty span IndexInput with map_lookup is rejected");
+  }
+  {
+    // Verify message trailing sentinel row validation in IndexValidationFrame.
+    // Block 0 (at offset 28) is Envelope union (9 + 2*8 = 25 bytes -> ends at 53).
+    // Block 1 (at offset 53) is Scene message (9 + 3*8 = 33 bytes; row 2 is sentinel).
+    const std::size_t scene_sentinel = 53 + 9 + 2 * 8;
+    std::vector<std::byte> bad_sentinel(metadata.begin(), metadata.end());
+    bad_sentinel[scene_sentinel] ^= std::byte{1};
+    auto bad_end = sample::EnvelopeView::Parse(
+        bytes, bebop::IndexInput(bad_sentinel));
+    Check(!bad_end && bad_end.error().code == bebop::ErrorCode::kInvalidMessage,
+        "corrupted message sentinel offset rejected");
+
+    std::vector<std::byte> bad_child(metadata.begin(), metadata.end());
+    bad_child[scene_sentinel + 4] ^= std::byte{1};
+    auto bad_link =
+        sample::EnvelopeView::Parse(bytes, bebop::IndexInput(bad_child));
+    Check(!bad_link && bad_link.error().code == bebop::ErrorCode::kInvalidMessage,
+        "corrupted message sentinel child link rejected");
+  }
+  {
+    // Verify IndexValidation::Visit reports packet-relative error offset.
+    const auto hero_pos =
+        std::string_view(reinterpret_cast<const char*>(bytes.data()),
+            bytes.size())
+            .find("hero");
+    Check(hero_pos != std::string_view::npos && hero_pos > 10,
+        "locate hero string in payload");
+    const std::size_t terminator_offset = hero_pos + 4;
+    std::vector<std::byte> bad_payload(bytes.begin(), bytes.end());
+    bad_payload[terminator_offset] = std::byte{1};
+    auto bad_str = sample::EnvelopeView::Parse(
+        bad_payload, bebop::IndexInput(metadata));
+    Check(!bad_str &&
+              bad_str.error() ==
+                  bebop::Error{bebop::ErrorCode::kInvalidString,
+                      terminator_offset},
+        "packet-relative error offset in IndexValidation::Visit");
+  }
+  {
+    // Verify IndexValidationFrame::Start reports packet-relative offset on
+    // malformed nested message (Scene starts at offset 5 inside Envelope).
+    const std::size_t scene_control_offset = bytes.size() - 1;
+    std::vector<std::byte> bad_scene(bytes.begin(), bytes.end());
+    bad_scene[scene_control_offset] = std::byte{0xff};
+    auto bad_msg = sample::EnvelopeView::Parse(
+        bad_scene, bebop::IndexInput(metadata));
+    Check(!bad_msg &&
+              bad_msg.error() ==
+                  bebop::Error{bebop::ErrorCode::kInvalidMessage,
+                      scene_control_offset},
+        "packet-relative error offset for nested MessageIndex::Parse");
+
+    // Verify IndexValidationFrame::Start reports packet-relative offset on
+    // truncated nested sequence length prefix (Snapshot block starts at 86;
+    // row 0 offset is entities start at byte 95, row 1 offset is at byte 103).
+    const std::size_t entities_start =
+        bebop::internal::LoadOffset(metadata.data() + 95, 4);
+    Check(entities_start > 5, "nested entities start offset is non-zero");
+    std::vector<std::byte> short_slice(metadata.begin(), metadata.end());
+    const auto truncated_end = static_cast<std::uint32_t>(entities_start + 2);
+    std::memcpy(short_slice.data() + 103, &truncated_end, 4);
+    auto bad_len = sample::EnvelopeView::Parse(
+        bytes, bebop::IndexInput(short_slice));
+    Check(!bad_len &&
+              bad_len.error() ==
+                  bebop::Error{bebop::ErrorCode::kTruncated, entities_start},
+        "packet-relative error offset for nested sequence length");
+  }
   index[0] ^= std::byte{1};
   Check(!sample::EnvelopeView::Parse(bytes, bebop::IndexInput(metadata)),
       "schema ID rejected");
   CheckZeroWidthValues();
+  CheckZeroWidthMessageSlots();
   CheckIntegerMap();
 }

@@ -1,4 +1,4 @@
-import type { BebopCodec } from "../codec.js";
+import type { BebopCodec, BebopInput } from "../codec.js";
 import { decode, encode } from "../codec.js";
 import { BebopEmpty } from "../empty.js";
 import {
@@ -190,7 +190,7 @@ export class FutureDispatcher<Metadata = RpcMetadata> implements AsyncDisposable
 
   async dispatch<Request, Response>(
     method: BebopServiceMethod<Request, Response, unknown>,
-    request: Request,
+    request: BebopInput<Request>,
     options: DispatchOptions = {},
     context = new RpcContext(),
   ): Promise<BebopFuture<Response, Metadata>> {

@@ -52,6 +52,87 @@ struct Bebop_Writer {
   Bebop_Context* context;
 };
 
+static inline const uint8_t* bebop_wire_reader_data(const Bebop_Reader* reader)
+{
+  return reader->current;
+}
+
+static inline size_t bebop_wire_reader_remaining(const Bebop_Reader* reader)
+{
+  return (size_t)(reader->end - reader->current);
+}
+
+static inline size_t bebop_wire_reader_position(const Bebop_Reader* reader)
+{
+  return (size_t)(reader->current - reader->start);
+}
+
+static inline void bebop_wire_reader_skip(Bebop_Reader* reader, size_t amount)
+{
+  if (amount <= (size_t)(reader->end - reader->current)) {
+    reader->current += amount;
+  }
+}
+
+static inline void bebop_wire_reader_seek(Bebop_Reader* reader, const uint8_t* position)
+{
+  if (position >= reader->start && position <= reader->end) {
+    reader->current = position;
+  }
+}
+
+static inline uint16_t bebop_wire_load_u16(const uint8_t* bytes)
+{
+#if BEBOP_WIRE_ASSUME_LE
+  uint16_t value;
+  memcpy(&value, bytes, sizeof(value));
+  return value;
+#else
+  return (uint16_t)((uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8));
+#endif
+}
+
+static inline uint32_t bebop_wire_load_u32(const uint8_t* bytes)
+{
+#if BEBOP_WIRE_ASSUME_LE
+  uint32_t value;
+  memcpy(&value, bytes, sizeof(value));
+  return value;
+#else
+  return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16)
+      | ((uint32_t)bytes[3] << 24);
+#endif
+}
+
+static inline uint64_t bebop_wire_load_u64(const uint8_t* bytes)
+{
+#if BEBOP_WIRE_ASSUME_LE
+  uint64_t value;
+  memcpy(&value, bytes, sizeof(value));
+  return value;
+#else
+  return (uint64_t)bytes[0] | ((uint64_t)bytes[1] << 8) | ((uint64_t)bytes[2] << 16)
+      | ((uint64_t)bytes[3] << 24) | ((uint64_t)bytes[4] << 32) | ((uint64_t)bytes[5] << 40)
+      | ((uint64_t)bytes[6] << 48) | ((uint64_t)bytes[7] << 56);
+#endif
+}
+
+static inline float bebop_wire_load_f32(const uint8_t* bytes)
+{
+  const uint32_t bits = bebop_wire_load_u32(bytes);
+  float value;
+  memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
+static inline double bebop_wire_load_f64(const uint8_t* bytes)
+{
+  const uint64_t bits = bebop_wire_load_u64(bytes);
+  double value;
+  memcpy(&value, &bits, sizeof(value));
+  return value;
+}
+
 static inline Bebop_Result bebop_wire_writer_take(
     Bebop_Writer* writer, size_t size, uint8_t** destination
 )
@@ -68,6 +149,25 @@ static inline Bebop_Result bebop_wire_writer_take(
   *destination = writer->current;
   writer->current += size;
   return BEBOP_RESULT_OK;
+}
+
+static inline const uint8_t* bebop_wire_message_field_end(
+    const Bebop_MessageIndex* index, const uint8_t* payload, uint32_t rank
+)
+{
+  if (rank + 1u >= index->field_count) {
+    return index->boundaries;
+  }
+  const uint8_t* ptr = index->boundaries + (size_t)rank * index->offset_width;
+  uint32_t offset = ptr[0];
+  if (index->offset_width > 1) {
+    offset |= (uint32_t)ptr[1] << 8;
+    if (index->offset_width > 2) {
+      offset |= (uint32_t)ptr[2] << 16;
+      offset |= (uint32_t)ptr[3] << 24;
+    }
+  }
+  return payload + offset;
 }
 
 BEBOP_API bool bebop_wire_reserve_map(Bebop_Map* map, size_t count);
@@ -265,7 +365,11 @@ BEBOP_API Bebop_Result bebop_view_prepare_maps(
 );
 BEBOP_API void bebop_view_finish_maps(Bebop_Reader* reader);
 BEBOP_API Bebop_Result bebop_view_prepare_map(
-    Bebop_Reader* reader, uint32_t count, Bebop_MapKeyKind kind, Bebop_ViewMapTable** table
+    Bebop_Reader* reader,
+    uint32_t count,
+    Bebop_MapKeyKind kind,
+    uint32_t stride,
+    Bebop_ViewMapTable** table
 );
 BEBOP_API Bebop_Result bebop_view_read_map_u32(
     Bebop_Reader* reader, uint32_t count, Bebop_MapKeyKind kind, uint32_t stride,
@@ -410,7 +514,8 @@ BEBOP_API Bebop_Result bebop_view_index_map_value(
     uint32_t stride,
     uint32_t* index,
     bool* found,
-    Bebop_View* value
+    Bebop_View* value,
+    Bebop_ViewIndexCursor* child
 );
 BEBOP_API int bebop_view_compare_map_key(
     Bebop_MapKeyKind kind, const void* left, const void* right

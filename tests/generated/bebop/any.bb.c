@@ -40,17 +40,16 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Any_encode(Bebop_Writer *w, const Bebop_Any *v
 static Bebop_Result Bebop_Any_decode_body(Bebop_Context *ctx, Bebop_Reader *rd, Bebop_Any *v) {
     BEBOP_WIRE_UNUSED(ctx);
     // @@bebop_insertion_point(decode_start:Bebop_Any)
-    BEBOP_WIRE_PREFETCH_R(bebop_reader_data(rd) + 64);
     Bebop_Result r;
     if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, BEBOP_WIRE_MUTPTR(Bebop_String, &v->type_url))) != BEBOP_RESULT_OK)) return r;
     {
         uint32_t _len0;
         if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_u32(rd, &_len0)) != BEBOP_RESULT_OK)) return r;
-        if (BEBOP_WIRE_UNLIKELY((size_t)_len0 > bebop_reader_remaining(rd) / BEBOP_WIRE_SIZE_BYTE)) return BEBOP_RESULT_MALFORMED;
+        if (BEBOP_WIRE_UNLIKELY((size_t)_len0 > bebop_wire_reader_remaining(rd) / BEBOP_WIRE_SIZE_BYTE)) return BEBOP_RESULT_MALFORMED;
         BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->length = _len0;
-        BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->data = BEBOP_WIRE_CASTPTR(uint8_t *, bebop_reader_data(rd));
+        BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->data = BEBOP_WIRE_CASTPTR(uint8_t *, bebop_wire_reader_data(rd));
         BEBOP_WIRE_MUTPTR(Bebop_U8_Array, &v->value)->capacity = 0;
-        bebop_reader_skip(rd, (size_t)_len0 * BEBOP_WIRE_SIZE_BYTE);
+        bebop_wire_reader_skip(rd, (size_t)_len0 * BEBOP_WIRE_SIZE_BYTE);
     }
     // @@bebop_insertion_point(decode_end:Bebop_Any)
     return BEBOP_RESULT_OK;
@@ -65,33 +64,33 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_Any_decode_reader(Bebop_Context *ctx, Bebop_Re
 }
 
 BEBOP_WIRE_HOT Bebop_Result Bebop_Any_decode(Bebop_Context *ctx, Bebop_View encoded, Bebop_Any *v) {
-    if (!ctx || !encoded.data || !v) return BEBOP_RESULT_NULL;
+    if (!ctx || (!encoded.data && encoded.length != 0) || !v) return BEBOP_RESULT_NULL;
     Bebop_Reader rd;
     Bebop_Result r = bebop_reader_init(&rd, ctx, encoded);
     if (BEBOP_WIRE_UNLIKELY(r != BEBOP_RESULT_OK)) return r;
     r = Bebop_Any_decode_reader(ctx, &rd, v);
     if (BEBOP_WIRE_UNLIKELY(r != BEBOP_RESULT_OK)) return r;
-    return bebop_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
+    return bebop_wire_reader_remaining(&rd) == 0 ? BEBOP_RESULT_OK : BEBOP_RESULT_MALFORMED;
 }
 
 BEBOP_WIRE_HOT Bebop_Result Bebop_Any_view_read(Bebop_Reader *rd, Bebop_Any_View *out) {
     if (!rd || !out) return BEBOP_RESULT_NULL;
-    const uint8_t *start = bebop_reader_data(rd);
+    const uint8_t *start = bebop_wire_reader_data(rd);
     Bebop_Result r;
     BEBOP_WIRE_UNUSED(r);
     Bebop_String ignored0;
     if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
     uint32_t count1;
     if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_u32(rd, &count1)) != BEBOP_RESULT_OK)) return r;
-    if (BEBOP_WIRE_UNLIKELY((size_t)count1 > bebop_reader_remaining(rd) / 1)) return BEBOP_RESULT_MALFORMED;
-    bebop_reader_skip(rd, (size_t)count1 * 1);
+    if (BEBOP_WIRE_UNLIKELY((size_t)count1 > bebop_wire_reader_remaining(rd) / 1)) return BEBOP_RESULT_MALFORMED;
+    bebop_wire_reader_skip(rd, (size_t)count1 * 1);
     out->data = start;
-    out->length = (size_t)(bebop_reader_data(rd) - start);
+    out->length = (size_t)(bebop_wire_reader_data(rd) - start);
     return BEBOP_RESULT_OK;
 }
 
 Bebop_Result Bebop_Any_view(Bebop_View encoded, Bebop_Any_View *out) {
-    if (!encoded.data || !out) {
+    if ((!encoded.data && encoded.length != 0) || !out) {
         return BEBOP_RESULT_NULL;
     }
     Bebop_Reader rd;
@@ -103,7 +102,7 @@ Bebop_Result Bebop_Any_view(Bebop_View encoded, Bebop_Any_View *out) {
     if ((r = Bebop_Any_view_read(&rd, &view)) != BEBOP_RESULT_OK) {
         return r;
     }
-    if (bebop_reader_remaining(&rd) != 0) {
+    if (bebop_wire_reader_remaining(&rd) != 0) {
         return BEBOP_RESULT_MALFORMED;
     }
     *out = view;
@@ -123,7 +122,7 @@ static Bebop_Result Bebop_Any_view_type_url(const Bebop_Any_View *view, Bebop_St
 
 BEBOP_WIRE_HOT Bebop_String Bebop_Any_type_url(Bebop_Any_View view) {
     Bebop_String out = {0};
-    (void)Bebop_Any_view_type_url(&view, &out);
+    if (Bebop_Any_view_type_url(&view, &out) != BEBOP_RESULT_OK) return (Bebop_String) {0};
     return out;
 }
 
@@ -138,9 +137,9 @@ static Bebop_Result Bebop_Any_view_value(const Bebop_Any_View *view, Bebop_Bytes
     if (BEBOP_WIRE_UNLIKELY((r = bebop_reader_read_string(rd, &ignored0)) != BEBOP_RESULT_OK)) return r;
     uint32_t count1;
     if ((r = bebop_reader_read_u32(rd, &count1)) != BEBOP_RESULT_OK) return r;
-    const uint8_t *start1 = bebop_reader_data(rd);
-    if (bebop_reader_remaining(rd) < count1) return BEBOP_RESULT_MALFORMED;
-    bebop_reader_skip(rd, count1);
+    const uint8_t *start1 = bebop_wire_reader_data(rd);
+    if (bebop_wire_reader_remaining(rd) < count1) return BEBOP_RESULT_MALFORMED;
+    bebop_wire_reader_skip(rd, count1);
     (out)->data = start1;
     (out)->length = count1;
     return BEBOP_RESULT_OK;
@@ -148,7 +147,7 @@ static Bebop_Result Bebop_Any_view_value(const Bebop_Any_View *view, Bebop_Bytes
 
 BEBOP_WIRE_HOT Bebop_Bytes Bebop_Any_value(Bebop_Any_View view) {
     Bebop_Bytes out = {0};
-    (void)Bebop_Any_view_value(&view, &out);
+    if (Bebop_Any_view_value(&view, &out) != BEBOP_RESULT_OK) return (Bebop_Bytes) {0};
     return out;
 }
 

@@ -37,3 +37,17 @@ public extension BebopRecord {
     }
 
 }
+
+/// Coding key used by generated string-keyed map encoders and decoders.
+public struct _BebopDictionaryKey: CodingKey, Sendable {
+    public let stringValue: String
+    public var intValue: Int? { nil }
+
+    public init(stringValue: String) {
+        self.stringValue = stringValue
+    }
+
+    public init?(intValue: Int) {
+        nil
+    }
+}

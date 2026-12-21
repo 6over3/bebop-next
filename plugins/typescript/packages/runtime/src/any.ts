@@ -1,10 +1,11 @@
-import { decode, encode } from "./codec.js";
+import { decode, encode, type BebopInput } from "./codec.js";
 import { BebopRuntimeError } from "./error.js";
 import type { BebopReflectableCodec } from "./reflection.js";
 import { utf8ByteLength, type BebopReader, type BebopWriter } from "./wire.js";
 import {
   BebopStringView,
   BebopViewReader,
+  readByteAt,
   type BebopArrayView,
 } from "./view.js";
 
@@ -25,7 +26,7 @@ export class BebopAnyView {
   static readFrom(reader: BebopViewReader): BebopAnyView {
     const start = reader.position;
     const typeUrl = reader.readStringView();
-    const value = reader.readArrayView((element) => element.readByte(), 1);
+    const value = reader.readArrayView((element) => element.readByte(), 1, undefined, false, readByteAt);
     return new BebopAnyView(reader.encodedFrom(start), typeUrl, value);
   }
 
@@ -58,9 +59,9 @@ export const BebopAny = {
     return 5 + utf8ByteLength(value.typeUrl) + 4 + value.value.length;
   },
 
-  pack<T>(
-    value: T,
-    codec: BebopReflectableCodec<T>,
+  pack<T, Input = BebopInput<T>>(
+    value: Input,
+    codec: BebopReflectableCodec<T, Input>,
     prefix = BEBOP_TYPE_URL_PREFIX,
   ): BebopAny {
     return {
@@ -69,7 +70,7 @@ export const BebopAny = {
     };
   },
 
-  unpack<T>(value: BebopAny, codec: BebopReflectableCodec<T>): T {
+  unpack<T, Input = BebopInput<T>>(value: BebopAny, codec: BebopReflectableCodec<T, Input>): T {
     if (!this.is(value, codec)) {
       throw new BebopRuntimeError(
         `BebopAny type mismatch: expected ${codec.reflection.fqn}, got ${this.typeName(value) ?? value.typeUrl}`,
@@ -78,7 +79,7 @@ export const BebopAny = {
     return decode(codec, value.value);
   },
 
-  is<T>(value: BebopAny, codec: BebopReflectableCodec<T>): boolean {
+  is<T, Input = BebopInput<T>>(value: BebopAny, codec: BebopReflectableCodec<T, Input>): boolean {
     return this.typeName(value) === codec.reflection.fqn;
   },
 
@@ -95,14 +96,14 @@ export const BebopAny = {
       isMutable: false,
       fields: [
         { name: "type_url", index: 0, typeName: "string", type: { kind: "string" } },
-        { name: "value", index: 0, typeName: "byte[]", type: { kind: "array", element: { kind: "byte" } } },
+        { name: "value", index: 0, typeName: "Uint8Array", type: { kind: "array", element: { kind: "byte" } } },
       ],
     },
   },
 } satisfies BebopReflectableCodec<BebopAny> & {
   readonly typeUrlPrefix: string;
-  pack<T>(value: T, codec: BebopReflectableCodec<T>, prefix?: string): BebopAny;
-  unpack<T>(value: BebopAny, codec: BebopReflectableCodec<T>): T;
-  is<T>(value: BebopAny, codec: BebopReflectableCodec<T>): boolean;
+  pack<T, Input = BebopInput<T>>(value: Input, codec: BebopReflectableCodec<T, Input>, prefix?: string): BebopAny;
+  unpack<T, Input = BebopInput<T>>(value: BebopAny, codec: BebopReflectableCodec<T, Input>): T;
+  is<T, Input = BebopInput<T>>(value: BebopAny, codec: BebopReflectableCodec<T, Input>): boolean;
   typeName(value: BebopAny): string | undefined;
 };

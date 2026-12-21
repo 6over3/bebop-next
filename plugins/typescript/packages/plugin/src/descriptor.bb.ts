@@ -2,13 +2,13 @@
 // source: bebop/schemas/bebop/descriptor.bop
 // bebopc 2026.0.0-alpha.8
 
-import { decode, encodeRecord, viewIndexNone, type BebopEncodeOptions, type BebopEncoding, type BebopIndexWriter, type BebopInput } from "@bebop/runtime/codec";
+import { decode, encodeRecord, viewIndexNone, type BebopEncodeOptions, type BebopIndexWriter, type BebopInput, type BebopRecordEncoder } from "@bebop/runtime/codec";
 import { BebopRuntimeError } from "@bebop/runtime/error";
 import { messageEncodedSize, type BebopMessageView } from "@bebop/runtime/message";
 import type { BebopFieldVisitor, BebopPresentFieldVisitor, BebopRecordCodec, BebopTypeReflection } from "@bebop/runtime/reflection";
 import { BebopDuration, BebopTimestamp } from "@bebop/runtime/temporal";
 import { BebopUUID } from "@bebop/runtime/uuid";
-import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopIndexBlock, type BebopMapView, type BebopViewOptions } from "@bebop/runtime/view";
+import { BebopStringView, BebopViewReader, readByteAt, readInt32At, readMessageField, type BebopArrayView, type BebopIndexBlock, type BebopMapView, type BebopViewOptions } from "@bebop/runtime/view";
 import { utf8ByteLength, type BebopReader, type BebopReaderOptions, type BebopWriter } from "@bebop/runtime/wire";
 
 /**
@@ -608,7 +608,7 @@ export type TypeDescriptor = {
 };
 
 export class TypeDescriptorView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -617,57 +617,38 @@ export class TypeDescriptorView {
   }
 
   get kind(): TypeKind | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte() as TypeKind);
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readByte() as TypeKind, this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readByte() as TypeKind, this._indexReader, this._viewIndex, 0);
   }
 
   get arrayElement(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 1, true);
   }
 
   get fixedArrayElement(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 2, true);
   }
 
   get fixedArraySize(): number | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readUint32());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readUint32(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readUint32(), this._indexReader, this._viewIndex, 3);
   }
 
   get mapKey(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 4, true);
   }
 
   get mapValue(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 6, 5, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 6, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 6, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 5, true);
   }
 
   get definedFqn(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 7, 6, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 7, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 7, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 6);
   }
 
   static readFrom(reader: BebopViewReader): TypeDescriptorView {
-    const view = new TypeDescriptorView(reader.readMessage(), reader, reader.recordIndex(7));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex0 = reader.recordIndex(7);
+    const view = new TypeDescriptorView(message, reader.messageParent(_viewIndex0), _viewIndex0);
+    if (reader.isCheckedIndex) {
       view.kind;
       view.arrayElement;
       view.fixedArrayElement;
@@ -675,6 +656,7 @@ export class TypeDescriptorView {
       view.mapKey;
       view.mapValue;
       view.definedFqn;
+      reader.checkMessageEnd(message, _viewIndex0!, 7);
     }
     return view;
   }
@@ -709,9 +691,7 @@ export class TypeDescriptorView {
  */
 export const TypeDescriptor = {
   schemaId: 0xbd680060c18b4cf4c216407a505bf35n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<TypeDescriptor>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<TypeDescriptor, BebopInput<TypeDescriptor>, Options[0]>(TypeDescriptor, value, options[0]);
-  },
+  encode: ((value: BebopInput<TypeDescriptor>, options?: BebopEncodeOptions) => encodeRecord(TypeDescriptor, value, options)) as BebopRecordEncoder<BebopInput<TypeDescriptor>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): TypeDescriptor {
     return decode(TypeDescriptor, bytes, options);
   },
@@ -822,45 +802,45 @@ export const TypeDescriptor = {
     const block = index.records(8);
     if (value.kind !== undefined) {
       writer.markMessageField(message, 1);
-      const _start0 = index.position();
+      const _start1 = index.position();
       writer.writeByte(value.kind);
-      index.recordOffset(block, 0, _start0, viewIndexNone);
+      index.recordOffset(block, 0, _start1, viewIndexNone);
     }
     if (value.arrayElement !== undefined) {
       writer.markMessageField(message, 2);
-      const _start2 = index.position();
-      const _child3 = TypeDescriptor.writeIndexed(writer, index, value.arrayElement);
-      index.recordOffset(block, 1, _start2, _child3);
+      const _start3 = index.position();
+      const _child4 = TypeDescriptor.writeIndexed(writer, index, value.arrayElement);
+      index.recordOffset(block, 1, _start3, _child4);
     }
     if (value.fixedArrayElement !== undefined) {
       writer.markMessageField(message, 3);
-      const _start4 = index.position();
-      const _child5 = TypeDescriptor.writeIndexed(writer, index, value.fixedArrayElement);
-      index.recordOffset(block, 2, _start4, _child5);
+      const _start5 = index.position();
+      const _child6 = TypeDescriptor.writeIndexed(writer, index, value.fixedArrayElement);
+      index.recordOffset(block, 2, _start5, _child6);
     }
     if (value.fixedArraySize !== undefined) {
       writer.markMessageField(message, 4);
-      const _start6 = index.position();
+      const _start7 = index.position();
       writer.writeUint32(value.fixedArraySize);
-      index.recordOffset(block, 3, _start6, viewIndexNone);
+      index.recordOffset(block, 3, _start7, viewIndexNone);
     }
     if (value.mapKey !== undefined) {
       writer.markMessageField(message, 5);
-      const _start8 = index.position();
-      const _child9 = TypeDescriptor.writeIndexed(writer, index, value.mapKey);
-      index.recordOffset(block, 4, _start8, _child9);
+      const _start9 = index.position();
+      const _child10 = TypeDescriptor.writeIndexed(writer, index, value.mapKey);
+      index.recordOffset(block, 4, _start9, _child10);
     }
     if (value.mapValue !== undefined) {
       writer.markMessageField(message, 6);
-      const _start10 = index.position();
-      const _child11 = TypeDescriptor.writeIndexed(writer, index, value.mapValue);
-      index.recordOffset(block, 5, _start10, _child11);
+      const _start11 = index.position();
+      const _child12 = TypeDescriptor.writeIndexed(writer, index, value.mapValue);
+      index.recordOffset(block, 5, _start11, _child12);
     }
     if (value.definedFqn !== undefined) {
       writer.markMessageField(message, 7);
-      const _start12 = index.position();
+      const _start13 = index.position();
       writer.writeString(value.definedFqn);
-      index.recordOffset(block, 6, _start12, viewIndexNone);
+      index.recordOffset(block, 6, _start13, viewIndexNone);
     }
     index.recordOffset(block, 7, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -979,14 +959,10 @@ export class IntegerValueView {
   }
 
   static readFrom(reader: BebopViewReader): IntegerValueView {
+    reader.assertNoIndex();
     const start = reader.position;
-    const _viewIndex14 = reader.recordIndex(2);
-    const magnitudeValue = _viewIndex14 === undefined
-      ? reader.readUint128()
-      : reader.indexedField(_viewIndex14, 0, (_r) => _r.readUint128());
-    const negativeValue = _viewIndex14 === undefined
-      ? reader.readBool()
-      : reader.indexedField(_viewIndex14, 1, (_r) => _r.readBool());
+    const magnitudeValue = reader.readUint128();
+    const negativeValue = reader.readBool();
     return new IntegerValueView(reader.encodedFrom(start), magnitudeValue, negativeValue);
   }
 
@@ -1005,9 +981,7 @@ export class IntegerValueView {
  */
 export const IntegerValue = {
   schemaId: 0xa9d1beb8400fb2521bc3e7a6895f278an,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<IntegerValue>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<IntegerValue, BebopInput<IntegerValue>, Options[0]>(IntegerValue, value, options[0]);
-  },
+  encode: ((value: BebopInput<IntegerValue>, options?: BebopEncodeOptions) => encodeRecord(IntegerValue, value, options)) as BebopRecordEncoder<BebopInput<IntegerValue>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): IntegerValue {
     return decode(IntegerValue, bytes, options);
   },
@@ -1111,7 +1085,7 @@ export type LiteralValue = {
 };
 
 export class LiteralValueView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -1120,85 +1094,54 @@ export class LiteralValueView {
   }
 
   get kind(): LiteralKind | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte() as LiteralKind);
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readByte() as LiteralKind, this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readByte() as LiteralKind, this._indexReader, this._viewIndex, 0);
   }
 
   get boolValue(): boolean | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readBool());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readBool(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readBool(), this._indexReader, this._viewIndex, 1);
   }
 
   get intValue(): bigint | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readInt64());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readInt64(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readInt64(), this._indexReader, this._viewIndex, 2);
   }
 
   get floatValue(): number | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readFloat64());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readFloat64(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readFloat64(), this._indexReader, this._viewIndex, 3);
   }
 
   get stringValue(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 4);
   }
 
   get uuidValue(): BebopUUID | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 6, 5, (_r) => _r.readUUID());
-    }
-    return readMessageField(this.message, 6, (_r) => _r.readUUID(), this._indexReader);
+    return readMessageField(this.message, 6, (_r) => _r.readUUID(), this._indexReader, this._viewIndex, 5);
   }
 
   get rawValue(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 7, 6, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 7, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 7, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 6);
   }
 
   get bytesValue(): BebopArrayView<number> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 8, 7, (_r) => _r.readArrayView((_r) => _r.readByte(), 1));
-    }
-    return readMessageField(this.message, 8, (_r) => _r.readArrayView((_r) => _r.readByte(), 1), this._indexReader);
+    return readMessageField(this.message, 8, (_r) => _r.readArrayView((_r) => _r.readByte(), 1, undefined, false, readByteAt), this._indexReader, this._viewIndex, 7);
   }
 
   get timestampValue(): BebopTimestamp | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 9, 8, (_r) => _r.readTimestamp());
-    }
-    return readMessageField(this.message, 9, (_r) => _r.readTimestamp(), this._indexReader);
+    return readMessageField(this.message, 9, (_r) => _r.readTimestamp(), this._indexReader, this._viewIndex, 8);
   }
 
   get durationValue(): BebopDuration | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 10, 9, (_r) => _r.readDuration());
-    }
-    return readMessageField(this.message, 10, (_r) => _r.readDuration(), this._indexReader);
+    return readMessageField(this.message, 10, (_r) => _r.readDuration(), this._indexReader, this._viewIndex, 9);
   }
 
   get integerValue(): IntegerValueView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 11, 10, (_r) => _r.readNestedView(IntegerValueView));
-    }
-    return readMessageField(this.message, 11, (_r) => _r.readNestedView(IntegerValueView), this._indexReader);
+    return readMessageField(this.message, 11, (_r) => _r.readNestedView(IntegerValueView), this._indexReader, this._viewIndex, 10);
   }
 
   static readFrom(reader: BebopViewReader): LiteralValueView {
-    const view = new LiteralValueView(reader.readMessage(), reader, reader.recordIndex(11));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex16 = reader.recordIndex(11);
+    const view = new LiteralValueView(message, reader.messageParent(_viewIndex16), _viewIndex16);
+    if (reader.isCheckedIndex) {
       view.kind;
       view.boolValue;
       view.intValue;
@@ -1210,6 +1153,7 @@ export class LiteralValueView {
       view.timestampValue;
       view.durationValue;
       view.integerValue;
+      reader.checkMessageEnd(message, _viewIndex16!, 11);
     }
     return view;
   }
@@ -1232,9 +1176,7 @@ export class LiteralValueView {
  */
 export const LiteralValue = {
   schemaId: 0x197d5e1869c3d47dcfb318655caf343fn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<LiteralValue>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<LiteralValue, BebopInput<LiteralValue>, Options[0]>(LiteralValue, value, options[0]);
-  },
+  encode: ((value: BebopInput<LiteralValue>, options?: BebopEncodeOptions) => encodeRecord(LiteralValue, value, options)) as BebopRecordEncoder<BebopInput<LiteralValue>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): LiteralValue {
     return decode(LiteralValue, bytes, options);
   },
@@ -1389,69 +1331,69 @@ export const LiteralValue = {
     const block = index.records(12);
     if (value.kind !== undefined) {
       writer.markMessageField(message, 1);
-      const _start15 = index.position();
+      const _start17 = index.position();
       writer.writeByte(value.kind);
-      index.recordOffset(block, 0, _start15, viewIndexNone);
+      index.recordOffset(block, 0, _start17, viewIndexNone);
     }
     if (value.boolValue !== undefined) {
       writer.markMessageField(message, 2);
-      const _start17 = index.position();
+      const _start19 = index.position();
       writer.writeBool(value.boolValue);
-      index.recordOffset(block, 1, _start17, viewIndexNone);
+      index.recordOffset(block, 1, _start19, viewIndexNone);
     }
     if (value.intValue !== undefined) {
       writer.markMessageField(message, 3);
-      const _start19 = index.position();
+      const _start21 = index.position();
       writer.writeInt64(value.intValue);
-      index.recordOffset(block, 2, _start19, viewIndexNone);
+      index.recordOffset(block, 2, _start21, viewIndexNone);
     }
     if (value.floatValue !== undefined) {
       writer.markMessageField(message, 4);
-      const _start21 = index.position();
+      const _start23 = index.position();
       writer.writeFloat64(value.floatValue);
-      index.recordOffset(block, 3, _start21, viewIndexNone);
+      index.recordOffset(block, 3, _start23, viewIndexNone);
     }
     if (value.stringValue !== undefined) {
       writer.markMessageField(message, 5);
-      const _start23 = index.position();
+      const _start25 = index.position();
       writer.writeString(value.stringValue);
-      index.recordOffset(block, 4, _start23, viewIndexNone);
+      index.recordOffset(block, 4, _start25, viewIndexNone);
     }
     if (value.uuidValue !== undefined) {
       writer.markMessageField(message, 6);
-      const _start25 = index.position();
+      const _start27 = index.position();
       BebopUUID.writeInto(writer, value.uuidValue);
-      index.recordOffset(block, 5, _start25, viewIndexNone);
+      index.recordOffset(block, 5, _start27, viewIndexNone);
     }
     if (value.rawValue !== undefined) {
       writer.markMessageField(message, 7);
-      const _start27 = index.position();
+      const _start29 = index.position();
       writer.writeString(value.rawValue);
-      index.recordOffset(block, 6, _start27, viewIndexNone);
+      index.recordOffset(block, 6, _start29, viewIndexNone);
     }
     if (value.bytesValue !== undefined) {
       writer.markMessageField(message, 8);
-      const _start29 = index.position();
+      const _start31 = index.position();
       writer.writeUint8Array(value.bytesValue);
-      index.recordOffset(block, 7, _start29, viewIndexNone);
+      index.recordOffset(block, 7, _start31, viewIndexNone);
     }
     if (value.timestampValue !== undefined) {
       writer.markMessageField(message, 9);
-      const _start31 = index.position();
+      const _start33 = index.position();
       writer.writeTimestamp(value.timestampValue);
-      index.recordOffset(block, 8, _start31, viewIndexNone);
+      index.recordOffset(block, 8, _start33, viewIndexNone);
     }
     if (value.durationValue !== undefined) {
       writer.markMessageField(message, 10);
-      const _start33 = index.position();
+      const _start35 = index.position();
       writer.writeDuration(value.durationValue);
-      index.recordOffset(block, 9, _start33, viewIndexNone);
+      index.recordOffset(block, 9, _start35, viewIndexNone);
     }
     if (value.integerValue !== undefined) {
       writer.markMessageField(message, 11);
-      const _start35 = index.position();
+      const _start37 = index.position();
       IntegerValue.writeInto(writer, value.integerValue);
-      index.recordOffset(block, 10, _start35, viewIndexNone);
+      index.recordOffset(block, 10, _start37, viewIndexNone);
     }
     index.recordOffset(block, 11, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -1613,13 +1555,13 @@ export class DecoratorArgView {
 
   static readFrom(reader: BebopViewReader): DecoratorArgView {
     const start = reader.position;
-    const _viewIndex37 = reader.recordIndex(2);
-    const nameValue = _viewIndex37 === undefined
+    const _viewIndex39 = reader.structIndex(2);
+    const nameValue = _viewIndex39 === undefined
       ? reader.readStringView()
-      : reader.indexedField(_viewIndex37, 0, (_r) => _r.readStringView());
-    const valueValue = _viewIndex37 === undefined
+      : reader.indexedField(_viewIndex39, 0, (_r) => _r.readStringView());
+    const valueValue = _viewIndex39 === undefined
       ? reader.readNestedView(LiteralValueView)
-      : reader.indexedField(_viewIndex37, 1, (_r) => _r.readNestedView(LiteralValueView));
+      : reader.indexedField(_viewIndex39, 1, (_r) => _r.readNestedView(LiteralValueView), true);
     return new DecoratorArgView(reader.encodedFrom(start), nameValue, valueValue);
   }
 
@@ -1639,9 +1581,7 @@ export class DecoratorArgView {
  */
 export const DecoratorArg = {
   schemaId: 0x588e7ae265454ee771d28aa0ad9151e6n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<DecoratorArg>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<DecoratorArg, BebopInput<DecoratorArg>, Options[0]>(DecoratorArg, value, options[0]);
-  },
+  encode: ((value: BebopInput<DecoratorArg>, options?: BebopEncodeOptions) => encodeRecord(DecoratorArg, value, options)) as BebopRecordEncoder<BebopInput<DecoratorArg>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): DecoratorArg {
     return decode(DecoratorArg, bytes, options);
   },
@@ -1672,12 +1612,12 @@ export const DecoratorArg = {
   },
   writeIndexed(writer: BebopWriter, index: BebopIndexWriter, value: BebopInput<DecoratorArg>): number {
     const block = index.records(3);
-    const _start38 = index.position();
-    writer.writeString(value.name);
-    index.recordOffset(block, 0, _start38, viewIndexNone);
     const _start40 = index.position();
-    const _child41 = LiteralValue.writeIndexed(writer, index, value.value);
-    index.recordOffset(block, 1, _start40, _child41);
+    writer.writeString(value.name);
+    index.recordOffset(block, 0, _start40, viewIndexNone);
+    const _start42 = index.position();
+    const _child43 = LiteralValue.writeIndexed(writer, index, value.value);
+    index.recordOffset(block, 1, _start42, _child43);
     index.recordOffset(block, 2, index.position(), viewIndexNone);
     return block;
   },
@@ -1738,7 +1678,7 @@ export type DecoratorUsage = {
 };
 
 export class DecoratorUsageView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -1747,31 +1687,28 @@ export class DecoratorUsageView {
   }
 
   get fqn(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get args(): BebopArrayView<DecoratorArgView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorArgView), undefined, (_r) => _r.skipNestedView(DecoratorArgView)));
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorArgView), undefined, (_r) => _r.skipNestedView(DecoratorArgView)), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorArgView), undefined, (_r) => _r.skipNestedView(DecoratorArgView), true), this._indexReader, this._viewIndex, 1, true);
   }
 
   get exportData(): BebopMapView<BebopStringView, LiteralValueView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(LiteralValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(LiteralValueView), { leafValues: false, stringKeys: true }));
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(LiteralValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(LiteralValueView), { leafValues: false, stringKeys: true }), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readNestedView(LiteralValueView), (_r) => _r.skipString(), (_r) => _r.skipNestedView(LiteralValueView), { leafValues: false, stringKeys: true }), this._indexReader, this._viewIndex, 2, true);
   }
 
   static readFrom(reader: BebopViewReader): DecoratorUsageView {
-    const view = new DecoratorUsageView(reader.readMessage(), reader, reader.recordIndex(3));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex44 = reader.recordIndex(3);
+    const view = new DecoratorUsageView(message, reader.messageParent(_viewIndex44), _viewIndex44);
+    if (reader.isCheckedIndex) {
       view.fqn;
       view.args;
+      view.exportData;
+      reader.checkMessageEnd(message, _viewIndex44!, 3);
+    }
+    else if (reader.isPreparingMaps) {
       view.exportData;
     }
     return view;
@@ -1796,9 +1733,7 @@ export class DecoratorUsageView {
  */
 export const DecoratorUsage = {
   schemaId: 0x2afb46ee534a7dcd3480f4c46d2b03c2n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<DecoratorUsage>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<DecoratorUsage, BebopInput<DecoratorUsage>, Options[0]>(DecoratorUsage, value, options[0]);
-  },
+  encode: ((value: BebopInput<DecoratorUsage>, options?: BebopEncodeOptions) => encodeRecord(DecoratorUsage, value, options)) as BebopRecordEncoder<BebopInput<DecoratorUsage>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): DecoratorUsage {
     return decode(DecoratorUsage, bytes, options);
   },
@@ -1856,9 +1791,9 @@ export const DecoratorUsage = {
       maxTag = 2;
       blockMask |= 1;
       size += 4;
-      for (let _i42 = 0; _i42 < value.args.length; _i42++) {
-        const _item43 = value.args[_i42]!;
-        size += DecoratorArg.encodedSize(_item43);
+      for (let _i45 = 0; _i45 < value.args.length; _i45++) {
+        const _item46 = value.args[_i45]!;
+        size += DecoratorArg.encodedSize(_item46);
       }
     }
     if (value.exportData !== undefined) {
@@ -1866,9 +1801,9 @@ export const DecoratorUsage = {
       maxTag = 3;
       blockMask |= 1;
       size += 4;
-      for (const [_key44, _value45] of value.exportData) {
-        size += 5 + utf8ByteLength(_key44);
-        size += LiteralValue.encodedSize(_value45);
+      for (const [_key47, _value48] of value.exportData) {
+        size += 5 + utf8ByteLength(_key47);
+        size += LiteralValue.encodedSize(_value48);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -1878,29 +1813,29 @@ export const DecoratorUsage = {
     const block = index.records(4);
     if (value.fqn !== undefined) {
       writer.markMessageField(message, 1);
-      const _start46 = index.position();
+      const _start49 = index.position();
       writer.writeString(value.fqn);
-      index.recordOffset(block, 0, _start46, viewIndexNone);
+      index.recordOffset(block, 0, _start49, viewIndexNone);
     }
     if (value.args !== undefined) {
       writer.markMessageField(message, 2);
-      const _start48 = index.position();
-      const _block50 = index.array(value.args, true, true, (item) => {
+      const _start51 = index.position();
+      const _block53 = index.array(value.args, true, true, (item) => {
         return DecoratorArg.writeIndexed(writer, index, item);
       });
-      const _child49 = _block50;
-      index.recordOffset(block, 1, _start48, _child49);
+      const _child52 = _block53;
+      index.recordOffset(block, 1, _start51, _child52);
     }
     if (value.exportData !== undefined) {
       writer.markMessageField(message, 3);
-      const _start51 = index.position();
-      const _block53 = index.map(value.exportData, "string", (key) => {
+      const _start54 = index.position();
+      const _block56 = index.map(value.exportData, "string", (key) => {
         writer.writeString(key);
       }, (item) => {
         return LiteralValue.writeIndexed(writer, index, item);
       }, false);
-      const _child52 = _block53;
-      index.recordOffset(block, 2, _start51, _child52);
+      const _child55 = _block56;
+      index.recordOffset(block, 2, _start54, _child55);
     }
     index.recordOffset(block, 3, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -1985,7 +1920,7 @@ export type FieldDescriptor = {
 };
 
 export class FieldDescriptorView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -1994,47 +1929,38 @@ export class FieldDescriptorView {
   }
 
   get name(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get documentation(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get type(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 2, true);
   }
 
   get index(): number | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readUint32());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readUint32(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readUint32(), this._indexReader, this._viewIndex, 3);
   }
 
   get decorators(): BebopArrayView<DecoratorUsageView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)));
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView), true), this._indexReader, this._viewIndex, 4, true);
   }
 
   static readFrom(reader: BebopViewReader): FieldDescriptorView {
-    const view = new FieldDescriptorView(reader.readMessage(), reader, reader.recordIndex(5));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex57 = reader.recordIndex(5);
+    const view = new FieldDescriptorView(message, reader.messageParent(_viewIndex57), _viewIndex57);
+    if (reader.isCheckedIndex) {
       view.name;
       view.documentation;
       view.type;
       view.index;
+      view.decorators;
+      reader.checkMessageEnd(message, _viewIndex57!, 5);
+    }
+    else if (reader.isPreparingMaps) {
       view.decorators;
     }
     return view;
@@ -2059,9 +1985,7 @@ export class FieldDescriptorView {
  */
 export const FieldDescriptor = {
   schemaId: 0xddb9f4a156c4173164e0fe453c640c53n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<FieldDescriptor>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<FieldDescriptor, BebopInput<FieldDescriptor>, Options[0]>(FieldDescriptor, value, options[0]);
-  },
+  encode: ((value: BebopInput<FieldDescriptor>, options?: BebopEncodeOptions) => encodeRecord(FieldDescriptor, value, options)) as BebopRecordEncoder<BebopInput<FieldDescriptor>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): FieldDescriptor {
     return decode(FieldDescriptor, bytes, options);
   },
@@ -2144,9 +2068,9 @@ export const FieldDescriptor = {
       maxTag = 5;
       blockMask |= 1;
       size += 4;
-      for (let _i54 = 0; _i54 < value.decorators.length; _i54++) {
-        const _item55 = value.decorators[_i54]!;
-        size += DecoratorUsage.encodedSize(_item55);
+      for (let _i58 = 0; _i58 < value.decorators.length; _i58++) {
+        const _item59 = value.decorators[_i58]!;
+        size += DecoratorUsage.encodedSize(_item59);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -2156,36 +2080,36 @@ export const FieldDescriptor = {
     const block = index.records(6);
     if (value.name !== undefined) {
       writer.markMessageField(message, 1);
-      const _start56 = index.position();
+      const _start60 = index.position();
       writer.writeString(value.name);
-      index.recordOffset(block, 0, _start56, viewIndexNone);
+      index.recordOffset(block, 0, _start60, viewIndexNone);
     }
     if (value.documentation !== undefined) {
       writer.markMessageField(message, 2);
-      const _start58 = index.position();
+      const _start62 = index.position();
       writer.writeString(value.documentation);
-      index.recordOffset(block, 1, _start58, viewIndexNone);
+      index.recordOffset(block, 1, _start62, viewIndexNone);
     }
     if (value.type !== undefined) {
       writer.markMessageField(message, 3);
-      const _start60 = index.position();
-      const _child61 = TypeDescriptor.writeIndexed(writer, index, value.type);
-      index.recordOffset(block, 2, _start60, _child61);
+      const _start64 = index.position();
+      const _child65 = TypeDescriptor.writeIndexed(writer, index, value.type);
+      index.recordOffset(block, 2, _start64, _child65);
     }
     if (value.index !== undefined) {
       writer.markMessageField(message, 4);
-      const _start62 = index.position();
+      const _start66 = index.position();
       writer.writeUint32(value.index);
-      index.recordOffset(block, 3, _start62, viewIndexNone);
+      index.recordOffset(block, 3, _start66, viewIndexNone);
     }
     if (value.decorators !== undefined) {
       writer.markMessageField(message, 5);
-      const _start64 = index.position();
-      const _block66 = index.array(value.decorators, true, true, (item) => {
+      const _start68 = index.position();
+      const _block70 = index.array(value.decorators, true, true, (item) => {
         return DecoratorUsage.writeIndexed(writer, index, item);
       });
-      const _child65 = _block66;
-      index.recordOffset(block, 4, _start64, _child65);
+      const _child69 = _block70;
+      index.recordOffset(block, 4, _start68, _child69);
     }
     index.recordOffset(block, 5, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -2283,7 +2207,7 @@ export type EnumMemberDescriptor = {
 };
 
 export class EnumMemberDescriptorView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -2292,48 +2216,39 @@ export class EnumMemberDescriptorView {
   }
 
   get name(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get documentation(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get value(): bigint | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readUint64());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readUint64(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readUint64(), this._indexReader, this._viewIndex, 2);
   }
 
   get decorators(): BebopArrayView<DecoratorUsageView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)));
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView), true), this._indexReader, this._viewIndex, 3, true);
   }
 
   get valueExpr(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 4);
   }
 
   static readFrom(reader: BebopViewReader): EnumMemberDescriptorView {
-    const view = new EnumMemberDescriptorView(reader.readMessage(), reader, reader.recordIndex(5));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex71 = reader.recordIndex(5);
+    const view = new EnumMemberDescriptorView(message, reader.messageParent(_viewIndex71), _viewIndex71);
+    if (reader.isCheckedIndex) {
       view.name;
       view.documentation;
       view.value;
       view.decorators;
       view.valueExpr;
+      reader.checkMessageEnd(message, _viewIndex71!, 5);
+    }
+    else if (reader.isPreparingMaps) {
+      view.decorators;
     }
     return view;
   }
@@ -2355,9 +2270,7 @@ export class EnumMemberDescriptorView {
  */
 export const EnumMemberDescriptor = {
   schemaId: 0x89ad1d214668bfa41a97e5cdc734d0f1n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<EnumMemberDescriptor>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<EnumMemberDescriptor, BebopInput<EnumMemberDescriptor>, Options[0]>(EnumMemberDescriptor, value, options[0]);
-  },
+  encode: ((value: BebopInput<EnumMemberDescriptor>, options?: BebopEncodeOptions) => encodeRecord(EnumMemberDescriptor, value, options)) as BebopRecordEncoder<BebopInput<EnumMemberDescriptor>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): EnumMemberDescriptor {
     return decode(EnumMemberDescriptor, bytes, options);
   },
@@ -2434,9 +2347,9 @@ export const EnumMemberDescriptor = {
       maxTag = 4;
       blockMask |= 1;
       size += 4;
-      for (let _i67 = 0; _i67 < value.decorators.length; _i67++) {
-        const _item68 = value.decorators[_i67]!;
-        size += DecoratorUsage.encodedSize(_item68);
+      for (let _i72 = 0; _i72 < value.decorators.length; _i72++) {
+        const _item73 = value.decorators[_i72]!;
+        size += DecoratorUsage.encodedSize(_item73);
       }
     }
     if (value.valueExpr !== undefined) {
@@ -2452,36 +2365,36 @@ export const EnumMemberDescriptor = {
     const block = index.records(6);
     if (value.name !== undefined) {
       writer.markMessageField(message, 1);
-      const _start69 = index.position();
+      const _start74 = index.position();
       writer.writeString(value.name);
-      index.recordOffset(block, 0, _start69, viewIndexNone);
+      index.recordOffset(block, 0, _start74, viewIndexNone);
     }
     if (value.documentation !== undefined) {
       writer.markMessageField(message, 2);
-      const _start71 = index.position();
+      const _start76 = index.position();
       writer.writeString(value.documentation);
-      index.recordOffset(block, 1, _start71, viewIndexNone);
+      index.recordOffset(block, 1, _start76, viewIndexNone);
     }
     if (value.value !== undefined) {
       writer.markMessageField(message, 3);
-      const _start73 = index.position();
+      const _start78 = index.position();
       writer.writeUint64(value.value);
-      index.recordOffset(block, 2, _start73, viewIndexNone);
+      index.recordOffset(block, 2, _start78, viewIndexNone);
     }
     if (value.decorators !== undefined) {
       writer.markMessageField(message, 4);
-      const _start75 = index.position();
-      const _block77 = index.array(value.decorators, true, true, (item) => {
+      const _start80 = index.position();
+      const _block82 = index.array(value.decorators, true, true, (item) => {
         return DecoratorUsage.writeIndexed(writer, index, item);
       });
-      const _child76 = _block77;
-      index.recordOffset(block, 3, _start75, _child76);
+      const _child81 = _block82;
+      index.recordOffset(block, 3, _start80, _child81);
     }
     if (value.valueExpr !== undefined) {
       writer.markMessageField(message, 5);
-      const _start78 = index.position();
+      const _start83 = index.position();
       writer.writeString(value.valueExpr);
-      index.recordOffset(block, 4, _start78, viewIndexNone);
+      index.recordOffset(block, 4, _start83, viewIndexNone);
     }
     index.recordOffset(block, 5, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -2596,7 +2509,7 @@ export type UnionBranchDescriptor = {
 };
 
 export class UnionBranchDescriptorView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -2605,55 +2518,43 @@ export class UnionBranchDescriptorView {
   }
 
   get discriminator(): number | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readByte(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readByte(), this._indexReader, this._viewIndex, 0);
   }
 
   get documentation(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get inlineFqn(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 2);
   }
 
   get typeRefFqn(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 3);
   }
 
   get name(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 4);
   }
 
   get decorators(): BebopArrayView<DecoratorUsageView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 6, 5, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)));
-    }
-    return readMessageField(this.message, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)), this._indexReader);
+    return readMessageField(this.message, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView), true), this._indexReader, this._viewIndex, 5, true);
   }
 
   static readFrom(reader: BebopViewReader): UnionBranchDescriptorView {
-    const view = new UnionBranchDescriptorView(reader.readMessage(), reader, reader.recordIndex(6));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex85 = reader.recordIndex(6);
+    const view = new UnionBranchDescriptorView(message, reader.messageParent(_viewIndex85), _viewIndex85);
+    if (reader.isCheckedIndex) {
       view.discriminator;
       view.documentation;
       view.inlineFqn;
       view.typeRefFqn;
       view.name;
+      view.decorators;
+      reader.checkMessageEnd(message, _viewIndex85!, 6);
+    }
+    else if (reader.isPreparingMaps) {
       view.decorators;
     }
     return view;
@@ -2686,9 +2587,7 @@ export class UnionBranchDescriptorView {
  */
 export const UnionBranchDescriptor = {
   schemaId: 0xf9fbde0a6231019015e6ff7c78c03138n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<UnionBranchDescriptor>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<UnionBranchDescriptor, BebopInput<UnionBranchDescriptor>, Options[0]>(UnionBranchDescriptor, value, options[0]);
-  },
+  encode: ((value: BebopInput<UnionBranchDescriptor>, options?: BebopEncodeOptions) => encodeRecord(UnionBranchDescriptor, value, options)) as BebopRecordEncoder<BebopInput<UnionBranchDescriptor>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): UnionBranchDescriptor {
     return decode(UnionBranchDescriptor, bytes, options);
   },
@@ -2782,9 +2681,9 @@ export const UnionBranchDescriptor = {
       maxTag = 6;
       blockMask |= 1;
       size += 4;
-      for (let _i80 = 0; _i80 < value.decorators.length; _i80++) {
-        const _item81 = value.decorators[_i80]!;
-        size += DecoratorUsage.encodedSize(_item81);
+      for (let _i86 = 0; _i86 < value.decorators.length; _i86++) {
+        const _item87 = value.decorators[_i86]!;
+        size += DecoratorUsage.encodedSize(_item87);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -2794,42 +2693,42 @@ export const UnionBranchDescriptor = {
     const block = index.records(7);
     if (value.discriminator !== undefined) {
       writer.markMessageField(message, 1);
-      const _start82 = index.position();
+      const _start88 = index.position();
       writer.writeByte(value.discriminator);
-      index.recordOffset(block, 0, _start82, viewIndexNone);
+      index.recordOffset(block, 0, _start88, viewIndexNone);
     }
     if (value.documentation !== undefined) {
       writer.markMessageField(message, 2);
-      const _start84 = index.position();
+      const _start90 = index.position();
       writer.writeString(value.documentation);
-      index.recordOffset(block, 1, _start84, viewIndexNone);
+      index.recordOffset(block, 1, _start90, viewIndexNone);
     }
     if (value.inlineFqn !== undefined) {
       writer.markMessageField(message, 3);
-      const _start86 = index.position();
+      const _start92 = index.position();
       writer.writeString(value.inlineFqn);
-      index.recordOffset(block, 2, _start86, viewIndexNone);
+      index.recordOffset(block, 2, _start92, viewIndexNone);
     }
     if (value.typeRefFqn !== undefined) {
       writer.markMessageField(message, 4);
-      const _start88 = index.position();
+      const _start94 = index.position();
       writer.writeString(value.typeRefFqn);
-      index.recordOffset(block, 3, _start88, viewIndexNone);
+      index.recordOffset(block, 3, _start94, viewIndexNone);
     }
     if (value.name !== undefined) {
       writer.markMessageField(message, 5);
-      const _start90 = index.position();
+      const _start96 = index.position();
       writer.writeString(value.name);
-      index.recordOffset(block, 4, _start90, viewIndexNone);
+      index.recordOffset(block, 4, _start96, viewIndexNone);
     }
     if (value.decorators !== undefined) {
       writer.markMessageField(message, 6);
-      const _start92 = index.position();
-      const _block94 = index.array(value.decorators, true, true, (item) => {
+      const _start98 = index.position();
+      const _block100 = index.array(value.decorators, true, true, (item) => {
         return DecoratorUsage.writeIndexed(writer, index, item);
       });
-      const _child93 = _block94;
-      index.recordOffset(block, 5, _start92, _child93);
+      const _child99 = _block100;
+      index.recordOffset(block, 5, _start98, _child99);
     }
     index.recordOffset(block, 6, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -2937,7 +2836,7 @@ export type MethodDescriptor = {
 };
 
 export class MethodDescriptorView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -2946,63 +2845,48 @@ export class MethodDescriptorView {
   }
 
   get name(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get documentation(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get requestType(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 2, true);
   }
 
   get responseType(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 3, true);
   }
 
   get methodType(): MethodType | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readByte() as MethodType);
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readByte() as MethodType, this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readByte() as MethodType, this._indexReader, this._viewIndex, 4);
   }
 
   get id(): number | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 6, 5, (_r) => _r.readUint32());
-    }
-    return readMessageField(this.message, 6, (_r) => _r.readUint32(), this._indexReader);
+    return readMessageField(this.message, 6, (_r) => _r.readUint32(), this._indexReader, this._viewIndex, 5);
   }
 
   get decorators(): BebopArrayView<DecoratorUsageView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 7, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)));
-    }
-    return readMessageField(this.message, 7, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)), this._indexReader);
+    return readMessageField(this.message, 7, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView), true), this._indexReader, this._viewIndex, 6, true);
   }
 
   static readFrom(reader: BebopViewReader): MethodDescriptorView {
-    const view = new MethodDescriptorView(reader.readMessage(), reader, reader.recordIndex(7));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex101 = reader.recordIndex(7);
+    const view = new MethodDescriptorView(message, reader.messageParent(_viewIndex101), _viewIndex101);
+    if (reader.isCheckedIndex) {
       view.name;
       view.documentation;
       view.requestType;
       view.responseType;
       view.methodType;
       view.id;
+      view.decorators;
+      reader.checkMessageEnd(message, _viewIndex101!, 7);
+    }
+    else if (reader.isPreparingMaps) {
       view.decorators;
     }
     return view;
@@ -3024,9 +2908,7 @@ export class MethodDescriptorView {
  */
 export const MethodDescriptor = {
   schemaId: 0x17bbf76634ebb04dbe89d320508c44b6n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<MethodDescriptor>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<MethodDescriptor, BebopInput<MethodDescriptor>, Options[0]>(MethodDescriptor, value, options[0]);
-  },
+  encode: ((value: BebopInput<MethodDescriptor>, options?: BebopEncodeOptions) => encodeRecord(MethodDescriptor, value, options)) as BebopRecordEncoder<BebopInput<MethodDescriptor>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): MethodDescriptor {
     return decode(MethodDescriptor, bytes, options);
   },
@@ -3131,9 +3013,9 @@ export const MethodDescriptor = {
       maxTag = 7;
       blockMask |= 1;
       size += 4;
-      for (let _i95 = 0; _i95 < value.decorators.length; _i95++) {
-        const _item96 = value.decorators[_i95]!;
-        size += DecoratorUsage.encodedSize(_item96);
+      for (let _i102 = 0; _i102 < value.decorators.length; _i102++) {
+        const _item103 = value.decorators[_i102]!;
+        size += DecoratorUsage.encodedSize(_item103);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -3143,48 +3025,48 @@ export const MethodDescriptor = {
     const block = index.records(8);
     if (value.name !== undefined) {
       writer.markMessageField(message, 1);
-      const _start97 = index.position();
+      const _start104 = index.position();
       writer.writeString(value.name);
-      index.recordOffset(block, 0, _start97, viewIndexNone);
+      index.recordOffset(block, 0, _start104, viewIndexNone);
     }
     if (value.documentation !== undefined) {
       writer.markMessageField(message, 2);
-      const _start99 = index.position();
+      const _start106 = index.position();
       writer.writeString(value.documentation);
-      index.recordOffset(block, 1, _start99, viewIndexNone);
+      index.recordOffset(block, 1, _start106, viewIndexNone);
     }
     if (value.requestType !== undefined) {
       writer.markMessageField(message, 3);
-      const _start101 = index.position();
-      const _child102 = TypeDescriptor.writeIndexed(writer, index, value.requestType);
-      index.recordOffset(block, 2, _start101, _child102);
+      const _start108 = index.position();
+      const _child109 = TypeDescriptor.writeIndexed(writer, index, value.requestType);
+      index.recordOffset(block, 2, _start108, _child109);
     }
     if (value.responseType !== undefined) {
       writer.markMessageField(message, 4);
-      const _start103 = index.position();
-      const _child104 = TypeDescriptor.writeIndexed(writer, index, value.responseType);
-      index.recordOffset(block, 3, _start103, _child104);
+      const _start110 = index.position();
+      const _child111 = TypeDescriptor.writeIndexed(writer, index, value.responseType);
+      index.recordOffset(block, 3, _start110, _child111);
     }
     if (value.methodType !== undefined) {
       writer.markMessageField(message, 5);
-      const _start105 = index.position();
+      const _start112 = index.position();
       writer.writeByte(value.methodType);
-      index.recordOffset(block, 4, _start105, viewIndexNone);
+      index.recordOffset(block, 4, _start112, viewIndexNone);
     }
     if (value.id !== undefined) {
       writer.markMessageField(message, 6);
-      const _start107 = index.position();
+      const _start114 = index.position();
       writer.writeUint32(value.id);
-      index.recordOffset(block, 5, _start107, viewIndexNone);
+      index.recordOffset(block, 5, _start114, viewIndexNone);
     }
     if (value.decorators !== undefined) {
       writer.markMessageField(message, 7);
-      const _start109 = index.position();
-      const _block111 = index.array(value.decorators, true, true, (item) => {
+      const _start116 = index.position();
+      const _block118 = index.array(value.decorators, true, true, (item) => {
         return DecoratorUsage.writeIndexed(writer, index, item);
       });
-      const _child110 = _block111;
-      index.recordOffset(block, 6, _start109, _child110);
+      const _child117 = _block118;
+      index.recordOffset(block, 6, _start116, _child117);
     }
     index.recordOffset(block, 7, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -3297,7 +3179,7 @@ export type EnumDef = {
 };
 
 export class EnumDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -3306,32 +3188,29 @@ export class EnumDefView {
   }
 
   get baseType(): TypeKind | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte() as TypeKind);
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readByte() as TypeKind, this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readByte() as TypeKind, this._indexReader, this._viewIndex, 0);
   }
 
   get members(): BebopArrayView<EnumMemberDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(EnumMemberDescriptorView), undefined, (_r) => _r.skipNestedView(EnumMemberDescriptorView)));
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(EnumMemberDescriptorView), undefined, (_r) => _r.skipNestedView(EnumMemberDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(EnumMemberDescriptorView), undefined, (_r) => _r.skipNestedView(EnumMemberDescriptorView), true), this._indexReader, this._viewIndex, 1, true);
   }
 
   get isFlags(): boolean | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readBool());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readBool(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readBool(), this._indexReader, this._viewIndex, 2);
   }
 
   static readFrom(reader: BebopViewReader): EnumDefView {
-    const view = new EnumDefView(reader.readMessage(), reader, reader.recordIndex(3));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex119 = reader.recordIndex(3);
+    const view = new EnumDefView(message, reader.messageParent(_viewIndex119), _viewIndex119);
+    if (reader.isCheckedIndex) {
       view.baseType;
       view.members;
       view.isFlags;
+      reader.checkMessageEnd(message, _viewIndex119!, 3);
+    }
+    else if (reader.isPreparingMaps) {
+      view.members;
     }
     return view;
   }
@@ -3354,9 +3233,7 @@ export class EnumDefView {
  */
 export const EnumDef = {
   schemaId: 0x3830f6cb2cd652ef8bf286bc0ef01a1an,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<EnumDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<EnumDef, BebopInput<EnumDef>, Options[0]>(EnumDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<EnumDef>, options?: BebopEncodeOptions) => encodeRecord(EnumDef, value, options)) as BebopRecordEncoder<BebopInput<EnumDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): EnumDef {
     return decode(EnumDef, bytes, options);
   },
@@ -3411,9 +3288,9 @@ export const EnumDef = {
       maxTag = 2;
       blockMask |= 1;
       size += 4;
-      for (let _i112 = 0; _i112 < value.members.length; _i112++) {
-        const _item113 = value.members[_i112]!;
-        size += EnumMemberDescriptor.encodedSize(_item113);
+      for (let _i120 = 0; _i120 < value.members.length; _i120++) {
+        const _item121 = value.members[_i120]!;
+        size += EnumMemberDescriptor.encodedSize(_item121);
       }
     }
     if (value.isFlags !== undefined) {
@@ -3429,24 +3306,24 @@ export const EnumDef = {
     const block = index.records(4);
     if (value.baseType !== undefined) {
       writer.markMessageField(message, 1);
-      const _start114 = index.position();
+      const _start122 = index.position();
       writer.writeByte(value.baseType);
-      index.recordOffset(block, 0, _start114, viewIndexNone);
+      index.recordOffset(block, 0, _start122, viewIndexNone);
     }
     if (value.members !== undefined) {
       writer.markMessageField(message, 2);
-      const _start116 = index.position();
-      const _block118 = index.array(value.members, true, true, (item) => {
+      const _start124 = index.position();
+      const _block126 = index.array(value.members, true, true, (item) => {
         return EnumMemberDescriptor.writeIndexed(writer, index, item);
       });
-      const _child117 = _block118;
-      index.recordOffset(block, 1, _start116, _child117);
+      const _child125 = _block126;
+      index.recordOffset(block, 1, _start124, _child125);
     }
     if (value.isFlags !== undefined) {
       writer.markMessageField(message, 3);
-      const _start119 = index.position();
+      const _start127 = index.position();
       writer.writeBool(value.isFlags);
-      index.recordOffset(block, 2, _start119, viewIndexNone);
+      index.recordOffset(block, 2, _start127, viewIndexNone);
     }
     index.recordOffset(block, 3, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -3522,7 +3399,7 @@ export type StructDef = {
 };
 
 export class StructDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -3531,32 +3408,29 @@ export class StructDefView {
   }
 
   get fields(): BebopArrayView<FieldDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(FieldDescriptorView), undefined, (_r) => _r.skipNestedView(FieldDescriptorView)));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(FieldDescriptorView), undefined, (_r) => _r.skipNestedView(FieldDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(FieldDescriptorView), undefined, (_r) => _r.skipNestedView(FieldDescriptorView), true), this._indexReader, this._viewIndex, 0, true);
   }
 
   get isMutable(): boolean | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readBool());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readBool(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readBool(), this._indexReader, this._viewIndex, 1);
   }
 
   get fixedSize(): number | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readUint32());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readUint32(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readUint32(), this._indexReader, this._viewIndex, 2);
   }
 
   static readFrom(reader: BebopViewReader): StructDefView {
-    const view = new StructDefView(reader.readMessage(), reader, reader.recordIndex(3));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex129 = reader.recordIndex(3);
+    const view = new StructDefView(message, reader.messageParent(_viewIndex129), _viewIndex129);
+    if (reader.isCheckedIndex) {
       view.fields;
       view.isMutable;
       view.fixedSize;
+      reader.checkMessageEnd(message, _viewIndex129!, 3);
+    }
+    else if (reader.isPreparingMaps) {
+      view.fields;
     }
     return view;
   }
@@ -3578,9 +3452,7 @@ export class StructDefView {
  */
 export const StructDef = {
   schemaId: 0xa0b1fb33a9ddddc28b021336b5ce7a1fn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<StructDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<StructDef, BebopInput<StructDef>, Options[0]>(StructDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<StructDef>, options?: BebopEncodeOptions) => encodeRecord(StructDef, value, options)) as BebopRecordEncoder<BebopInput<StructDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): StructDef {
     return decode(StructDef, bytes, options);
   },
@@ -3629,9 +3501,9 @@ export const StructDef = {
       maxTag = 1;
       blockMask |= 1;
       size += 4;
-      for (let _i121 = 0; _i121 < value.fields.length; _i121++) {
-        const _item122 = value.fields[_i121]!;
-        size += FieldDescriptor.encodedSize(_item122);
+      for (let _i130 = 0; _i130 < value.fields.length; _i130++) {
+        const _item131 = value.fields[_i130]!;
+        size += FieldDescriptor.encodedSize(_item131);
       }
     }
     if (value.isMutable !== undefined) {
@@ -3653,24 +3525,24 @@ export const StructDef = {
     const block = index.records(4);
     if (value.fields !== undefined) {
       writer.markMessageField(message, 1);
-      const _start123 = index.position();
-      const _block125 = index.array(value.fields, true, true, (item) => {
+      const _start132 = index.position();
+      const _block134 = index.array(value.fields, true, true, (item) => {
         return FieldDescriptor.writeIndexed(writer, index, item);
       });
-      const _child124 = _block125;
-      index.recordOffset(block, 0, _start123, _child124);
+      const _child133 = _block134;
+      index.recordOffset(block, 0, _start132, _child133);
     }
     if (value.isMutable !== undefined) {
       writer.markMessageField(message, 2);
-      const _start126 = index.position();
+      const _start135 = index.position();
       writer.writeBool(value.isMutable);
-      index.recordOffset(block, 1, _start126, viewIndexNone);
+      index.recordOffset(block, 1, _start135, viewIndexNone);
     }
     if (value.fixedSize !== undefined) {
       writer.markMessageField(message, 3);
-      const _start128 = index.position();
+      const _start137 = index.position();
       writer.writeUint32(value.fixedSize);
-      index.recordOffset(block, 2, _start128, viewIndexNone);
+      index.recordOffset(block, 2, _start137, viewIndexNone);
     }
     index.recordOffset(block, 3, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -3737,7 +3609,7 @@ export type MessageDef = {
 };
 
 export class MessageDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -3746,15 +3618,18 @@ export class MessageDefView {
   }
 
   get fields(): BebopArrayView<FieldDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(FieldDescriptorView), undefined, (_r) => _r.skipNestedView(FieldDescriptorView)));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(FieldDescriptorView), undefined, (_r) => _r.skipNestedView(FieldDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(FieldDescriptorView), undefined, (_r) => _r.skipNestedView(FieldDescriptorView), true), this._indexReader, this._viewIndex, 0, true);
   }
 
   static readFrom(reader: BebopViewReader): MessageDefView {
-    const view = new MessageDefView(reader.readMessage(), reader, reader.recordIndex(1));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex139 = reader.recordIndex(1);
+    const view = new MessageDefView(message, reader.messageParent(_viewIndex139), _viewIndex139);
+    if (reader.isCheckedIndex) {
+      view.fields;
+      reader.checkMessageEnd(message, _viewIndex139!, 1);
+    }
+    else if (reader.isPreparingMaps) {
       view.fields;
     }
     return view;
@@ -3776,9 +3651,7 @@ export class MessageDefView {
  */
 export const MessageDef = {
   schemaId: 0x4cd457e350f36d14b2b0e6a82d90d703n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<MessageDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<MessageDef, BebopInput<MessageDef>, Options[0]>(MessageDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<MessageDef>, options?: BebopEncodeOptions) => encodeRecord(MessageDef, value, options)) as BebopRecordEncoder<BebopInput<MessageDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): MessageDef {
     return decode(MessageDef, bytes, options);
   },
@@ -3817,9 +3690,9 @@ export const MessageDef = {
       maxTag = 1;
       blockMask |= 1;
       size += 4;
-      for (let _i130 = 0; _i130 < value.fields.length; _i130++) {
-        const _item131 = value.fields[_i130]!;
-        size += FieldDescriptor.encodedSize(_item131);
+      for (let _i140 = 0; _i140 < value.fields.length; _i140++) {
+        const _item141 = value.fields[_i140]!;
+        size += FieldDescriptor.encodedSize(_item141);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -3829,12 +3702,12 @@ export const MessageDef = {
     const block = index.records(2);
     if (value.fields !== undefined) {
       writer.markMessageField(message, 1);
-      const _start132 = index.position();
-      const _block134 = index.array(value.fields, true, true, (item) => {
+      const _start142 = index.position();
+      const _block144 = index.array(value.fields, true, true, (item) => {
         return FieldDescriptor.writeIndexed(writer, index, item);
       });
-      const _child133 = _block134;
-      index.recordOffset(block, 0, _start132, _child133);
+      const _child143 = _block144;
+      index.recordOffset(block, 0, _start142, _child143);
     }
     index.recordOffset(block, 1, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -3879,7 +3752,7 @@ export type UnionDef = {
 };
 
 export class UnionDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -3888,15 +3761,18 @@ export class UnionDefView {
   }
 
   get branches(): BebopArrayView<UnionBranchDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(UnionBranchDescriptorView), undefined, (_r) => _r.skipNestedView(UnionBranchDescriptorView)));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(UnionBranchDescriptorView), undefined, (_r) => _r.skipNestedView(UnionBranchDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(UnionBranchDescriptorView), undefined, (_r) => _r.skipNestedView(UnionBranchDescriptorView), true), this._indexReader, this._viewIndex, 0, true);
   }
 
   static readFrom(reader: BebopViewReader): UnionDefView {
-    const view = new UnionDefView(reader.readMessage(), reader, reader.recordIndex(1));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex145 = reader.recordIndex(1);
+    const view = new UnionDefView(message, reader.messageParent(_viewIndex145), _viewIndex145);
+    if (reader.isCheckedIndex) {
+      view.branches;
+      reader.checkMessageEnd(message, _viewIndex145!, 1);
+    }
+    else if (reader.isPreparingMaps) {
       view.branches;
     }
     return view;
@@ -3918,9 +3794,7 @@ export class UnionDefView {
  */
 export const UnionDef = {
   schemaId: 0x9838a1a70849e35eba35f719c30a6cdfn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<UnionDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<UnionDef, BebopInput<UnionDef>, Options[0]>(UnionDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<UnionDef>, options?: BebopEncodeOptions) => encodeRecord(UnionDef, value, options)) as BebopRecordEncoder<BebopInput<UnionDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): UnionDef {
     return decode(UnionDef, bytes, options);
   },
@@ -3959,9 +3833,9 @@ export const UnionDef = {
       maxTag = 1;
       blockMask |= 1;
       size += 4;
-      for (let _i135 = 0; _i135 < value.branches.length; _i135++) {
-        const _item136 = value.branches[_i135]!;
-        size += UnionBranchDescriptor.encodedSize(_item136);
+      for (let _i146 = 0; _i146 < value.branches.length; _i146++) {
+        const _item147 = value.branches[_i146]!;
+        size += UnionBranchDescriptor.encodedSize(_item147);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -3971,12 +3845,12 @@ export const UnionDef = {
     const block = index.records(2);
     if (value.branches !== undefined) {
       writer.markMessageField(message, 1);
-      const _start137 = index.position();
-      const _block139 = index.array(value.branches, true, true, (item) => {
+      const _start148 = index.position();
+      const _block150 = index.array(value.branches, true, true, (item) => {
         return UnionBranchDescriptor.writeIndexed(writer, index, item);
       });
-      const _child138 = _block139;
-      index.recordOffset(block, 0, _start137, _child138);
+      const _child149 = _block150;
+      index.recordOffset(block, 0, _start148, _child149);
     }
     index.recordOffset(block, 1, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -4019,7 +3893,7 @@ export type ServiceDef = {
 };
 
 export class ServiceDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -4028,15 +3902,18 @@ export class ServiceDefView {
   }
 
   get methods(): BebopArrayView<MethodDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(MethodDescriptorView), undefined, (_r) => _r.skipNestedView(MethodDescriptorView)));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(MethodDescriptorView), undefined, (_r) => _r.skipNestedView(MethodDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(MethodDescriptorView), undefined, (_r) => _r.skipNestedView(MethodDescriptorView), true), this._indexReader, this._viewIndex, 0, true);
   }
 
   static readFrom(reader: BebopViewReader): ServiceDefView {
-    const view = new ServiceDefView(reader.readMessage(), reader, reader.recordIndex(1));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex151 = reader.recordIndex(1);
+    const view = new ServiceDefView(message, reader.messageParent(_viewIndex151), _viewIndex151);
+    if (reader.isCheckedIndex) {
+      view.methods;
+      reader.checkMessageEnd(message, _viewIndex151!, 1);
+    }
+    else if (reader.isPreparingMaps) {
       view.methods;
     }
     return view;
@@ -4056,9 +3933,7 @@ export class ServiceDefView {
  */
 export const ServiceDef = {
   schemaId: 0xc96d08d8f29558a9a880f90429ef92dbn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<ServiceDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<ServiceDef, BebopInput<ServiceDef>, Options[0]>(ServiceDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<ServiceDef>, options?: BebopEncodeOptions) => encodeRecord(ServiceDef, value, options)) as BebopRecordEncoder<BebopInput<ServiceDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): ServiceDef {
     return decode(ServiceDef, bytes, options);
   },
@@ -4097,9 +3972,9 @@ export const ServiceDef = {
       maxTag = 1;
       blockMask |= 1;
       size += 4;
-      for (let _i140 = 0; _i140 < value.methods.length; _i140++) {
-        const _item141 = value.methods[_i140]!;
-        size += MethodDescriptor.encodedSize(_item141);
+      for (let _i152 = 0; _i152 < value.methods.length; _i152++) {
+        const _item153 = value.methods[_i152]!;
+        size += MethodDescriptor.encodedSize(_item153);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -4109,12 +3984,12 @@ export const ServiceDef = {
     const block = index.records(2);
     if (value.methods !== undefined) {
       writer.markMessageField(message, 1);
-      const _start142 = index.position();
-      const _block144 = index.array(value.methods, true, true, (item) => {
+      const _start154 = index.position();
+      const _block156 = index.array(value.methods, true, true, (item) => {
         return MethodDescriptor.writeIndexed(writer, index, item);
       });
-      const _child143 = _block144;
-      index.recordOffset(block, 0, _start142, _child143);
+      const _child155 = _block156;
+      index.recordOffset(block, 0, _start154, _child155);
     }
     index.recordOffset(block, 1, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -4165,7 +4040,7 @@ export type ConstDef = {
 };
 
 export class ConstDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -4174,24 +4049,21 @@ export class ConstDefView {
   }
 
   get type(): TypeDescriptorView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readNestedView(TypeDescriptorView));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readNestedView(TypeDescriptorView), this._indexReader, this._viewIndex, 0, true);
   }
 
   get value(): LiteralValueView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readNestedView(LiteralValueView));
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readNestedView(LiteralValueView), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readNestedView(LiteralValueView), this._indexReader, this._viewIndex, 1, true);
   }
 
   static readFrom(reader: BebopViewReader): ConstDefView {
-    const view = new ConstDefView(reader.readMessage(), reader, reader.recordIndex(2));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex157 = reader.recordIndex(2);
+    const view = new ConstDefView(message, reader.messageParent(_viewIndex157), _viewIndex157);
+    if (reader.isCheckedIndex) {
       view.type;
       view.value;
+      reader.checkMessageEnd(message, _viewIndex157!, 2);
     }
     return view;
   }
@@ -4217,9 +4089,7 @@ export class ConstDefView {
  */
 export const ConstDef = {
   schemaId: 0x36e93b1587227148dfbec57f1d81380fn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<ConstDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<ConstDef, BebopInput<ConstDef>, Options[0]>(ConstDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<ConstDef>, options?: BebopEncodeOptions) => encodeRecord(ConstDef, value, options)) as BebopRecordEncoder<BebopInput<ConstDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): ConstDef {
     return decode(ConstDef, bytes, options);
   },
@@ -4275,15 +4145,15 @@ export const ConstDef = {
     const block = index.records(3);
     if (value.type !== undefined) {
       writer.markMessageField(message, 1);
-      const _start145 = index.position();
-      const _child146 = TypeDescriptor.writeIndexed(writer, index, value.type);
-      index.recordOffset(block, 0, _start145, _child146);
+      const _start158 = index.position();
+      const _child159 = TypeDescriptor.writeIndexed(writer, index, value.type);
+      index.recordOffset(block, 0, _start158, _child159);
     }
     if (value.value !== undefined) {
       writer.markMessageField(message, 2);
-      const _start147 = index.position();
-      const _child148 = LiteralValue.writeIndexed(writer, index, value.value);
-      index.recordOffset(block, 1, _start147, _child148);
+      const _start160 = index.position();
+      const _child161 = LiteralValue.writeIndexed(writer, index, value.value);
+      index.recordOffset(block, 1, _start160, _child161);
     }
     index.recordOffset(block, 2, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -4362,7 +4232,7 @@ export type DecoratorParamDef = {
 };
 
 export class DecoratorParamDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -4371,56 +4241,41 @@ export class DecoratorParamDefView {
   }
 
   get name(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get description(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get type(): TypeKind | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readByte() as TypeKind);
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readByte() as TypeKind, this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readByte() as TypeKind, this._indexReader, this._viewIndex, 2);
   }
 
   get required(): boolean | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readBool());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readBool(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readBool(), this._indexReader, this._viewIndex, 3);
   }
 
   get defaultValue(): LiteralValueView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readNestedView(LiteralValueView));
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readNestedView(LiteralValueView), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readNestedView(LiteralValueView), this._indexReader, this._viewIndex, 4, true);
   }
 
   get allowedValues(): BebopArrayView<LiteralValueView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 6, 5, (_r) => _r.readArrayView((_r) => _r.readNestedView(LiteralValueView), undefined, (_r) => _r.skipNestedView(LiteralValueView)));
-    }
-    return readMessageField(this.message, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(LiteralValueView), undefined, (_r) => _r.skipNestedView(LiteralValueView)), this._indexReader);
+    return readMessageField(this.message, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(LiteralValueView), undefined, (_r) => _r.skipNestedView(LiteralValueView), true), this._indexReader, this._viewIndex, 5, true);
   }
 
   static readFrom(reader: BebopViewReader): DecoratorParamDefView {
-    const view = new DecoratorParamDefView(reader.readMessage(), reader, reader.recordIndex(6));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex162 = reader.recordIndex(6);
+    const view = new DecoratorParamDefView(message, reader.messageParent(_viewIndex162), _viewIndex162);
+    if (reader.isCheckedIndex) {
       view.name;
       view.description;
       view.type;
       view.required;
       view.defaultValue;
       view.allowedValues;
+      reader.checkMessageEnd(message, _viewIndex162!, 6);
     }
     return view;
   }
@@ -4447,9 +4302,7 @@ export class DecoratorParamDefView {
  */
 export const DecoratorParamDef = {
   schemaId: 0x96cc14860d5867c783cf039d2cbdba1n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<DecoratorParamDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<DecoratorParamDef, BebopInput<DecoratorParamDef>, Options[0]>(DecoratorParamDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<DecoratorParamDef>, options?: BebopEncodeOptions) => encodeRecord(DecoratorParamDef, value, options)) as BebopRecordEncoder<BebopInput<DecoratorParamDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): DecoratorParamDef {
     return decode(DecoratorParamDef, bytes, options);
   },
@@ -4543,9 +4396,9 @@ export const DecoratorParamDef = {
       maxTag = 6;
       blockMask |= 1;
       size += 4;
-      for (let _i149 = 0; _i149 < value.allowedValues.length; _i149++) {
-        const _item150 = value.allowedValues[_i149]!;
-        size += LiteralValue.encodedSize(_item150);
+      for (let _i163 = 0; _i163 < value.allowedValues.length; _i163++) {
+        const _item164 = value.allowedValues[_i163]!;
+        size += LiteralValue.encodedSize(_item164);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -4555,42 +4408,42 @@ export const DecoratorParamDef = {
     const block = index.records(7);
     if (value.name !== undefined) {
       writer.markMessageField(message, 1);
-      const _start151 = index.position();
+      const _start165 = index.position();
       writer.writeString(value.name);
-      index.recordOffset(block, 0, _start151, viewIndexNone);
+      index.recordOffset(block, 0, _start165, viewIndexNone);
     }
     if (value.description !== undefined) {
       writer.markMessageField(message, 2);
-      const _start153 = index.position();
+      const _start167 = index.position();
       writer.writeString(value.description);
-      index.recordOffset(block, 1, _start153, viewIndexNone);
+      index.recordOffset(block, 1, _start167, viewIndexNone);
     }
     if (value.type !== undefined) {
       writer.markMessageField(message, 3);
-      const _start155 = index.position();
+      const _start169 = index.position();
       writer.writeByte(value.type);
-      index.recordOffset(block, 2, _start155, viewIndexNone);
+      index.recordOffset(block, 2, _start169, viewIndexNone);
     }
     if (value.required !== undefined) {
       writer.markMessageField(message, 4);
-      const _start157 = index.position();
+      const _start171 = index.position();
       writer.writeBool(value.required);
-      index.recordOffset(block, 3, _start157, viewIndexNone);
+      index.recordOffset(block, 3, _start171, viewIndexNone);
     }
     if (value.defaultValue !== undefined) {
       writer.markMessageField(message, 5);
-      const _start159 = index.position();
-      const _child160 = LiteralValue.writeIndexed(writer, index, value.defaultValue);
-      index.recordOffset(block, 4, _start159, _child160);
+      const _start173 = index.position();
+      const _child174 = LiteralValue.writeIndexed(writer, index, value.defaultValue);
+      index.recordOffset(block, 4, _start173, _child174);
     }
     if (value.allowedValues !== undefined) {
       writer.markMessageField(message, 6);
-      const _start161 = index.position();
-      const _block163 = index.array(value.allowedValues, true, true, (item) => {
+      const _start175 = index.position();
+      const _block177 = index.array(value.allowedValues, true, true, (item) => {
         return LiteralValue.writeIndexed(writer, index, item);
       });
-      const _child162 = _block163;
-      index.recordOffset(block, 5, _start161, _child162);
+      const _child176 = _block177;
+      index.recordOffset(block, 5, _start175, _child176);
     }
     index.recordOffset(block, 6, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -4708,7 +4561,7 @@ export type DecoratorDef = {
 };
 
 export class DecoratorDefView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -4717,48 +4570,36 @@ export class DecoratorDefView {
   }
 
   get targets(): DecoratorTarget | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte() as DecoratorTarget);
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readByte() as DecoratorTarget, this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readByte() as DecoratorTarget, this._indexReader, this._viewIndex, 0);
   }
 
   get allowMultiple(): boolean | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readBool());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readBool(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readBool(), this._indexReader, this._viewIndex, 1);
   }
 
   get params(): BebopArrayView<DecoratorParamDefView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorParamDefView), undefined, (_r) => _r.skipNestedView(DecoratorParamDefView)));
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorParamDefView), undefined, (_r) => _r.skipNestedView(DecoratorParamDefView)), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorParamDefView), undefined, (_r) => _r.skipNestedView(DecoratorParamDefView), true), this._indexReader, this._viewIndex, 2, true);
   }
 
   get validateSource(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 3);
   }
 
   get exportSource(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 4);
   }
 
   static readFrom(reader: BebopViewReader): DecoratorDefView {
-    const view = new DecoratorDefView(reader.readMessage(), reader, reader.recordIndex(5));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex178 = reader.recordIndex(5);
+    const view = new DecoratorDefView(message, reader.messageParent(_viewIndex178), _viewIndex178);
+    if (reader.isCheckedIndex) {
       view.targets;
       view.allowMultiple;
       view.params;
       view.validateSource;
       view.exportSource;
+      reader.checkMessageEnd(message, _viewIndex178!, 5);
     }
     return view;
   }
@@ -4779,9 +4620,7 @@ export class DecoratorDefView {
  */
 export const DecoratorDef = {
   schemaId: 0x8ac371bd6772054ddd7f9c57dac41aa0n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<DecoratorDef>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<DecoratorDef, BebopInput<DecoratorDef>, Options[0]>(DecoratorDef, value, options[0]);
-  },
+  encode: ((value: BebopInput<DecoratorDef>, options?: BebopEncodeOptions) => encodeRecord(DecoratorDef, value, options)) as BebopRecordEncoder<BebopInput<DecoratorDef>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): DecoratorDef {
     return decode(DecoratorDef, bytes, options);
   },
@@ -4852,9 +4691,9 @@ export const DecoratorDef = {
       maxTag = 3;
       blockMask |= 1;
       size += 4;
-      for (let _i164 = 0; _i164 < value.params.length; _i164++) {
-        const _item165 = value.params[_i164]!;
-        size += DecoratorParamDef.encodedSize(_item165);
+      for (let _i179 = 0; _i179 < value.params.length; _i179++) {
+        const _item180 = value.params[_i179]!;
+        size += DecoratorParamDef.encodedSize(_item180);
       }
     }
     if (value.validateSource !== undefined) {
@@ -4876,36 +4715,36 @@ export const DecoratorDef = {
     const block = index.records(6);
     if (value.targets !== undefined) {
       writer.markMessageField(message, 1);
-      const _start166 = index.position();
+      const _start181 = index.position();
       writer.writeByte(value.targets);
-      index.recordOffset(block, 0, _start166, viewIndexNone);
+      index.recordOffset(block, 0, _start181, viewIndexNone);
     }
     if (value.allowMultiple !== undefined) {
       writer.markMessageField(message, 2);
-      const _start168 = index.position();
+      const _start183 = index.position();
       writer.writeBool(value.allowMultiple);
-      index.recordOffset(block, 1, _start168, viewIndexNone);
+      index.recordOffset(block, 1, _start183, viewIndexNone);
     }
     if (value.params !== undefined) {
       writer.markMessageField(message, 3);
-      const _start170 = index.position();
-      const _block172 = index.array(value.params, true, true, (item) => {
+      const _start185 = index.position();
+      const _block187 = index.array(value.params, true, true, (item) => {
         return DecoratorParamDef.writeIndexed(writer, index, item);
       });
-      const _child171 = _block172;
-      index.recordOffset(block, 2, _start170, _child171);
+      const _child186 = _block187;
+      index.recordOffset(block, 2, _start185, _child186);
     }
     if (value.validateSource !== undefined) {
       writer.markMessageField(message, 4);
-      const _start173 = index.position();
+      const _start188 = index.position();
       writer.writeString(value.validateSource);
-      index.recordOffset(block, 3, _start173, viewIndexNone);
+      index.recordOffset(block, 3, _start188, viewIndexNone);
     }
     if (value.exportSource !== undefined) {
       writer.markMessageField(message, 5);
-      const _start175 = index.position();
+      const _start190 = index.position();
       writer.writeString(value.exportSource);
-      index.recordOffset(block, 4, _start175, viewIndexNone);
+      index.recordOffset(block, 4, _start190, viewIndexNone);
     }
     index.recordOffset(block, 5, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -5028,7 +4867,7 @@ export type DefinitionDescriptor = {
 };
 
 export class DefinitionDescriptorView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -5037,113 +4876,70 @@ export class DefinitionDescriptorView {
   }
 
   get kind(): DefinitionKind | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte() as DefinitionKind);
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readByte() as DefinitionKind, this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readByte() as DefinitionKind, this._indexReader, this._viewIndex, 0);
   }
 
   get name(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get fqn(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 2);
   }
 
   get documentation(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 3);
   }
 
   get visibility(): Visibility | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readByte() as Visibility);
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readByte() as Visibility, this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readByte() as Visibility, this._indexReader, this._viewIndex, 4);
   }
 
   get decorators(): BebopArrayView<DecoratorUsageView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 6, 5, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)));
-    }
-    return readMessageField(this.message, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView)), this._indexReader);
+    return readMessageField(this.message, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(DecoratorUsageView), undefined, (_r) => _r.skipNestedView(DecoratorUsageView), true), this._indexReader, this._viewIndex, 5, true);
   }
 
   get nested(): BebopArrayView<DefinitionDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 7, 6, (_r) => _r.readArrayView((_r) => _r.readNestedView(DefinitionDescriptorView), undefined, (_r) => _r.skipNestedView(DefinitionDescriptorView)));
-    }
-    return readMessageField(this.message, 7, (_r) => _r.readArrayView((_r) => _r.readNestedView(DefinitionDescriptorView), undefined, (_r) => _r.skipNestedView(DefinitionDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 7, (_r) => _r.readArrayView((_r) => _r.readNestedView(DefinitionDescriptorView), undefined, (_r) => _r.skipNestedView(DefinitionDescriptorView), true), this._indexReader, this._viewIndex, 6, true);
   }
 
   get enumDef(): EnumDefView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 8, 7, (_r) => _r.readNestedView(EnumDefView));
-    }
-    return readMessageField(this.message, 8, (_r) => _r.readNestedView(EnumDefView), this._indexReader);
+    return readMessageField(this.message, 8, (_r) => _r.readNestedView(EnumDefView), this._indexReader, this._viewIndex, 7, true);
   }
 
   get structDef(): StructDefView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 9, 8, (_r) => _r.readNestedView(StructDefView));
-    }
-    return readMessageField(this.message, 9, (_r) => _r.readNestedView(StructDefView), this._indexReader);
+    return readMessageField(this.message, 9, (_r) => _r.readNestedView(StructDefView), this._indexReader, this._viewIndex, 8, true);
   }
 
   get messageDef(): MessageDefView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 10, 9, (_r) => _r.readNestedView(MessageDefView));
-    }
-    return readMessageField(this.message, 10, (_r) => _r.readNestedView(MessageDefView), this._indexReader);
+    return readMessageField(this.message, 10, (_r) => _r.readNestedView(MessageDefView), this._indexReader, this._viewIndex, 9, true);
   }
 
   get unionDef(): UnionDefView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 11, 10, (_r) => _r.readNestedView(UnionDefView));
-    }
-    return readMessageField(this.message, 11, (_r) => _r.readNestedView(UnionDefView), this._indexReader);
+    return readMessageField(this.message, 11, (_r) => _r.readNestedView(UnionDefView), this._indexReader, this._viewIndex, 10, true);
   }
 
   get serviceDef(): ServiceDefView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 12, 11, (_r) => _r.readNestedView(ServiceDefView));
-    }
-    return readMessageField(this.message, 12, (_r) => _r.readNestedView(ServiceDefView), this._indexReader);
+    return readMessageField(this.message, 12, (_r) => _r.readNestedView(ServiceDefView), this._indexReader, this._viewIndex, 11, true);
   }
 
   get constDef(): ConstDefView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 13, 12, (_r) => _r.readNestedView(ConstDefView));
-    }
-    return readMessageField(this.message, 13, (_r) => _r.readNestedView(ConstDefView), this._indexReader);
+    return readMessageField(this.message, 13, (_r) => _r.readNestedView(ConstDefView), this._indexReader, this._viewIndex, 12, true);
   }
 
   get decoratorDef(): DecoratorDefView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 14, 13, (_r) => _r.readNestedView(DecoratorDefView));
-    }
-    return readMessageField(this.message, 14, (_r) => _r.readNestedView(DecoratorDefView), this._indexReader);
+    return readMessageField(this.message, 14, (_r) => _r.readNestedView(DecoratorDefView), this._indexReader, this._viewIndex, 13, true);
   }
 
   get viewIndexId(): bigint | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 15, 14, (_r) => _r.readUint128());
-    }
-    return readMessageField(this.message, 15, (_r) => _r.readUint128(), this._indexReader);
+    return readMessageField(this.message, 15, (_r) => _r.readUint128(), this._indexReader, this._viewIndex, 14);
   }
 
   static readFrom(reader: BebopViewReader): DefinitionDescriptorView {
-    const view = new DefinitionDescriptorView(reader.readMessage(), reader, reader.recordIndex(15));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex192 = reader.recordIndex(15);
+    const view = new DefinitionDescriptorView(message, reader.messageParent(_viewIndex192), _viewIndex192);
+    if (reader.isCheckedIndex) {
       view.kind;
       view.name;
       view.fqn;
@@ -5159,6 +4955,16 @@ export class DefinitionDescriptorView {
       view.constDef;
       view.decoratorDef;
       view.viewIndexId;
+      reader.checkMessageEnd(message, _viewIndex192!, 15);
+    }
+    else if (reader.isPreparingMaps) {
+      view.decorators;
+      view.nested;
+      view.enumDef;
+      view.structDef;
+      view.messageDef;
+      view.unionDef;
+      view.serviceDef;
     }
     return view;
   }
@@ -5184,9 +4990,7 @@ export class DefinitionDescriptorView {
  */
 export const DefinitionDescriptor = {
   schemaId: 0xcb1d92b6ec233549316a123e3e6219f9n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<DefinitionDescriptor>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<DefinitionDescriptor, BebopInput<DefinitionDescriptor>, Options[0]>(DefinitionDescriptor, value, options[0]);
-  },
+  encode: ((value: BebopInput<DefinitionDescriptor>, options?: BebopEncodeOptions) => encodeRecord(DefinitionDescriptor, value, options)) as BebopRecordEncoder<BebopInput<DefinitionDescriptor>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): DefinitionDescriptor {
     return decode(DefinitionDescriptor, bytes, options);
   },
@@ -5327,9 +5131,9 @@ export const DefinitionDescriptor = {
       maxTag = 6;
       blockMask |= 1;
       size += 4;
-      for (let _i177 = 0; _i177 < value.decorators.length; _i177++) {
-        const _item178 = value.decorators[_i177]!;
-        size += DecoratorUsage.encodedSize(_item178);
+      for (let _i193 = 0; _i193 < value.decorators.length; _i193++) {
+        const _item194 = value.decorators[_i193]!;
+        size += DecoratorUsage.encodedSize(_item194);
       }
     }
     if (value.nested !== undefined) {
@@ -5337,9 +5141,9 @@ export const DefinitionDescriptor = {
       maxTag = 7;
       blockMask |= 1;
       size += 4;
-      for (let _i179 = 0; _i179 < value.nested.length; _i179++) {
-        const _item180 = value.nested[_i179]!;
-        size += DefinitionDescriptor.encodedSize(_item180);
+      for (let _i195 = 0; _i195 < value.nested.length; _i195++) {
+        const _item196 = value.nested[_i195]!;
+        size += DefinitionDescriptor.encodedSize(_item196);
       }
     }
     if (value.enumDef !== undefined) {
@@ -5397,99 +5201,99 @@ export const DefinitionDescriptor = {
     const block = index.records(16);
     if (value.kind !== undefined) {
       writer.markMessageField(message, 1);
-      const _start181 = index.position();
+      const _start197 = index.position();
       writer.writeByte(value.kind);
-      index.recordOffset(block, 0, _start181, viewIndexNone);
+      index.recordOffset(block, 0, _start197, viewIndexNone);
     }
     if (value.name !== undefined) {
       writer.markMessageField(message, 2);
-      const _start183 = index.position();
+      const _start199 = index.position();
       writer.writeString(value.name);
-      index.recordOffset(block, 1, _start183, viewIndexNone);
+      index.recordOffset(block, 1, _start199, viewIndexNone);
     }
     if (value.fqn !== undefined) {
       writer.markMessageField(message, 3);
-      const _start185 = index.position();
+      const _start201 = index.position();
       writer.writeString(value.fqn);
-      index.recordOffset(block, 2, _start185, viewIndexNone);
+      index.recordOffset(block, 2, _start201, viewIndexNone);
     }
     if (value.documentation !== undefined) {
       writer.markMessageField(message, 4);
-      const _start187 = index.position();
+      const _start203 = index.position();
       writer.writeString(value.documentation);
-      index.recordOffset(block, 3, _start187, viewIndexNone);
+      index.recordOffset(block, 3, _start203, viewIndexNone);
     }
     if (value.visibility !== undefined) {
       writer.markMessageField(message, 5);
-      const _start189 = index.position();
+      const _start205 = index.position();
       writer.writeByte(value.visibility);
-      index.recordOffset(block, 4, _start189, viewIndexNone);
+      index.recordOffset(block, 4, _start205, viewIndexNone);
     }
     if (value.decorators !== undefined) {
       writer.markMessageField(message, 6);
-      const _start191 = index.position();
-      const _block193 = index.array(value.decorators, true, true, (item) => {
+      const _start207 = index.position();
+      const _block209 = index.array(value.decorators, true, true, (item) => {
         return DecoratorUsage.writeIndexed(writer, index, item);
       });
-      const _child192 = _block193;
-      index.recordOffset(block, 5, _start191, _child192);
+      const _child208 = _block209;
+      index.recordOffset(block, 5, _start207, _child208);
     }
     if (value.nested !== undefined) {
       writer.markMessageField(message, 7);
-      const _start194 = index.position();
-      const _block196 = index.array(value.nested, true, true, (item) => {
+      const _start210 = index.position();
+      const _block212 = index.array(value.nested, true, true, (item) => {
         return DefinitionDescriptor.writeIndexed(writer, index, item);
       });
-      const _child195 = _block196;
-      index.recordOffset(block, 6, _start194, _child195);
+      const _child211 = _block212;
+      index.recordOffset(block, 6, _start210, _child211);
     }
     if (value.enumDef !== undefined) {
       writer.markMessageField(message, 8);
-      const _start197 = index.position();
-      const _child198 = EnumDef.writeIndexed(writer, index, value.enumDef);
-      index.recordOffset(block, 7, _start197, _child198);
+      const _start213 = index.position();
+      const _child214 = EnumDef.writeIndexed(writer, index, value.enumDef);
+      index.recordOffset(block, 7, _start213, _child214);
     }
     if (value.structDef !== undefined) {
       writer.markMessageField(message, 9);
-      const _start199 = index.position();
-      const _child200 = StructDef.writeIndexed(writer, index, value.structDef);
-      index.recordOffset(block, 8, _start199, _child200);
+      const _start215 = index.position();
+      const _child216 = StructDef.writeIndexed(writer, index, value.structDef);
+      index.recordOffset(block, 8, _start215, _child216);
     }
     if (value.messageDef !== undefined) {
       writer.markMessageField(message, 10);
-      const _start201 = index.position();
-      const _child202 = MessageDef.writeIndexed(writer, index, value.messageDef);
-      index.recordOffset(block, 9, _start201, _child202);
+      const _start217 = index.position();
+      const _child218 = MessageDef.writeIndexed(writer, index, value.messageDef);
+      index.recordOffset(block, 9, _start217, _child218);
     }
     if (value.unionDef !== undefined) {
       writer.markMessageField(message, 11);
-      const _start203 = index.position();
-      const _child204 = UnionDef.writeIndexed(writer, index, value.unionDef);
-      index.recordOffset(block, 10, _start203, _child204);
+      const _start219 = index.position();
+      const _child220 = UnionDef.writeIndexed(writer, index, value.unionDef);
+      index.recordOffset(block, 10, _start219, _child220);
     }
     if (value.serviceDef !== undefined) {
       writer.markMessageField(message, 12);
-      const _start205 = index.position();
-      const _child206 = ServiceDef.writeIndexed(writer, index, value.serviceDef);
-      index.recordOffset(block, 11, _start205, _child206);
+      const _start221 = index.position();
+      const _child222 = ServiceDef.writeIndexed(writer, index, value.serviceDef);
+      index.recordOffset(block, 11, _start221, _child222);
     }
     if (value.constDef !== undefined) {
       writer.markMessageField(message, 13);
-      const _start207 = index.position();
-      const _child208 = ConstDef.writeIndexed(writer, index, value.constDef);
-      index.recordOffset(block, 12, _start207, _child208);
+      const _start223 = index.position();
+      const _child224 = ConstDef.writeIndexed(writer, index, value.constDef);
+      index.recordOffset(block, 12, _start223, _child224);
     }
     if (value.decoratorDef !== undefined) {
       writer.markMessageField(message, 14);
-      const _start209 = index.position();
-      const _child210 = DecoratorDef.writeIndexed(writer, index, value.decoratorDef);
-      index.recordOffset(block, 13, _start209, _child210);
+      const _start225 = index.position();
+      const _child226 = DecoratorDef.writeIndexed(writer, index, value.decoratorDef);
+      index.recordOffset(block, 13, _start225, _child226);
     }
     if (value.viewIndexId !== undefined) {
       writer.markMessageField(message, 15);
-      const _start211 = index.position();
+      const _start227 = index.position();
       writer.writeUint128(value.viewIndexId);
-      index.recordOffset(block, 14, _start211, viewIndexNone);
+      index.recordOffset(block, 14, _start227, viewIndexNone);
     }
     index.recordOffset(block, 15, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -5710,7 +5514,7 @@ export type Location = {
 };
 
 export class LocationView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -5719,48 +5523,36 @@ export class LocationView {
   }
 
   get path(): BebopArrayView<number> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readInt32(), 4));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readInt32(), 4), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readInt32(), 4, undefined, false, readInt32At), this._indexReader, this._viewIndex, 0);
   }
 
   get span(): BebopArrayView<number> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4));
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4, undefined, false, readInt32At), this._indexReader, this._viewIndex, 1);
   }
 
   get leadingComments(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 2);
   }
 
   get trailingComments(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 3);
   }
 
   get detachedComments(): BebopArrayView<BebopStringView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()));
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()), this._indexReader, this._viewIndex, 4, true);
   }
 
   static readFrom(reader: BebopViewReader): LocationView {
-    const view = new LocationView(reader.readMessage(), reader, reader.recordIndex(5));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex229 = reader.recordIndex(5);
+    const view = new LocationView(message, reader.messageParent(_viewIndex229), _viewIndex229);
+    if (reader.isCheckedIndex) {
       view.path;
       view.span;
       view.leadingComments;
       view.trailingComments;
       view.detachedComments;
+      reader.checkMessageEnd(message, _viewIndex229!, 5);
     }
     return view;
   }
@@ -5781,9 +5573,7 @@ export class LocationView {
  */
 export const Location = {
   schemaId: 0x541babfdf4e6545b1db868b3fa55261n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<Location>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<Location, BebopInput<Location>, Options[0]>(Location, value, options[0]);
-  },
+  encode: ((value: BebopInput<Location>, options?: BebopEncodeOptions) => encodeRecord(Location, value, options)) as BebopRecordEncoder<BebopInput<Location>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): Location {
     return decode(Location, bytes, options);
   },
@@ -5867,9 +5657,9 @@ export const Location = {
       maxTag = 5;
       blockMask |= 1;
       size += 4;
-      for (let _i213 = 0; _i213 < value.detachedComments.length; _i213++) {
-        const _item214 = value.detachedComments[_i213]!;
-        size += 5 + utf8ByteLength(_item214);
+      for (let _i230 = 0; _i230 < value.detachedComments.length; _i230++) {
+        const _item231 = value.detachedComments[_i230]!;
+        size += 5 + utf8ByteLength(_item231);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -5879,37 +5669,37 @@ export const Location = {
     const block = index.records(6);
     if (value.path !== undefined) {
       writer.markMessageField(message, 1);
-      const _start215 = index.position();
+      const _start232 = index.position();
       writer.writeInt32Array(value.path);
-      index.recordOffset(block, 0, _start215, viewIndexNone);
+      index.recordOffset(block, 0, _start232, viewIndexNone);
     }
     if (value.span !== undefined) {
       writer.markMessageField(message, 2);
-      const _start217 = index.position();
+      const _start234 = index.position();
       writer.writeInt32Array(value.span, 4);
-      index.recordOffset(block, 1, _start217, viewIndexNone);
+      index.recordOffset(block, 1, _start234, viewIndexNone);
     }
     if (value.leadingComments !== undefined) {
       writer.markMessageField(message, 3);
-      const _start219 = index.position();
+      const _start236 = index.position();
       writer.writeString(value.leadingComments);
-      index.recordOffset(block, 2, _start219, viewIndexNone);
+      index.recordOffset(block, 2, _start236, viewIndexNone);
     }
     if (value.trailingComments !== undefined) {
       writer.markMessageField(message, 4);
-      const _start221 = index.position();
+      const _start238 = index.position();
       writer.writeString(value.trailingComments);
-      index.recordOffset(block, 3, _start221, viewIndexNone);
+      index.recordOffset(block, 3, _start238, viewIndexNone);
     }
     if (value.detachedComments !== undefined) {
       writer.markMessageField(message, 5);
-      const _start223 = index.position();
-      const _block225 = index.array(value.detachedComments, true, false, (item) => {
+      const _start240 = index.position();
+      const _block242 = index.array(value.detachedComments, true, false, (item) => {
         writer.writeString(item);
         return viewIndexNone;
       });
-      const _child224 = _block225;
-      index.recordOffset(block, 4, _start223, _child224);
+      const _child241 = _block242;
+      index.recordOffset(block, 4, _start240, _child241);
     }
     index.recordOffset(block, 5, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -6007,7 +5797,7 @@ export type SourceCodeInfo = {
 };
 
 export class SourceCodeInfoView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -6016,16 +5806,16 @@ export class SourceCodeInfoView {
   }
 
   get locations(): BebopArrayView<LocationView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(LocationView), undefined, (_r) => _r.skipNestedView(LocationView)));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(LocationView), undefined, (_r) => _r.skipNestedView(LocationView)), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(LocationView), undefined, (_r) => _r.skipNestedView(LocationView), true), this._indexReader, this._viewIndex, 0, true);
   }
 
   static readFrom(reader: BebopViewReader): SourceCodeInfoView {
-    const view = new SourceCodeInfoView(reader.readMessage(), reader, reader.recordIndex(1));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex243 = reader.recordIndex(1);
+    const view = new SourceCodeInfoView(message, reader.messageParent(_viewIndex243), _viewIndex243);
+    if (reader.isCheckedIndex) {
       view.locations;
+      reader.checkMessageEnd(message, _viewIndex243!, 1);
     }
     return view;
   }
@@ -6047,9 +5837,7 @@ export class SourceCodeInfoView {
  */
 export const SourceCodeInfo = {
   schemaId: 0xf3778b9b4f2f215a74f374d2aa9874aan,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<SourceCodeInfo>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<SourceCodeInfo, BebopInput<SourceCodeInfo>, Options[0]>(SourceCodeInfo, value, options[0]);
-  },
+  encode: ((value: BebopInput<SourceCodeInfo>, options?: BebopEncodeOptions) => encodeRecord(SourceCodeInfo, value, options)) as BebopRecordEncoder<BebopInput<SourceCodeInfo>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): SourceCodeInfo {
     return decode(SourceCodeInfo, bytes, options);
   },
@@ -6088,9 +5876,9 @@ export const SourceCodeInfo = {
       maxTag = 1;
       blockMask |= 1;
       size += 4;
-      for (let _i226 = 0; _i226 < value.locations.length; _i226++) {
-        const _item227 = value.locations[_i226]!;
-        size += Location.encodedSize(_item227);
+      for (let _i244 = 0; _i244 < value.locations.length; _i244++) {
+        const _item245 = value.locations[_i244]!;
+        size += Location.encodedSize(_item245);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -6100,12 +5888,12 @@ export const SourceCodeInfo = {
     const block = index.records(2);
     if (value.locations !== undefined) {
       writer.markMessageField(message, 1);
-      const _start228 = index.position();
-      const _block230 = index.array(value.locations, true, true, (item) => {
+      const _start246 = index.position();
+      const _block248 = index.array(value.locations, true, true, (item) => {
         return Location.writeIndexed(writer, index, item);
       });
-      const _child229 = _block230;
-      index.recordOffset(block, 0, _start228, _child229);
+      const _child247 = _block248;
+      index.recordOffset(block, 0, _start246, _child247);
     }
     index.recordOffset(block, 1, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -6171,7 +5959,7 @@ export type SchemaDescriptor = {
 };
 
 export class SchemaDescriptorView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -6180,56 +5968,44 @@ export class SchemaDescriptorView {
   }
 
   get path(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get package(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get edition(): Edition | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readInt32() as Edition);
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readInt32() as Edition, this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readInt32() as Edition, this._indexReader, this._viewIndex, 2);
   }
 
   get imports(): BebopArrayView<BebopStringView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()));
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()), this._indexReader, this._viewIndex, 3, true);
   }
 
   get definitions(): BebopArrayView<DefinitionDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(DefinitionDescriptorView), undefined, (_r) => _r.skipNestedView(DefinitionDescriptorView)));
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readArrayView((_r) => _r.readNestedView(DefinitionDescriptorView), undefined, (_r) => _r.skipNestedView(DefinitionDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readArrayView((_r) => _r.readNestedView(DefinitionDescriptorView), undefined, (_r) => _r.skipNestedView(DefinitionDescriptorView), true), this._indexReader, this._viewIndex, 4, true);
   }
 
   get sourceCodeInfo(): SourceCodeInfoView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 6, 5, (_r) => _r.readNestedView(SourceCodeInfoView));
-    }
-    return readMessageField(this.message, 6, (_r) => _r.readNestedView(SourceCodeInfoView), this._indexReader);
+    return readMessageField(this.message, 6, (_r) => _r.readNestedView(SourceCodeInfoView), this._indexReader, this._viewIndex, 5, true);
   }
 
   static readFrom(reader: BebopViewReader): SchemaDescriptorView {
-    const view = new SchemaDescriptorView(reader.readMessage(), reader, reader.recordIndex(6));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex249 = reader.recordIndex(6);
+    const view = new SchemaDescriptorView(message, reader.messageParent(_viewIndex249), _viewIndex249);
+    if (reader.isCheckedIndex) {
       view.path;
       view.package;
       view.edition;
       view.imports;
       view.definitions;
       view.sourceCodeInfo;
+      reader.checkMessageEnd(message, _viewIndex249!, 6);
+    }
+    else if (reader.isPreparingMaps) {
+      view.definitions;
     }
     return view;
   }
@@ -6251,9 +6027,7 @@ export class SchemaDescriptorView {
  */
 export const SchemaDescriptor = {
   schemaId: 0xfcefb7e934a87e8e696fb5f025769aa9n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<SchemaDescriptor>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<SchemaDescriptor, BebopInput<SchemaDescriptor>, Options[0]>(SchemaDescriptor, value, options[0]);
-  },
+  encode: ((value: BebopInput<SchemaDescriptor>, options?: BebopEncodeOptions) => encodeRecord(SchemaDescriptor, value, options)) as BebopRecordEncoder<BebopInput<SchemaDescriptor>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): SchemaDescriptor {
     return decode(SchemaDescriptor, bytes, options);
   },
@@ -6337,9 +6111,9 @@ export const SchemaDescriptor = {
       maxTag = 4;
       blockMask |= 1;
       size += 4;
-      for (let _i231 = 0; _i231 < value.imports.length; _i231++) {
-        const _item232 = value.imports[_i231]!;
-        size += 5 + utf8ByteLength(_item232);
+      for (let _i250 = 0; _i250 < value.imports.length; _i250++) {
+        const _item251 = value.imports[_i250]!;
+        size += 5 + utf8ByteLength(_item251);
       }
     }
     if (value.definitions !== undefined) {
@@ -6347,9 +6121,9 @@ export const SchemaDescriptor = {
       maxTag = 5;
       blockMask |= 1;
       size += 4;
-      for (let _i233 = 0; _i233 < value.definitions.length; _i233++) {
-        const _item234 = value.definitions[_i233]!;
-        size += DefinitionDescriptor.encodedSize(_item234);
+      for (let _i252 = 0; _i252 < value.definitions.length; _i252++) {
+        const _item253 = value.definitions[_i252]!;
+        size += DefinitionDescriptor.encodedSize(_item253);
       }
     }
     if (value.sourceCodeInfo !== undefined) {
@@ -6365,46 +6139,46 @@ export const SchemaDescriptor = {
     const block = index.records(7);
     if (value.path !== undefined) {
       writer.markMessageField(message, 1);
-      const _start235 = index.position();
+      const _start254 = index.position();
       writer.writeString(value.path);
-      index.recordOffset(block, 0, _start235, viewIndexNone);
+      index.recordOffset(block, 0, _start254, viewIndexNone);
     }
     if (value.package !== undefined) {
       writer.markMessageField(message, 2);
-      const _start237 = index.position();
+      const _start256 = index.position();
       writer.writeString(value.package);
-      index.recordOffset(block, 1, _start237, viewIndexNone);
+      index.recordOffset(block, 1, _start256, viewIndexNone);
     }
     if (value.edition !== undefined) {
       writer.markMessageField(message, 3);
-      const _start239 = index.position();
+      const _start258 = index.position();
       writer.writeInt32(value.edition);
-      index.recordOffset(block, 2, _start239, viewIndexNone);
+      index.recordOffset(block, 2, _start258, viewIndexNone);
     }
     if (value.imports !== undefined) {
       writer.markMessageField(message, 4);
-      const _start241 = index.position();
-      const _block243 = index.array(value.imports, true, false, (item) => {
+      const _start260 = index.position();
+      const _block262 = index.array(value.imports, true, false, (item) => {
         writer.writeString(item);
         return viewIndexNone;
       });
-      const _child242 = _block243;
-      index.recordOffset(block, 3, _start241, _child242);
+      const _child261 = _block262;
+      index.recordOffset(block, 3, _start260, _child261);
     }
     if (value.definitions !== undefined) {
       writer.markMessageField(message, 5);
-      const _start244 = index.position();
-      const _block246 = index.array(value.definitions, true, true, (item) => {
+      const _start263 = index.position();
+      const _block265 = index.array(value.definitions, true, true, (item) => {
         return DefinitionDescriptor.writeIndexed(writer, index, item);
       });
-      const _child245 = _block246;
-      index.recordOffset(block, 4, _start244, _child245);
+      const _child264 = _block265;
+      index.recordOffset(block, 4, _start263, _child264);
     }
     if (value.sourceCodeInfo !== undefined) {
       writer.markMessageField(message, 6);
-      const _start247 = index.position();
-      const _child248 = SourceCodeInfo.writeIndexed(writer, index, value.sourceCodeInfo);
-      index.recordOffset(block, 5, _start247, _child248);
+      const _start266 = index.position();
+      const _child267 = SourceCodeInfo.writeIndexed(writer, index, value.sourceCodeInfo);
+      index.recordOffset(block, 5, _start266, _child267);
     }
     index.recordOffset(block, 6, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -6509,7 +6283,7 @@ export type DescriptorSet = {
 };
 
 export class DescriptorSetView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -6518,15 +6292,18 @@ export class DescriptorSetView {
   }
 
   get schemas(): BebopArrayView<SchemaDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView)));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView), true), this._indexReader, this._viewIndex, 0, true);
   }
 
   static readFrom(reader: BebopViewReader): DescriptorSetView {
-    const view = new DescriptorSetView(reader.readMessage(), reader, reader.recordIndex(1));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex268 = reader.recordIndex(1);
+    const view = new DescriptorSetView(message, reader.messageParent(_viewIndex268), _viewIndex268);
+    if (reader.isCheckedIndex) {
+      view.schemas;
+      reader.checkMessageEnd(message, _viewIndex268!, 1);
+    }
+    else if (reader.isPreparingMaps) {
       view.schemas;
     }
     return view;
@@ -6550,9 +6327,7 @@ export class DescriptorSetView {
  */
 export const DescriptorSet = {
   schemaId: 0x3e55b59964f485973c99a2f40082ce5n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<DescriptorSet>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<DescriptorSet, BebopInput<DescriptorSet>, Options[0]>(DescriptorSet, value, options[0]);
-  },
+  encode: ((value: BebopInput<DescriptorSet>, options?: BebopEncodeOptions) => encodeRecord(DescriptorSet, value, options)) as BebopRecordEncoder<BebopInput<DescriptorSet>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): DescriptorSet {
     return decode(DescriptorSet, bytes, options);
   },
@@ -6591,9 +6366,9 @@ export const DescriptorSet = {
       maxTag = 1;
       blockMask |= 1;
       size += 4;
-      for (let _i249 = 0; _i249 < value.schemas.length; _i249++) {
-        const _item250 = value.schemas[_i249]!;
-        size += SchemaDescriptor.encodedSize(_item250);
+      for (let _i269 = 0; _i269 < value.schemas.length; _i269++) {
+        const _item270 = value.schemas[_i269]!;
+        size += SchemaDescriptor.encodedSize(_item270);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -6603,12 +6378,12 @@ export const DescriptorSet = {
     const block = index.records(2);
     if (value.schemas !== undefined) {
       writer.markMessageField(message, 1);
-      const _start251 = index.position();
-      const _block253 = index.array(value.schemas, true, true, (item) => {
+      const _start271 = index.position();
+      const _block273 = index.array(value.schemas, true, true, (item) => {
         return SchemaDescriptor.writeIndexed(writer, index, item);
       });
-      const _child252 = _block253;
-      index.recordOffset(block, 0, _start251, _child252);
+      const _child272 = _block273;
+      index.recordOffset(block, 0, _start271, _child272);
     }
     index.recordOffset(block, 1, index.position(), viewIndexNone);
     writer.endMessage(message);

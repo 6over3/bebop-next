@@ -374,11 +374,9 @@ typedef struct {
 
 typedef struct {
   Bebop_View entries;
-  union {
-    //! Optional count + 1 offsets for plain views.
-    const size_t* offsets;
-    const Bebop_ViewMapTable* map_lookup;
-  };
+  //! Optional count + 1 offsets for plain views.
+  const size_t* offsets;
+  const Bebop_ViewMapTable* map_lookup;
   uint32_t count;
   Bebop_ViewIndexCursor index;
 } Bebop_MapView;

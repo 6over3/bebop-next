@@ -91,10 +91,43 @@ public struct BebopIndexFences<Key: Sendable, Value: Sendable>: Sendable {
         key: @escaping @Sendable (Key) -> UInt32,
         scalar: (@Sendable (UnsafeRawBufferPointer, Int) -> Value)? = nil
     ) {
+        precondition(stride >= 4, "BebopIndexFences stride must be at least 4")
         self.stride = stride
         self.sign = signed ? 0x8000_0000 : 0
         self.rawKey = key
         self.scalar = scalar
+    }
+}
+
+/// Tracks sequential depth-first block traversal during `.checked` index validation.
+/// Mutated exclusively on the single thread running `View.init`, then discarded on completion.
+public final class _BebopIndexChecker: @unchecked Sendable {
+    let bytesCount: Int
+    let blockCount: UInt32
+    var nextOffset: Int = 28
+    var visitedBlocks: UInt32 = 0
+
+    init(bytesCount: Int, blockCount: UInt32) {
+        self.bytesCount = bytesCount
+        self.blockCount = blockCount
+    }
+
+    func consumeBlock(at blockOffset: Int, byteLength: Int) throws {
+        guard blockOffset == nextOffset,
+              visitedBlocks < blockCount,
+              byteLength >= 9,
+              byteLength <= bytesCount - nextOffset
+        else {
+            throw BebopIndexError.malformedIndex
+        }
+        nextOffset += byteLength
+        visitedBlocks += 1
+    }
+
+    public func finish() throws {
+        guard visitedBlocks == blockCount, nextOffset == bytesCount else {
+            throw BebopIndexError.malformedIndex
+        }
     }
 }
 
@@ -109,14 +142,18 @@ struct BebopIndexCursor: Sendable {
     let mapLookups: BebopMapLookups?
 
     func validated() -> Self {
-        Self(bytes: bytes, payloadBase: payloadBase, block: block, validation: .trusted, mapLookups: mapLookups)
+        Self(
+            bytes: bytes, payloadBase: payloadBase, block: block,
+            validation: .trusted, mapLookups: mapLookups
+        )
     }
 
     static func open(
-        _ input: BebopViewIndexInput, payload: BebopView, id: UInt128, mapLookups: BebopMapLookups?
-    ) throws -> Self? {
+        _ input: BebopViewIndexInput, payload: BebopView, id: UInt128,
+        mapLookups: BebopMapLookups?, expectsRoot: Bool = true
+    ) throws -> (cursor: Self, checker: _BebopIndexChecker?)? {
         let bytes = input.bytes
-        guard bytes.count >= 28, bytes.count <= Int(UInt32.max) else {
+        guard bytes.count >= 28, UInt64(bytes.count) <= UInt64(UInt32.max) else {
             throw BebopIndexError.malformedIndex
         }
         let header = bytes.withUnsafeBytes { raw in
@@ -127,11 +164,15 @@ struct BebopIndexCursor: Sendable {
                 UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 24, as: UInt32.self))
             )
         }
-        guard header.0 == id, header.1 == payload.count, header.3 <= (bytes.count - 28) / 9 else {
+        guard header.0 == id,
+              header.1 != BebopIndexEncoding.none,
+              UInt64(header.1) == UInt64(payload.count),
+              UInt64(header.3) <= UInt64(bytes.count - 28) / 9
+        else {
             throw BebopIndexError.malformedIndex
         }
-        if header.2 == BebopIndexEncoding.none {
-            guard header.3 == 0, bytes.count == 28 else {
+        if !expectsRoot {
+            guard header.2 == BebopIndexEncoding.none, header.3 == 0, bytes.count == 28 else {
                 throw BebopIndexError.malformedIndex
             }
             return nil
@@ -139,34 +180,94 @@ struct BebopIndexCursor: Sendable {
         guard header.2 == 28, header.3 != 0 else {
             throw BebopIndexError.malformedIndex
         }
-        return Self(
+        let checker = input.validation == .checked
+            ? _BebopIndexChecker(bytesCount: bytes.count, blockCount: header.3)
+            : nil
+        let cursor = Self(
             bytes: bytes, payloadBase: payload.bounds.lowerBound, block: header.2,
             validation: input.validation, mapLookups: mapLookups
         )
+        return (cursor, checker)
     }
 
-    func table(count: Int, kind expected: BebopIndexEncoding.Kind? = nil) throws -> BebopIndexTable {
-        let start = Int(block)
-        guard start >= 28, start <= bytes.count - 9 else {
+    func table(
+        count: Int, kind expected: BebopIndexEncoding.Kind? = nil,
+        checker: _BebopIndexChecker? = nil
+    ) throws -> BebopIndexTable {
+        guard count >= 0, let start = Int(exactly: block), start >= 28, start <= bytes.count - 9 else {
             throw BebopIndexError.malformedIndex
         }
         return try bytes.withUnsafeBytes { raw in
-            let size = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: start, as: UInt32.self)))
+            let rawSize = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: start, as: UInt32.self))
             let tag = raw[start + 4]
-            let entries = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: start + 5, as: UInt32.self)))
+            let rawEntries = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: start + 5, as: UInt32.self))
             guard let kind = BebopIndexEncoding.Kind(rawValue: tag),
                   expected == nil || expected == kind,
-                  size >= 5, size <= bytes.count - start - 4,
-                  entries == count, count <= (size - 5) / kind.width
+                  rawSize >= 5,
+                  UInt64(rawSize) <= UInt64(bytes.count - start - 4),
+                  UInt64(rawEntries) == UInt64(count)
             else {
                 throw BebopIndexError.malformedIndex
             }
-            let body = 5 + count * kind.width
-            if size != body {
+            let (entriesBytes, overflow) = UInt64(count).multipliedReportingOverflow(by: UInt64(kind.width))
+            guard !overflow, UInt64(rawSize) - 5 == entriesBytes else {
                 throw BebopIndexError.malformedIndex
             }
-            return BebopIndexTable(cursor: self, kind: kind)
+            try checker?.consumeBlock(at: start, byteLength: Int(rawSize) + 4)
+            return BebopIndexTable(cursor: self, rowCount: rawEntries, kind: kind)
         }
+    }
+
+    /// Resolves a message field's child cursor in a single `withUnsafeBytes` pass.
+    func messageFieldChild(
+        slot: Int, fields: Int, expectedOffset: Int
+    ) throws -> BebopIndexCursor? {
+        guard slot >= 0, slot < fields,
+              let start = Int(exactly: block), start >= 28, start <= bytes.count - 9
+        else {
+            throw BebopIndexError.malformedIndex
+        }
+        let rowCount = fields + 1
+        return try bytes.withUnsafeBytes { raw in
+            let rawSize = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: start, as: UInt32.self))
+            let tag = raw[start + 4]
+            let rawEntries = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: start + 5, as: UInt32.self))
+            let (entriesBytes, overflow) = UInt64(rowCount).multipliedReportingOverflow(by: 8)
+            guard tag == BebopIndexEncoding.Kind.records.rawValue,
+                  !overflow,
+                  rawSize >= 5,
+                  UInt64(rawSize) <= UInt64(bytes.count - start - 4),
+                  UInt64(rawEntries) == UInt64(rowCount),
+                  UInt64(rawSize) - 5 == entriesBytes
+            else {
+                throw BebopIndexError.malformedIndex
+            }
+            let rowPosition = start + 9 + slot * 8
+            let offset = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rowPosition, as: UInt32.self))
+            let delta = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: rowPosition + 4, as: UInt32.self))
+            guard UInt64(offset) == UInt64(expectedOffset) else {
+                throw BebopIndexError.malformedIndex
+            }
+            return try resolveChild(at: rowPosition + 4, delta: delta)
+        }
+    }
+
+    func resolveChild(at position: Int, delta: UInt32) throws -> BebopIndexCursor? {
+        if delta == BebopIndexEncoding.none { return nil }
+        guard delta != 0,
+              let distance = Int(exactly: delta),
+              distance <= bytes.count - 9 - position
+        else {
+            throw BebopIndexError.malformedIndex
+        }
+        let link = position + distance
+        guard let blockOffset = UInt32(exactly: link) else {
+            throw BebopIndexError.malformedIndex
+        }
+        return BebopIndexCursor(
+            bytes: bytes, payloadBase: payloadBase, block: blockOffset,
+            validation: validation, mapLookups: mapLookups
+        )
     }
 }
 
@@ -174,20 +275,54 @@ struct BebopIndexCursor: Sendable {
 public struct BebopIndexTable: Sendable {
     @usableFromInline
     let cursor: BebopIndexCursor
+    let rowCount: UInt32
     let kind: BebopIndexEncoding.Kind
 
+    public var _isChecked: Bool {
+        cursor.validation == .checked
+    }
+
     func validated() -> Self {
-        Self(cursor: cursor.validated(), kind: kind)
+        Self(cursor: cursor.validated(), rowCount: rowCount, kind: kind)
     }
 
     func word(_ row: Int, member: Int = 0) -> UInt32 {
+        precondition(row >= 0 && UInt64(row) < UInt64(rowCount), "BebopIndexTable row out of bounds")
+        precondition(member >= 0 && member < kind.wordCount, "BebopIndexTable member out of bounds")
         let offset = Int(cursor.block) + 9 + row * kind.width + member * 4
         return cursor.bytes.withUnsafeBytes {
             UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
         }
     }
 
+    func recordRow(_ row: Int) -> (offset: UInt32, childDelta: UInt32, linkPosition: Int) {
+        precondition(kind == .records, "BebopIndexTable.recordRow requires records block")
+        precondition(row >= 0 && UInt64(row) < UInt64(rowCount), "BebopIndexTable row out of bounds")
+        let position = Int(cursor.block) + 9 + row * 8
+        return cursor.bytes.withUnsafeBytes { bytes in
+            (
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position, as: UInt32.self)),
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position + 4, as: UInt32.self)),
+                position + 4
+            )
+        }
+    }
+
+    func recordBounds(_ row: Int) -> (start: UInt32, end: UInt32, childDelta: UInt32) {
+        precondition(kind == .records, "BebopIndexTable.recordBounds requires records block")
+        precondition(row >= 0 && UInt64(row) + 1 < UInt64(rowCount), "BebopIndexTable row bounds out of range")
+        let position = Int(cursor.block) + 9 + row * 8
+        return cursor.bytes.withUnsafeBytes { bytes in
+            (
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position, as: UInt32.self)),
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position + 8, as: UInt32.self)),
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position + 4, as: UInt32.self))
+            )
+        }
+    }
+
     func bounds(_ row: Int) -> (UInt32, UInt32) {
+        precondition(row >= 0 && UInt64(row) + 1 < UInt64(rowCount), "BebopIndexTable row bounds out of range")
         let width = kind.width
         let offset = Int(cursor.block) + 9 + row * width
         return cursor.bytes.withUnsafeBytes { bytes in
@@ -196,29 +331,6 @@ public struct BebopIndexTable: Sendable {
                 UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: offset + width, as: UInt32.self))
             )
         }
-    }
-
-    func child(_ row: Int) throws -> BebopIndexCursor? {
-        let member: Int
-        switch kind {
-        case .records: member = 1
-        case .mapEntries: member = 2
-        case .offsets, .integerFences: return nil
-        }
-        let position = Int(cursor.block) + 9 + row * kind.width + member * 4
-        return try child(at: position, delta: word(row, member: member))
-    }
-
-    private func child(at position: Int, delta: UInt32) throws -> BebopIndexCursor? {
-        if delta == BebopIndexEncoding.none { return nil }
-        let link = position + Int(delta)
-        guard delta != 0, link <= cursor.bytes.count - 9 else {
-            throw BebopIndexError.malformedIndex
-        }
-        return BebopIndexCursor(
-            bytes: cursor.bytes, payloadBase: cursor.payloadBase, block: UInt32(link),
-            validation: cursor.validation, mapLookups: cursor.mapLookups
-        )
     }
 
     func offset(_ view: BebopView) -> Int {
@@ -233,6 +345,8 @@ public struct BebopIndexTable: Sendable {
     func entry(
         in view: BebopView, row: Int, fromMember member: Int = 0
     ) throws -> (bytes: BebopView, child: BebopIndexCursor?) {
+        precondition(row >= 0 && UInt64(row) + 1 < UInt64(rowCount), "BebopIndexTable row out of bounds")
+        precondition(member >= 0 && member < kind.wordCount, "BebopIndexTable member out of bounds")
         let width = kind.width
         let position = Int(cursor.block) + 9 + row * width
         let link = position + width - 4
@@ -247,18 +361,42 @@ public struct BebopIndexTable: Sendable {
             return (start, end, delta)
         }
         let bytes = try range(in: view, from: start, to: end)
-        return (bytes, try child(at: link, delta: delta))
+        return (bytes, try cursor.resolveChild(at: link, delta: delta))
+    }
+
+    /// Reads `(start, valueStart, end, delta)` for a `.mapEntries` row in a single `withUnsafeBytes`.
+    func mapEntry(
+        in view: BebopView, row: Int
+    ) throws -> (keyBytes: BebopView, valueBytes: BebopView, child: BebopIndexCursor?) {
+        precondition(kind == .mapEntries, "BebopIndexTable.mapEntry requires mapEntries block")
+        precondition(row >= 0 && UInt64(row) + 1 < UInt64(rowCount), "BebopIndexTable row out of bounds")
+        let position = Int(cursor.block) + 9 + row * 12
+        let link = position + 8
+        let (start, valueStart, delta, end) = cursor.bytes.withUnsafeBytes { bytes in
+            (
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position, as: UInt32.self)),
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position + 4, as: UInt32.self)),
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: link, as: UInt32.self)),
+                UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: position + 12, as: UInt32.self))
+            )
+        }
+        let keyBytes = try range(in: view, from: start, to: valueStart)
+        let valueBytes = try range(in: view, from: valueStart, to: end)
+        return (keyBytes, valueBytes, try cursor.resolveChild(at: link, delta: delta))
     }
 
     func range(
         in view: BebopView, from start: UInt32, to end: UInt32
     ) throws -> BebopView {
-        let base = offset(view)
-        let lower = Int(start) - base
-        let upper = Int(end) - base
-        guard lower >= 0, upper >= lower, upper <= view.count else {
+        let base = UInt64(offset(view))
+        guard UInt64(start) >= base,
+              end >= start,
+              UInt64(end) - base <= UInt64(view.count)
+        else {
             throw BebopIndexError.malformedIndex
         }
+        let lower = Int(UInt64(start) - base)
+        let upper = Int(UInt64(end) - base)
         return view.slice(lower..<upper)
     }
 }
@@ -273,6 +411,7 @@ public struct BebopIndexEncoding {
         case mapEntries = 3
         case integerFences = 4
 
+        @inlinable
         var width: Int {
             switch self {
             case .offsets, .integerFences: 4
@@ -281,131 +420,244 @@ public struct BebopIndexEncoding {
             }
         }
 
+        @inlinable
+        var wordCount: Int {
+            switch self {
+            case .offsets, .integerFences: 1
+            case .records: 2
+            case .mapEntries: 3
+            }
+        }
     }
 
     public struct Block {
         public let offset: UInt32
-        let entries: Int
-        let width: Int
+        @usableFromInline let entries: Int
+        @usableFromInline let width: Int
+        @usableFromInline let count: Int
+
+        @usableFromInline
+        init(offset: UInt32, entries: Int, width: Int, count: Int) {
+            self.offset = offset
+            self.entries = entries
+            self.width = width
+            self.count = count
+        }
     }
 
-    let payloadStart: Int
-    let indexStart: Int
-    var blockCount: UInt32 = 0
+    @usableFromInline let payloadStart: Int
+    @usableFromInline let indexStart: Int
+    @usableFromInline var blockCount: UInt32 = 0
 
+    @inlinable
     public func position(_ absolute: Int) throws -> UInt32 {
         let relative = absolute - payloadStart
-        guard relative >= 0, relative < Int(Self.none) else {
+        guard _fastPath(relative >= 0 && UInt64(relative) < UInt64(Self.none)) else {
             throw BebopIndexError.sizeOverflow
         }
         return UInt32(relative)
     }
 
+    @inlinable
     public mutating func reserve(
         _ kind: Kind, count: Int, in index: inout BebopWriter
     ) throws -> Block {
         let start = index.position - indexStart
         let width = kind.width
         let overhead = 9
-        guard start <= Int(Self.none) - overhead, count >= 0,
-              count <= (Int(Self.none) - start - overhead) / width
+        guard start >= 0, count >= 0,
+              UInt64(start) <= UInt64(Self.none) - UInt64(overhead),
+              UInt64(count) <= (UInt64(Self.none) - UInt64(start) - UInt64(overhead)) / UInt64(width)
         else {
             throw BebopIndexError.sizeOverflow
         }
-        let bytes = count * width
+        let (bytes, overflow) = count.multipliedReportingOverflow(by: width)
+        guard !overflow, bytes <= Int.max - overhead, index.position <= Int.max - (overhead + bytes) else {
+            throw BebopIndexError.sizeOverflow
+        }
         index.ensureCapacity(for: overhead + bytes)
         index.writeUInt32(UInt32(overhead + bytes - 4))
         index.writeByte(kind.rawValue)
         index.writeUInt32(UInt32(count))
         let entries = index.position
         if bytes != 0 {
-            UnsafeMutableRawBufferPointer(start: index.storage + entries, count: bytes)
-                .initializeMemory(as: UInt8.self, repeating: 0xff)
+            if kind == .records || kind == .mapEntries {
+                UnsafeMutableRawBufferPointer(start: index.storage + entries, count: bytes)
+                    .initializeMemory(as: UInt8.self, repeating: 0xff)
+            }
             index._count += bytes
         }
         blockCount += 1
-        return Block(offset: UInt32(start), entries: entries, width: width)
+        return Block(offset: UInt32(start), entries: entries, width: width, count: count)
     }
 
+    @inlinable
     public func record(
         _ block: Block, row: Int, offset: UInt32, child: UInt32, in index: inout BebopWriter
     ) {
-        word(block, row: row, member: 0, value: offset, in: &index)
+        precondition(row >= 0 && row < block.count, "BebopIndexEncoding row out of bounds")
+        let position = block.entries + row * block.width
+        precondition(
+            position >= indexStart && position <= index._count - block.width,
+            "BebopIndexEncoding record out of bounds"
+        )
+        patch(offset, at: position, in: &index)
         if block.width == 8 {
-            link(block, row: row, member: 1, child: child, in: &index)
+            var delta = child
+            if child != Self.none {
+                let linkPosition = position + 4
+                let relativePosition = UInt32(linkPosition - indexStart)
+                precondition(child > relativePosition, "BebopIndexEncoding child must follow link position")
+                delta -= relativePosition
+            }
+            patch(delta, at: position + 4, in: &index)
         }
     }
 
+    @inlinable
     public func link(
         _ block: Block, row: Int, member: Int, child: UInt32, in index: inout BebopWriter
     ) {
+        precondition(row >= 0 && row < block.count, "BebopIndexEncoding row out of bounds")
+        precondition(member >= 0 && member < block.width / 4, "BebopIndexEncoding member out of bounds")
         let position = block.entries + row * block.width + member * 4
+        precondition(position >= indexStart && position <= index._count - 4, "BebopIndexEncoding link out of bounds")
         var delta = child
         if child != Self.none {
-            delta -= UInt32(position - indexStart)
+            let relativePosition = UInt32(position - indexStart)
+            precondition(child > relativePosition, "BebopIndexEncoding child must follow link position")
+            delta -= relativePosition
         }
         patch(delta, at: position, in: &index)
     }
 
+    @inlinable
     public func word(
         _ block: Block, row: Int, member: Int, value: UInt32, in index: inout BebopWriter
     ) {
-        patch(value, at: block.entries + row * block.width + member * 4, in: &index)
+        precondition(row >= 0 && row < block.count, "BebopIndexEncoding row out of bounds")
+        precondition(member >= 0 && member < block.width / 4, "BebopIndexEncoding member out of bounds")
+        let position = block.entries + row * block.width + member * 4
+        precondition(position >= indexStart && position <= index._count - 4, "BebopIndexEncoding word out of bounds")
+        patch(value, at: position, in: &index)
     }
 
     func finish(payload: Int, index: inout BebopWriter, root: UInt32) throws {
+        precondition(indexStart >= 0 && indexStart <= index._count - 28, "BebopIndexEncoding header out of bounds")
         patch(try position(payload), at: indexStart + 16, in: &index)
         patch(root, at: indexStart + 20, in: &index)
         patch(blockCount, at: indexStart + 24, in: &index)
     }
 
-    private func patch(_ value: UInt32, at position: Int, in index: inout BebopWriter) {
+    @inlinable
+    @inline(__always)
+    func patch(_ value: UInt32, at position: Int, in index: inout BebopWriter) {
         index.storage.storeBytes(of: value.littleEndian, toByteOffset: position, as: UInt32.self)
     }
 
-    /// Visits map entries in wire key order.
+    /// Visits map entries in wire key order, avoiding value copies for large value types.
     @inlinable
     public static func forEachSortedEntry<Key: Hashable, Value>(
         _ map: [Key: Value],
-        orderedBy: ((key: Key, value: Value), (key: Key, value: Value)) -> Bool,
+        orderedBy: (Key, Key) -> Bool,
         _ visit: (Int, (key: Key, value: Value)) throws -> Void
     ) rethrows {
-        if map.count > 3 {
-            for (row, entry) in map.sorted(by: orderedBy).enumerated() {
-                try visit(row, entry)
+        let count = map.count
+        if MemoryLayout<Value>.stride <= 32 {
+            if count > 3 {
+                var entries = ContiguousArray<(key: Key, value: Value)>()
+                entries.reserveCapacity(count)
+                for entry in map {
+                    entries.append(entry)
+                }
+                entries.sort { orderedBy($0.key, $1.key) }
+                for row in 0..<entries.count {
+                    try visit(row, entries[row])
+                }
+                return
+            }
+            var entries = map.makeIterator()
+            guard var first = entries.next() else { return }
+            guard var second = entries.next() else {
+                try visit(0, first)
+                return
+            }
+            if orderedBy(second.key, first.key) {
+                swap(&first, &second)
+            }
+            if var third = entries.next() {
+                if orderedBy(third.key, second.key) {
+                    swap(&second, &third)
+                    if orderedBy(second.key, first.key) {
+                        swap(&first, &second)
+                    }
+                }
+                try visit(0, first)
+                try visit(1, second)
+                try visit(2, third)
+                return
+            }
+            try visit(0, first)
+            try visit(1, second)
+            return
+        }
+        if count > 3 {
+            var order = ContiguousArray<(Key, Dictionary<Key, Value>.Index)>()
+            order.reserveCapacity(count)
+            var index = map.startIndex
+            while index != map.endIndex {
+                order.append((map[index].key, index))
+                map.formIndex(after: &index)
+            }
+            order.sort { orderedBy($0.0, $1.0) }
+            for row in 0..<order.count {
+                try visit(row, map[order[row].1])
             }
             return
         }
-        var entries = map.makeIterator()
-        guard var first = entries.next() else { return }
-        guard var second = entries.next() else {
-            try visit(0, first)
+        var i0 = map.startIndex
+        guard i0 != map.endIndex else { return }
+        var i1 = map.index(after: i0)
+        guard i1 != map.endIndex else {
+            try visit(0, map[i0])
             return
         }
-        if orderedBy(second, first) {
-            swap(&first, &second)
+        var i2 = map.index(after: i1)
+        var k0 = map[i0].key
+        var k1 = map[i1].key
+        if orderedBy(k1, k0) {
+            swap(&i0, &i1)
+            swap(&k0, &k1)
         }
-        var last = entries.next()
-        if var third = last {
-            if orderedBy(third, second) {
-                swap(&second, &third)
-                if orderedBy(second, first) {
-                    swap(&first, &second)
+        if i2 != map.endIndex {
+            var k2 = map[i2].key
+            if orderedBy(k2, k1) {
+                swap(&i1, &i2)
+                swap(&k1, &k2)
+                if orderedBy(k1, k0) {
+                    swap(&i0, &i1)
+                    swap(&k0, &k1)
                 }
             }
-            last = third
+            try visit(0, map[i0])
+            try visit(1, map[i1])
+            try visit(2, map[i2])
+            return
         }
-        try visit(0, first)
-        try visit(1, second)
-        if let last {
-            try visit(2, last)
-        }
+        try visit(0, map[i0])
+        try visit(1, map[i1])
     }
 
+    @inlinable
     public static func uuidLess(_ left: BebopUUID, _ right: BebopUUID) -> Bool {
         Swift.withUnsafeBytes(of: left.uuid) { a in
             Swift.withUnsafeBytes(of: right.uuid) { b in
-                a.lexicographicallyPrecedes(b)
+                let a0 = UInt64(bigEndian: a.loadUnaligned(as: UInt64.self))
+                let b0 = UInt64(bigEndian: b.loadUnaligned(as: UInt64.self))
+                if a0 != b0 { return a0 < b0 }
+                let a1 = UInt64(bigEndian: a.loadUnaligned(fromByteOffset: 8, as: UInt64.self))
+                let b1 = UInt64(bigEndian: b.loadUnaligned(fromByteOffset: 8, as: UInt64.self))
+                return a1 < b1
             }
         }
     }

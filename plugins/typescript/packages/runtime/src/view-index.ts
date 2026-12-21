@@ -1,5 +1,5 @@
 import { BebopRuntimeError } from "./error.js";
-import { normalizeUUIDKey, requireUniqueUUIDKeys } from "./uuid.js";
+import { normalizeUUIDKey } from "./uuid.js";
 import type { BebopWriter } from "./wire.js";
 
 /** @internal */
@@ -20,9 +20,47 @@ export type BebopIndexBlock = {
   child(entry: number, member: number): number;
 };
 
+class IndexBlock implements BebopIndexBlock {
+  private readonly width: number;
+  private readonly members: number;
+
+  constructor(
+    readonly kind: number,
+    readonly count: number,
+    readonly data: DataView,
+    readonly start: number,
+    width: number,
+    readonly end: number,
+  ) {
+    this.width = width;
+    this.members = width >>> 2;
+  }
+
+  word(entry: number, member = 0): number {
+    if (entry < 0 || entry >= this.count || member < 0 || member >= this.members) malformed();
+    return this.data.getUint32(this.start + entry * this.width + member * 4, true);
+  }
+
+  child(entry: number, member: number): number {
+    if (entry < 0 || entry >= this.count || member < 0 || member >= this.members) malformed();
+    const word = this.start + entry * this.width + member * 4;
+    const delta = this.data.getUint32(word, true);
+    if (delta === viewIndexNone) return viewIndexNone;
+    const target = word + delta;
+    if (delta === 0 || target < this.end || target > this.data.byteLength - blockHeaderSize) {
+      malformed();
+    }
+    return target;
+  }
+}
+
 /** @internal */
 export class BebopIndexReader {
   private readonly view: DataView;
+  private readonly blockCount: number;
+  private readonly rootBlock: IndexBlock | undefined;
+  private nextOffset = headerSize;
+  private visitedBlocks = 0;
   readonly payloadData: DataView;
   readonly root: number;
   readonly mapLookups: Map<number, ReadonlyMap<unknown, number>> | undefined;
@@ -32,7 +70,9 @@ export class BebopIndexReader {
     readonly payload: Uint8Array, index: Uint8Array, schemaId: bigint,
     public checked: boolean, hashMaps = false,
   ) {
-    if (index.length < headerSize || index.length > viewIndexNone) malformed();
+    if (index.length < headerSize || index.length > viewIndexNone || payload.length >= viewIndexNone) {
+      malformed();
+    }
     this.view = new DataView(index.buffer, index.byteOffset, index.byteLength);
     this.payloadData = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
     const schema = this.view.getBigUint64(0, true) | (this.view.getBigUint64(8, true) << 64n);
@@ -40,11 +80,12 @@ export class BebopIndexReader {
     this.root = this.view.getUint32(20, true);
     if (schema !== schemaId || this.view.getUint32(16, true) !== payload.length ||
         count > Math.floor((index.length - headerSize) / blockHeaderSize)) malformed();
+    this.blockCount = count;
     if (this.root === viewIndexNone) {
       if (count !== 0 || index.length !== headerSize) malformed();
     } else {
       if (count === 0 || this.root !== headerSize) malformed();
-      this.block(this.root);
+      this.rootBlock = this.parseBlock(this.root);
     }
     if (hashMaps) {
       this.mapLookups = new Map();
@@ -53,13 +94,35 @@ export class BebopIndexReader {
   }
 
   block(offset: number, count?: number, kind?: number): BebopIndexBlock {
+    if (this.checked && (offset !== this.nextOffset || this.visitedBlocks >= this.blockCount)) {
+      malformed();
+    }
+    const block = offset === headerSize && this.rootBlock !== undefined
+      ? this.rootBlock
+      : this.parseBlock(offset);
+    if ((kind !== undefined && kind !== block.kind) || (count !== undefined && count !== block.count)) {
+      malformed();
+    }
+    if (this.checked) {
+      this.nextOffset = block.end;
+      this.visitedBlocks++;
+    }
+    return block;
+  }
+
+  finishCheck(): void {
+    if (this.visitedBlocks !== this.blockCount || this.nextOffset !== this.view.byteLength) {
+      malformed();
+    }
+  }
+
+  private parseBlock(offset: number): IndexBlock {
     const view = this.view;
     if (offset < headerSize || offset > view.byteLength - blockHeaderSize) malformed();
     const size = view.getUint32(offset, true);
     const tag = view.getUint8(offset + 4);
     const entries = view.getUint32(offset + 5, true);
-    if (size < 5 || size > view.byteLength - offset - 4 ||
-        (kind !== undefined && kind !== tag) || (count !== undefined && count !== entries)) malformed();
+    if (size < 5 || size > view.byteLength - offset - 4) malformed();
     const start = offset + blockHeaderSize;
     let width = 4;
     if (tag === 2) width = 8;
@@ -68,27 +131,7 @@ export class BebopIndexReader {
     const tableEnd = start + entries * width;
     const end = offset + 4 + size;
     if (tableEnd !== end) malformed();
-    const position = (entry: number, member: number): number => {
-      if (entry < 0 || entry >= entries || member < 0 || member >= width / 4) malformed();
-      return start + entry * width + member * 4;
-    };
-    return {
-      kind: tag,
-      count: entries,
-      data: view,
-      start,
-      word(entry, member = 0) {
-        return view.getUint32(position(entry, member), true);
-      },
-      child(entry, member) {
-        const word = position(entry, member);
-        const delta = view.getUint32(word, true);
-        if (delta === viewIndexNone) return delta;
-        const child = word + delta;
-        if (delta === 0 || child > view.byteLength - blockHeaderSize) malformed();
-        return child;
-      },
-    };
+    return new IndexBlock(tag, entries, view, start, width, end);
   }
 }
 
@@ -167,13 +210,13 @@ export class BebopIndexWriter {
     leafValues: boolean,
     signedFence?: boolean,
   ): number {
-    if (keyOrder === "uuid") requireUniqueUUIDKeys(values);
+    const entries = sortedMapEntries(values, keyOrder);
     this.payload.writeUint32(values.size);
     if (signedFence !== undefined) {
       const block = this.block(4, Math.ceil(values.size / 8), 4);
       const start = this.indexStart + block + blockHeaderSize;
       let row = 0;
-      for (const [key, value] of sortedMapEntries(values, keyOrder)) {
+      for (const [key, value] of entries) {
         if ((row & 7) === 0) {
           this.index.patchIndexWord(start + (row >>> 3) * 4, fencedKey(Number(key), signedFence));
         }
@@ -186,7 +229,6 @@ export class BebopIndexWriter {
     const width = leafValues ? 4 : 12;
     const block = this.block(leafValues ? 1 : 3, values.size + 1, width);
     const start = this.indexStart + block + blockHeaderSize;
-    const entries = sortedMapEntries(values, keyOrder);
     let position = start;
     for (const [key, value] of entries) {
       this.index.patchIndexWord(position, this.position());
@@ -260,29 +302,61 @@ function sortedMapEntries<K extends string | number | bigint | boolean, V>(
   values: ReadonlyMap<K, V>,
   sort: "scalar" | "string" | "uuid",
 ): [K, V][] {
-  const entries = Array.from(values);
-  if (entries.length < 2) return entries;
+  if (values.size === 0) return [];
   switch (sort) {
-    case "scalar":
-      return entries.sort(compareEntryKeys);
-    case "uuid":
-      return entries.sort(([left], [right]) =>
-        compare(normalizeUUIDKey(String(left)), normalizeUUIDKey(String(right))),
-      );
-    case "string": {
-      // For strings without surrogate code units, UTF-16 and UTF-8 sort alike.
-      if (entries.every(([key]) => !surrogate.test(String(key)))) {
-        return entries.sort(compareEntryKeys);
+    case "scalar": {
+      const entries = Array.from(values);
+      return entries.length < 2 ? entries : entries.sort(compareEntryKeys);
+    }
+    case "uuid": {
+      if (values.size === 1) {
+        const entries = Array.from(values);
+        if (typeof entries[0]![0] !== "string") {
+          throw new BebopRuntimeError("UUID keys must be strings");
+        }
+        return entries;
       }
-      const encoder = sortKeyEncoder ??= new TextEncoder();
-      const keys = entries.map(([key]) => encoder.encode(String(key)));
-      const order = entries.map((_entry, i) => i).sort((a, b) => compareIndexBytes(keys[a]!, keys[b]!));
-      for (let i = 1; i < order.length; i++) {
-        if (compareIndexBytes(keys[order[i - 1]!]!, keys[order[i]!]!) === 0) {
+      const keyed = new Array<[string, [K, V]]>(values.size);
+      const seen = new Set<string>();
+      let i = 0;
+      for (const entry of values) {
+        const key = entry[0];
+        if (typeof key !== "string") throw new BebopRuntimeError("UUID keys must be strings");
+        const lower = normalizeUUIDKey(key);
+        if (seen.has(lower)) throw new BebopRuntimeError("map contains duplicate UUID keys");
+        seen.add(lower);
+        keyed[i++] = [lower, entry];
+      }
+      keyed.sort((a, b) => compare(a[0], b[0]));
+      const entries = new Array<[K, V]>(keyed.length);
+      for (let j = 0; j < keyed.length; j++) entries[j] = keyed[j]![1];
+      return entries;
+    }
+    case "string": {
+      const entries = new Array<[K, V]>(values.size);
+      let hasSurrogate = false;
+      let i = 0;
+      for (const entry of values) {
+        if (!hasSurrogate && surrogate.test(String(entry[0]))) hasSurrogate = true;
+        entries[i++] = entry;
+      }
+      if (entries.length < 2) return entries;
+      // For strings without surrogate code units, UTF-16 and UTF-8 sort alike.
+      if (!hasSurrogate) return entries.sort(compareEntryKeys);
+      const encoder = (sortKeyEncoder ??= new TextEncoder());
+      const keyed = new Array<[Uint8Array, [K, V]]>(entries.length);
+      for (let j = 0; j < entries.length; j++) {
+        const entry = entries[j]!;
+        keyed[j] = [encoder.encode(String(entry[0])), entry];
+      }
+      keyed.sort((a, b) => compareIndexBytes(a[0], b[0]));
+      for (let j = 1; j < keyed.length; j++) {
+        if (compareIndexBytes(keyed[j - 1]![0], keyed[j]![0]) === 0) {
           throw new BebopRuntimeError("map contains duplicate encoded string keys");
         }
       }
-      return order.map((i) => entries[i]!);
+      for (let j = 0; j < keyed.length; j++) entries[j] = keyed[j]![1];
+      return entries;
     }
   }
 }

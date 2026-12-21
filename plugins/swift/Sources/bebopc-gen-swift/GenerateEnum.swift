@@ -217,7 +217,7 @@ enum GenerateEnum {
         ]
     }
 
-    private static func enumMemberLiteral(_ value: UInt64, baseKind: TypeKind) -> String {
+    static func enumMemberLiteral(_ value: UInt64, baseKind: TypeKind) -> String {
         switch baseKind {
         case .int8: String(Int8(bitPattern: UInt8(truncatingIfNeeded: value)))
         case .int16: String(Int16(bitPattern: UInt16(truncatingIfNeeded: value)))

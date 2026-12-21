@@ -80,11 +80,7 @@ struct Reflection_Point {
     const float y;
     // @@bebop_insertion_point(struct_scope:Reflection_Point)
 };
-struct Reflection_Point_View {
-    const uint8_t *data;
-    size_t length;
-    Bebop_ViewIndexCursor index;
-};
+struct Reflection_Point_View { const uint8_t *data; size_t length; };
 
 /** RGB color */
 struct Reflection_Color {
@@ -94,11 +90,7 @@ struct Reflection_Color {
     const uint8_t a;
     // @@bebop_insertion_point(struct_scope:Reflection_Color)
 };
-struct Reflection_Color_View {
-    const uint8_t *data;
-    size_t length;
-    Bebop_ViewIndexCursor index;
-};
+struct Reflection_Color_View { const uint8_t *data; size_t length; };
 
 /** All scalar types for comprehensive testing */
 struct Reflection_AllScalars {
@@ -162,11 +154,7 @@ struct Reflection_FixedArrayContainer {
     const uint8_t bytes[16];
     // @@bebop_insertion_point(struct_scope:Reflection_FixedArrayContainer)
 };
-struct Reflection_FixedArrayContainer_View {
-    const uint8_t *data;
-    size_t length;
-    Bebop_ViewIndexCursor index;
-};
+struct Reflection_FixedArrayContainer_View { const uint8_t *data; size_t length; };
 
 /** Test for maps */
 struct Reflection_MapContainer {
@@ -219,11 +207,7 @@ struct Reflection_Shape_Circle {
     const float radius;
     // @@bebop_insertion_point(struct_scope:Reflection_Shape_Circle)
 };
-struct Reflection_Shape_Circle_View {
-    const uint8_t *data;
-    size_t length;
-    Bebop_ViewIndexCursor index;
-};
+struct Reflection_Shape_Circle_View { const uint8_t *data; size_t length; };
 
 struct Reflection_Shape_Rectangle {
     const Reflection_Point origin;
@@ -231,11 +215,7 @@ struct Reflection_Shape_Rectangle {
     const float height;
     // @@bebop_insertion_point(struct_scope:Reflection_Shape_Rectangle)
 };
-struct Reflection_Shape_Rectangle_View {
-    const uint8_t *data;
-    size_t length;
-    Bebop_ViewIndexCursor index;
-};
+struct Reflection_Shape_Rectangle_View { const uint8_t *data; size_t length; };
 
 struct Reflection_Shape_Triangle {
     const Reflection_Point a;
@@ -243,11 +223,7 @@ struct Reflection_Shape_Triangle {
     const Reflection_Point c;
     // @@bebop_insertion_point(struct_scope:Reflection_Shape_Triangle)
 };
-struct Reflection_Shape_Triangle_View {
-    const uint8_t *data;
-    size_t length;
-    Bebop_ViewIndexCursor index;
-};
+struct Reflection_Shape_Triangle_View { const uint8_t *data; size_t length; };
 
 /** Union for polymorphic data */
 typedef enum : uint8_t {
@@ -304,7 +280,9 @@ struct Reflection_AnyContainer_View {
 
 BEBOP_WIRE_PURE size_t Reflection_Point_encoded_size(const Reflection_Point *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Point_encode(Bebop_Writer *w, const Reflection_Point *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Point_write_indexed(Bebop_Writer *w, const Reflection_Point *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Point_encode_to(Bebop_Writer *w, const Reflection_Point *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -317,7 +295,7 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Point_view_read(Bebop_Reader *rd, Reflect
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Point_view(Bebop_View encoded, Reflection_Point_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Point_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Point_View *out);
 BEBOP_WIRE_HOT float Reflection_Point_x(Reflection_Point_View view);
 BEBOP_WIRE_HOT float Reflection_Point_y(Reflection_Point_View view);
@@ -326,7 +304,9 @@ BEBOP_WIRE_HOT float Reflection_Point_y(Reflection_Point_View view);
 
 BEBOP_WIRE_PURE size_t Reflection_Color_encoded_size(const Reflection_Color *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Color_encode(Bebop_Writer *w, const Reflection_Color *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Color_write_indexed(Bebop_Writer *w, const Reflection_Color *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Color_encode_to(Bebop_Writer *w, const Reflection_Color *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -339,7 +319,7 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Color_view_read(Bebop_Reader *rd, Reflect
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Color_view(Bebop_View encoded, Reflection_Color_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Color_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Color_View *out);
 BEBOP_WIRE_HOT uint8_t Reflection_Color_r(Reflection_Color_View view);
 BEBOP_WIRE_HOT uint8_t Reflection_Color_g(Reflection_Color_View view);
@@ -350,7 +330,9 @@ BEBOP_WIRE_HOT uint8_t Reflection_Color_a(Reflection_Color_View view);
 
 BEBOP_WIRE_PURE size_t Reflection_AllScalars_encoded_size(const Reflection_AllScalars *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_AllScalars_encode(Bebop_Writer *w, const Reflection_AllScalars *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_AllScalars_write_indexed(Bebop_Writer *w, const Reflection_AllScalars *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_AllScalars_encode_to(Bebop_Writer *w, const Reflection_AllScalars *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -360,10 +342,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_AllScalars_decode(Bebop_Context *ctx, Beb
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_AllScalars_view_read(Bebop_Reader *rd, Reflection_AllScalars_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_AllScalars_view_read_index(Bebop_Reader *rd, Reflection_AllScalars_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_AllScalars_view(Bebop_View encoded, Reflection_AllScalars_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_AllScalars_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_AllScalars_View *out);
 BEBOP_WIRE_HOT bool Reflection_AllScalars_f_bool(Reflection_AllScalars_View view);
 BEBOP_WIRE_HOT uint8_t Reflection_AllScalars_f_byte(Reflection_AllScalars_View view);
@@ -384,7 +369,9 @@ BEBOP_WIRE_HOT Bebop_UUID Reflection_AllScalars_f_uuid(Reflection_AllScalars_Vie
 
 BEBOP_WIRE_PURE size_t Reflection_OptionalFields_encoded_size(const Reflection_OptionalFields *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_OptionalFields_encode(Bebop_Writer *w, const Reflection_OptionalFields *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_OptionalFields_write_indexed(Bebop_Writer *w, const Reflection_OptionalFields *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_OptionalFields_encode_to(Bebop_Writer *w, const Reflection_OptionalFields *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -394,10 +381,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_OptionalFields_decode(Bebop_Context *ctx,
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_OptionalFields_view_read(Bebop_Reader *rd, Reflection_OptionalFields_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_OptionalFields_view_read_index(Bebop_Reader *rd, Reflection_OptionalFields_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_OptionalFields_view(Bebop_View encoded, Reflection_OptionalFields_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_OptionalFields_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_OptionalFields_View *out);
 BEBOP_WIRE_HOT Bebop_String Reflection_OptionalFields_name(Reflection_OptionalFields_View view);
 BEBOP_WIRE_HOT bool Reflection_OptionalFields_has_name(Reflection_OptionalFields_View view);
@@ -410,7 +400,9 @@ BEBOP_WIRE_HOT bool Reflection_OptionalFields_has_active(Reflection_OptionalFiel
 
 BEBOP_WIRE_PURE size_t Reflection_ArrayContainer_encoded_size(const Reflection_ArrayContainer *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_encode(Bebop_Writer *w, const Reflection_ArrayContainer *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_ArrayContainer_write_indexed(Bebop_Writer *w, const Reflection_ArrayContainer *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_ArrayContainer_encode_to(Bebop_Writer *w, const Reflection_ArrayContainer *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -420,10 +412,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_decode(Bebop_Context *ctx,
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_view_read(Bebop_Reader *rd, Reflection_ArrayContainer_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_ArrayContainer_view_read_index(Bebop_Reader *rd, Reflection_ArrayContainer_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_ArrayContainer_view(Bebop_View encoded, Reflection_ArrayContainer_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_ArrayContainer_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_ArrayContainer_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_ArrayContainer_integers(Reflection_ArrayContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
@@ -448,7 +443,9 @@ BEBOP_WIRE_HOT Reflection_Point_View Reflection_ArrayContainer_points_at(Bebop_S
 
 BEBOP_WIRE_PURE size_t Reflection_FixedArrayContainer_encoded_size(const Reflection_FixedArrayContainer *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_FixedArrayContainer_encode(Bebop_Writer *w, const Reflection_FixedArrayContainer *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_FixedArrayContainer_write_indexed(Bebop_Writer *w, const Reflection_FixedArrayContainer *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_FixedArrayContainer_encode_to(Bebop_Writer *w, const Reflection_FixedArrayContainer *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -461,7 +458,7 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_FixedArrayContainer_view_read(Bebop_Reade
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_FixedArrayContainer_view(Bebop_View encoded, Reflection_FixedArrayContainer_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_FixedArrayContainer_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_FixedArrayContainer_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_FixedArrayContainer_coords(Reflection_FixedArrayContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
@@ -475,7 +472,9 @@ BEBOP_WIRE_HOT Bebop_Bytes Reflection_FixedArrayContainer_bytes(Reflection_Fixed
 
 BEBOP_WIRE_PURE size_t Reflection_MapContainer_encoded_size(const Reflection_MapContainer *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_encode(Bebop_Writer *w, const Reflection_MapContainer *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_MapContainer_write_indexed(Bebop_Writer *w, const Reflection_MapContainer *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_MapContainer_encode_to(Bebop_Writer *w, const Reflection_MapContainer *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -485,10 +484,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_decode(Bebop_Context *ctx, B
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_view_read(Bebop_Reader *rd, Reflection_MapContainer_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_view_read_index(Bebop_Reader *rd, Reflection_MapContainer_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_MapContainer_view(Bebop_View encoded, Reflection_MapContainer_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_MapContainer_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_MapContainer_View *out);
 BEBOP_WIRE_HOT Bebop_MapView Reflection_MapContainer_string_to_int(Reflection_MapContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.
@@ -517,7 +519,9 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_MapContainer_int_to_point_find(Bebop_MapV
 
 BEBOP_WIRE_PURE size_t Reflection_Outer_Inner_encoded_size(const Reflection_Outer_Inner *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_Inner_encode(Bebop_Writer *w, const Reflection_Outer_Inner *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Outer_Inner_write_indexed(Bebop_Writer *w, const Reflection_Outer_Inner *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Outer_Inner_encode_to(Bebop_Writer *w, const Reflection_Outer_Inner *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -527,10 +531,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_Inner_decode(Bebop_Context *ctx, Be
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_Inner_view_read(Bebop_Reader *rd, Reflection_Outer_Inner_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_Inner_view_read_index(Bebop_Reader *rd, Reflection_Outer_Inner_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Outer_Inner_view(Bebop_View encoded, Reflection_Outer_Inner_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Outer_Inner_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Outer_Inner_View *out);
 BEBOP_WIRE_HOT Bebop_String Reflection_Outer_Inner_value(Reflection_Outer_Inner_View view);
 BEBOP_WIRE_HOT int32_t Reflection_Outer_Inner_count(Reflection_Outer_Inner_View view);
@@ -539,7 +546,9 @@ BEBOP_WIRE_HOT int32_t Reflection_Outer_Inner_count(Reflection_Outer_Inner_View 
 
 BEBOP_WIRE_PURE size_t Reflection_Outer_encoded_size(const Reflection_Outer *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_encode(Bebop_Writer *w, const Reflection_Outer *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Outer_write_indexed(Bebop_Writer *w, const Reflection_Outer *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Outer_encode_to(Bebop_Writer *w, const Reflection_Outer *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -549,10 +558,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_view_read(Bebop_Reader *rd, Reflection_Outer_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_Outer_view_read_index(Bebop_Reader *rd, Reflection_Outer_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Outer_view(Bebop_View encoded, Reflection_Outer_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Outer_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Outer_View *out);
 BEBOP_WIRE_HOT int32_t Reflection_Outer_id(Reflection_Outer_View view);
 BEBOP_WIRE_HOT Reflection_Outer_Inner_View Reflection_Outer_inner(Reflection_Outer_View view);
@@ -561,7 +573,9 @@ BEBOP_WIRE_HOT Reflection_Outer_Inner_View Reflection_Outer_inner(Reflection_Out
 
 BEBOP_WIRE_PURE size_t Reflection_WithEnum_encoded_size(const Reflection_WithEnum *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_WithEnum_encode(Bebop_Writer *w, const Reflection_WithEnum *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_WithEnum_write_indexed(Bebop_Writer *w, const Reflection_WithEnum *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_WithEnum_encode_to(Bebop_Writer *w, const Reflection_WithEnum *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -571,10 +585,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_WithEnum_decode(Bebop_Context *ctx, Bebop
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_WithEnum_view_read(Bebop_Reader *rd, Reflection_WithEnum_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_WithEnum_view_read_index(Bebop_Reader *rd, Reflection_WithEnum_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_WithEnum_view(Bebop_View encoded, Reflection_WithEnum_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_WithEnum_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_WithEnum_View *out);
 BEBOP_WIRE_HOT Reflection_Status Reflection_WithEnum_status(Reflection_WithEnum_View view);
 BEBOP_WIRE_HOT Bebop_String Reflection_WithEnum_name(Reflection_WithEnum_View view);
@@ -583,7 +600,9 @@ BEBOP_WIRE_HOT Bebop_String Reflection_WithEnum_name(Reflection_WithEnum_View vi
 
 BEBOP_WIRE_PURE size_t Reflection_Shape_Circle_encoded_size(const Reflection_Shape_Circle *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Circle_encode(Bebop_Writer *w, const Reflection_Shape_Circle *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Shape_Circle_write_indexed(Bebop_Writer *w, const Reflection_Shape_Circle *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Shape_Circle_encode_to(Bebop_Writer *w, const Reflection_Shape_Circle *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -596,7 +615,7 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Circle_view_read(Bebop_Reader *rd, 
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Shape_Circle_view(Bebop_View encoded, Reflection_Shape_Circle_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Shape_Circle_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Shape_Circle_View *out);
 BEBOP_WIRE_HOT float Reflection_Shape_Circle_radius(Reflection_Shape_Circle_View view);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Circle_center(Reflection_Shape_Circle_View view);
@@ -605,7 +624,9 @@ BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Circle_center(Reflection_S
 
 BEBOP_WIRE_PURE size_t Reflection_Shape_Rectangle_encoded_size(const Reflection_Shape_Rectangle *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Rectangle_encode(Bebop_Writer *w, const Reflection_Shape_Rectangle *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Shape_Rectangle_write_indexed(Bebop_Writer *w, const Reflection_Shape_Rectangle *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Shape_Rectangle_encode_to(Bebop_Writer *w, const Reflection_Shape_Rectangle *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -618,7 +639,7 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Rectangle_view_read(Bebop_Reader *r
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Shape_Rectangle_view(Bebop_View encoded, Reflection_Shape_Rectangle_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Shape_Rectangle_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Shape_Rectangle_View *out);
 BEBOP_WIRE_HOT float Reflection_Shape_Rectangle_width(Reflection_Shape_Rectangle_View view);
 BEBOP_WIRE_HOT float Reflection_Shape_Rectangle_height(Reflection_Shape_Rectangle_View view);
@@ -628,7 +649,9 @@ BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Rectangle_origin(Reflectio
 
 BEBOP_WIRE_PURE size_t Reflection_Shape_Triangle_encoded_size(const Reflection_Shape_Triangle *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Triangle_encode(Bebop_Writer *w, const Reflection_Shape_Triangle *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Shape_Triangle_write_indexed(Bebop_Writer *w, const Reflection_Shape_Triangle *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Shape_Triangle_encode_to(Bebop_Writer *w, const Reflection_Shape_Triangle *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -641,7 +664,7 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_Triangle_view_read(Bebop_Reader *rd
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Shape_Triangle_view(Bebop_View encoded, Reflection_Shape_Triangle_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Shape_Triangle_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Shape_Triangle_View *out);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Triangle_a(Reflection_Shape_Triangle_View view);
 BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Triangle_b(Reflection_Shape_Triangle_View view);
@@ -651,7 +674,9 @@ BEBOP_WIRE_HOT Reflection_Point_View Reflection_Shape_Triangle_c(Reflection_Shap
 
 BEBOP_WIRE_PURE size_t Reflection_Shape_encoded_size(const Reflection_Shape *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_encode(Bebop_Writer *w, const Reflection_Shape *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Shape_write_indexed(Bebop_Writer *w, const Reflection_Shape *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Shape_encode_to(Bebop_Writer *w, const Reflection_Shape *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -661,10 +686,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_view_read(Bebop_Reader *rd, Reflection_Shape_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_Shape_view_read_index(Bebop_Reader *rd, Reflection_Shape_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Shape_view(Bebop_View encoded, Reflection_Shape_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Shape_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Shape_View *out);
 BEBOP_WIRE_HOT Reflection_Shape_Disc Reflection_Shape_discriminator(Reflection_Shape_View view);
 BEBOP_WIRE_HOT bool Reflection_Shape_has_circle(Reflection_Shape_View view);
@@ -678,7 +706,9 @@ BEBOP_WIRE_HOT Reflection_Shape_Triangle_View Reflection_Shape_triangle(Reflecti
 
 BEBOP_WIRE_PURE size_t Reflection_Event_encoded_size(const Reflection_Event *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_Event_encode(Bebop_Writer *w, const Reflection_Event *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_Event_write_indexed(Bebop_Writer *w, const Reflection_Event *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_Event_encode_to(Bebop_Writer *w, const Reflection_Event *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -688,10 +718,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_Event_decode(Bebop_Context *ctx, Bebop_Vi
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_Event_view_read(Bebop_Reader *rd, Reflection_Event_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_Event_view_read_index(Bebop_Reader *rd, Reflection_Event_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_Event_view(Bebop_View encoded, Reflection_Event_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_Event_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_Event_View *out);
 BEBOP_WIRE_HOT Bebop_UUID Reflection_Event_id(Reflection_Event_View view);
 BEBOP_WIRE_HOT uint64_t Reflection_Event_timestamp(Reflection_Event_View view);
@@ -701,7 +734,9 @@ BEBOP_WIRE_HOT Bebop_Any_View Reflection_Event_payload(Reflection_Event_View vie
 
 BEBOP_WIRE_PURE size_t Reflection_AnyContainer_encoded_size(const Reflection_AnyContainer *v);
 BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_encode(Bebop_Writer *w, const Reflection_AnyContainer *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Reflection_AnyContainer_write_indexed(Bebop_Writer *w, const Reflection_AnyContainer *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Reflection_AnyContainer_encode_to(Bebop_Writer *w, const Reflection_AnyContainer *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -711,10 +746,13 @@ BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_decode(Bebop_Context *ctx, B
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_view_read(Bebop_Reader *rd, Reflection_AnyContainer_View *out);
 #endif
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
+BEBOP_WIRE_HOT Bebop_Result Reflection_AnyContainer_view_read_index(Bebop_Reader *rd, Reflection_AnyContainer_View *out, Bebop_ViewIndexCheck *check);
+#endif
 //! Validate the encoded value and borrow its storage.
 Bebop_Result Reflection_AnyContainer_view(Bebop_View encoded, Reflection_AnyContainer_View *out);
 //! Borrow payload and index storage. Keep index and both byte buffers alive.
-//! Checked open validates the payload and index block framing. Accessors check offsets.
+//! Checked open validates that the index matches the payload.
 Bebop_Result Reflection_AnyContainer_view_from_index(Bebop_View payload, Bebop_ViewIndexInput metadata, Bebop_ViewIndexReader *index, Reflection_AnyContainer_View *out);
 BEBOP_WIRE_HOT Bebop_SequenceView Reflection_AnyContainer_items(Reflection_AnyContainer_View view);
 //! Attach count + 1 offsets borrowed from caller-owned storage.

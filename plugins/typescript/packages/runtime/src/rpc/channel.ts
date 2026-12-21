@@ -1,3 +1,4 @@
+import type { BebopInput } from "../codec.js";
 import { StatusCode } from "../rpc.bb.js";
 import type { RpcContext } from "./context.js";
 import { BebopRpcError, type RpcMetadata } from "./error.js";
@@ -112,7 +113,7 @@ implements AsyncIterable<Response>, AsyncDisposable {
 export async function unaryCall<Request, Response, Payload, Metadata>(
   channel: BebopChannel<Payload, Metadata>,
   method: BebopServiceMethod<Request, Response, unknown>,
-  request: Request,
+  request: BebopInput<Request>,
   context: RpcContext,
 ): Promise<RpcResponse<Response, Metadata>> {
   const response = await channel.unary(
@@ -129,7 +130,7 @@ export async function unaryCall<Request, Response, Payload, Metadata>(
 export async function serverStreamCall<Request, Response, Payload, Metadata>(
   channel: BebopChannel<Payload, Metadata>,
   method: BebopServiceMethod<Request, Response, unknown>,
-  request: Request,
+  request: BebopInput<Request>,
   context: RpcContext,
 ): Promise<StreamResponse<Response, Metadata>> {
   return (await channel.serverStream(
@@ -143,7 +144,7 @@ export async function openClientStream<Request, Response, Payload, Metadata>(
   channel: BebopChannel<Payload, Metadata>,
   method: BebopServiceMethod<Request, Response, unknown>,
   context: RpcContext,
-): Promise<ClientStreamCall<Request, Response, Metadata>> {
+): Promise<ClientStreamCall<BebopInput<Request>, Response, Metadata>> {
   if (channel.clientStream === undefined) {
     throw new BebopRpcError(StatusCode.UNIMPLEMENTED, "channel does not support client streaming");
   }
@@ -165,7 +166,7 @@ export async function openClientStream<Request, Response, Payload, Metadata>(
 export async function clientStreamCall<Request, Response, Payload, Metadata>(
   channel: BebopChannel<Payload, Metadata>,
   method: BebopServiceMethod<Request, Response, unknown>,
-  requests: StreamSource<Request>,
+  requests: StreamSource<BebopInput<Request>>,
   context: RpcContext,
 ): Promise<RpcResponse<Response, Metadata>> {
   const call = await openClientStream(channel, method, context);
@@ -185,7 +186,7 @@ export async function openDuplexStream<Request, Response, Payload, Metadata>(
   channel: BebopChannel<Payload, Metadata>,
   method: BebopServiceMethod<Request, Response, unknown>,
   context: RpcContext,
-): Promise<DuplexStreamCall<Request, Response, Metadata>> {
+): Promise<DuplexStreamCall<BebopInput<Request>, Response, Metadata>> {
   if (channel.duplexStream === undefined) {
     throw new BebopRpcError(StatusCode.UNIMPLEMENTED, "channel does not support duplex streaming");
   }
@@ -203,7 +204,7 @@ export async function openDuplexStream<Request, Response, Payload, Metadata>(
 export async function duplexStreamCall<Request, Response, Payload, Metadata>(
   channel: BebopChannel<Payload, Metadata>,
   method: BebopServiceMethod<Request, Response, unknown>,
-  requests: StreamSource<Request>,
+  requests: StreamSource<BebopInput<Request>>,
   context: RpcContext,
 ): Promise<StreamResponse<Response, Metadata>> {
   const call = await openDuplexStream(channel, method, context);

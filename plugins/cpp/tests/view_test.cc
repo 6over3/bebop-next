@@ -462,6 +462,92 @@ void CheckEmptyAndTrailing() {
   });
 }
 
+void CheckFixedSequenceLimitConsistency() {
+  using Matrix = std::array<std::array<std::uint16_t, 3>, 2>;
+  const Matrix matrix{{{1, 2, 3}, {4, 5, 6}}};
+  std::array<std::byte, 64> storage{};
+  bebop::Writer writer(storage);
+  bebop::internal::Traversal base_ctx;
+  Check(bebop::Codec<Matrix>::Encode(writer, matrix, base_ctx).has_value());
+  const auto bytes = writer.written();
+  auto base_view = bebop::ParseView<Matrix>(bytes);
+  Check(base_view.has_value());
+
+  // Matrix: outer array (depth 1, 2 elems) -> 2x inner array (depth 2, 2*3=6 elems)
+  // Total: depth 2, elements 8.
+  auto verify_matrix = [&](bebop::DecodeOptions options,
+                           std::optional<bebop::ErrorCode> expected) {
+    auto check = [&](const auto& result) {
+      if (expected) {
+        Check(!result && result.error().code == *expected);
+      } else {
+        Check(result.has_value());
+      }
+    };
+    {
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<Matrix>::Size(matrix, ctx));
+    }
+    {
+      std::array<std::byte, 64> out{};
+      bebop::Writer w(out);
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<Matrix>::Encode(w, matrix, ctx));
+    }
+    {
+      Matrix decoded{};
+      bebop::Reader r(bytes);
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<Matrix>::Decode(r, decoded, ctx));
+    }
+    check(bebop::ParseView<Matrix>(bytes, options));
+    bebop::IndexBuffer buf({});
+    check(base_view->Index(buf, options));
+  };
+  verify_matrix({.max_depth = 1}, bebop::ErrorCode::kDepthLimit);
+  verify_matrix({.max_depth = 2}, std::nullopt);
+  verify_matrix({.max_elements = 7}, bebop::ErrorCode::kElementLimit);
+  verify_matrix({.max_elements = 8}, std::nullopt);
+
+  // Dynamic vector of zero-length fixed arrays of strings:
+  // outer vector (depth 1, 3 elems) -> inner array<string, 0> (depth 2, 0 elems)
+  using ZeroVec = std::vector<std::array<std::string_view, 0>>;
+  const ZeroVec zeros(3);
+  bebop::Writer zw(storage);
+  bebop::internal::Traversal zctx;
+  Check(bebop::Codec<ZeroVec>::Encode(zw, zeros, zctx).has_value());
+  const auto zbytes = zw.written();
+  auto zview = bebop::ParseView<ZeroVec>(zbytes);
+  Check(zview.has_value());
+  auto verify_zeros = [&](bebop::DecodeOptions options,
+                          std::optional<bebop::ErrorCode> expected) {
+    auto check = [&](const auto& result) {
+      if (expected) {
+        Check(!result && result.error().code == *expected);
+      } else {
+        Check(result.has_value());
+      }
+    };
+    {
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<ZeroVec>::Size(zeros, ctx));
+    }
+    {
+      std::array<std::byte, 64> out{};
+      bebop::Writer w(out);
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<ZeroVec>::Encode(w, zeros, ctx));
+    }
+    check(bebop::ParseView<ZeroVec>(zbytes, options));
+    bebop::IndexBuffer buf({});
+    check(zview->Index(buf, options));
+  };
+  verify_zeros({.max_depth = 1}, bebop::ErrorCode::kDepthLimit);
+  verify_zeros({.max_depth = 2}, std::nullopt);
+  verify_zeros({.max_elements = 2}, bebop::ErrorCode::kElementLimit);
+  verify_zeros({.max_elements = 3}, std::nullopt);
+}
+
 }  // namespace
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -518,4 +604,5 @@ int main() {
   CheckUnsortedMap();
   CheckNestedUnsortedMap();
   CheckWideMapKeys();
+  CheckFixedSequenceLimitConsistency();
 }

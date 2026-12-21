@@ -65,6 +65,14 @@ enum NamingPolicy {
         result["bebop.Value.Map"] = "Value.Map"
         result["bebop.Object"] = "Object"
         result["bebop.List"] = "List"
+        result["bebop.RecordOffset"] = "RecordOffset"
+        result["bebop.MapEntryOffset"] = "MapEntryOffset"
+        result["bebop.OffsetRun"] = "OffsetRun"
+        result["bebop.RecordOffsets"] = "RecordOffsets"
+        result["bebop.MapOffsets"] = "MapOffsets"
+        result["bebop.IntegerFences"] = "IntegerFences"
+        result["bebop.ViewIndexBlock"] = "ViewIndexBlock"
+        result["bebop.ViewIndex"] = "ViewIndex"
         return result
     }
 

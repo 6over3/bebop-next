@@ -180,7 +180,10 @@ public struct BebopReader {
 
     @inlinable
     public mutating func readString() throws -> String {
-        let length = try Int(readUInt32())
+        let rawLength = try readUInt32()
+        guard let length = Int(exactly: rawLength), length <= Int.max - 1 else {
+            throw BebopDecodingError.unexpectedEndOfData
+        }
         try ensureBytes(length + 1)
         guard base.load(fromByteOffset: offset + length, as: UInt8.self) == 0 else {
             throw BebopDecodingError.invalidStringTerminator
@@ -334,7 +337,9 @@ public struct BebopReader {
         guard wireCount <= decodeLimits.maxCollectionElements else {
             throw BebopDecodingError.limitExceeded
         }
-        let count = Int(wireCount)
+        guard let count = Int(exactly: wireCount) else {
+            throw BebopDecodingError.invalidLength
+        }
         var result = [T]()
         result.reserveCapacity(min(count, remaining))
         for _ in 0 ..< count {
@@ -352,7 +357,9 @@ public struct BebopReader {
         guard wireCount <= decodeLimits.maxCollectionElements else {
             throw BebopDecodingError.limitExceeded
         }
-        let count = Int(wireCount)
+        guard let count = Int(exactly: wireCount) else {
+            throw BebopDecodingError.invalidLength
+        }
         var result = [K: V](minimumCapacity: min(count, remaining))
         for _ in 0 ..< count {
             let (k, v) = try body(&self)
@@ -371,7 +378,9 @@ public struct BebopReader {
         guard wireCount <= decodeLimits.maxCollectionElements else {
             throw BebopDecodingError.limitExceeded
         }
-        let count = Int(wireCount)
+        guard let count = Int(exactly: wireCount) else {
+            throw BebopDecodingError.invalidLength
+        }
         return try readArray(count, of: type)
     }
 
@@ -400,9 +409,11 @@ public struct BebopReader {
         ) throws -> Result
     ) throws -> Result {
         try ensureBytes(4)
-        let bodyLength = Int(UInt32(
-            littleEndian: base.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
-        guard bodyLength > 0, bodyLength <= limit - offset - 4 else {
+        let rawBodyLength = UInt32(
+            littleEndian: base.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+        guard rawBodyLength > 0, let bodyLength = Int(exactly: rawBodyLength),
+              bodyLength <= limit - offset - 4
+        else {
             throw BebopDecodingError.unexpectedEndOfData
         }
         let count = bodyLength + 4
@@ -452,8 +463,7 @@ public struct BebopReader {
     @inlinable @inline(__always)
     public mutating func beginLengthPrefixedValue() throws -> UInt32 {
         let length = try readUInt32()
-        let byteCount = Int(length)
-        guard byteCount > 0 else {
+        guard length > 0, let byteCount = Int(exactly: length) else {
             throw BebopDecodingError.unexpectedEndOfData
         }
         try ensureBytes(byteCount)

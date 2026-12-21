@@ -2,11 +2,11 @@
 // source: bebop/schemas/bebop/plugin.bop
 // bebopc 2026.0.0-alpha.8
 
-import { decode, encodeRecord, viewIndexNone, type BebopEncodeOptions, type BebopEncoding, type BebopIndexWriter, type BebopInput } from "@bebop/runtime/codec";
+import { decode, encodeRecord, viewIndexNone, type BebopEncodeOptions, type BebopIndexWriter, type BebopInput, type BebopRecordEncoder } from "@bebop/runtime/codec";
 import { BebopRuntimeError } from "@bebop/runtime/error";
 import { messageEncodedSize, type BebopMessageView } from "@bebop/runtime/message";
 import type { BebopFieldVisitor, BebopPresentFieldVisitor, BebopRecordCodec, BebopTypeReflection } from "@bebop/runtime/reflection";
-import { BebopStringView, BebopViewReader, readMessageField, type BebopArrayView, type BebopIndexBlock, type BebopMapView, type BebopViewOptions } from "@bebop/runtime/view";
+import { BebopStringView, BebopViewReader, readInt32At, readMessageField, type BebopArrayView, type BebopIndexBlock, type BebopMapView, type BebopViewOptions } from "@bebop/runtime/view";
 import { utf8ByteLength, type BebopReader, type BebopReaderOptions, type BebopWriter } from "@bebop/runtime/wire";
 import { SchemaDescriptor, SchemaDescriptorView, SourceCodeInfo, SourceCodeInfoView } from "./descriptor.bb.js";
 
@@ -42,7 +42,7 @@ export class VersionView {
 
   static readFrom(reader: BebopViewReader): VersionView {
     const start = reader.position;
-    const _viewIndex0 = reader.recordIndex(4);
+    const _viewIndex0 = reader.structIndex(4);
     const majorValue = _viewIndex0 === undefined
       ? reader.readInt32()
       : reader.indexedField(_viewIndex0, 0, (_r) => _r.readInt32());
@@ -77,9 +77,7 @@ export class VersionView {
  */
 export const Version = {
   schemaId: 0x891468e43a18e41330860a96618097fn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<Version>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<Version, BebopInput<Version>, Options[0]>(Version, value, options[0]);
-  },
+  encode: ((value: BebopInput<Version>, options?: BebopEncodeOptions) => encodeRecord(Version, value, options)) as BebopRecordEncoder<BebopInput<Version>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): Version {
     return decode(Version, bytes, options);
   },
@@ -219,7 +217,7 @@ export type CodeGeneratorRequest = {
 };
 
 export class CodeGeneratorRequestView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -228,46 +226,38 @@ export class CodeGeneratorRequestView {
   }
 
   get filesToGenerate(): BebopArrayView<BebopStringView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()));
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readArrayView((_r) => _r.readStringView(), undefined, (_r) => _r.skipString()), this._indexReader, this._viewIndex, 0, true);
   }
 
   get parameter(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get compilerVersion(): VersionView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readNestedView(VersionView));
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readNestedView(VersionView), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readNestedView(VersionView), this._indexReader, this._viewIndex, 2, true);
   }
 
   get schemas(): BebopArrayView<SchemaDescriptorView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView)));
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView)), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readArrayView((_r) => _r.readNestedView(SchemaDescriptorView), undefined, (_r) => _r.skipNestedView(SchemaDescriptorView), true), this._indexReader, this._viewIndex, 3, true);
   }
 
   get hostOptions(): BebopMapView<BebopStringView, BebopStringView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString(), { leafValues: true, stringKeys: true }));
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString(), { leafValues: true, stringKeys: true }), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readMapView((_r) => _r.readStringView(), (_r) => _r.readStringView(), (_r) => _r.skipString(), (_r) => _r.skipString(), { leafValues: true, stringKeys: true }), this._indexReader, this._viewIndex, 4, true);
   }
 
   static readFrom(reader: BebopViewReader): CodeGeneratorRequestView {
-    const view = new CodeGeneratorRequestView(reader.readMessage(), reader, reader.recordIndex(5));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex9 = reader.recordIndex(5);
+    const view = new CodeGeneratorRequestView(message, reader.messageParent(_viewIndex9), _viewIndex9);
+    if (reader.isCheckedIndex) {
       view.filesToGenerate;
       view.parameter;
       view.compilerVersion;
+      view.schemas;
+      view.hostOptions;
+      reader.checkMessageEnd(message, _viewIndex9!, 5);
+    }
+    else if (reader.isPreparingMaps) {
       view.schemas;
       view.hostOptions;
     }
@@ -291,9 +281,7 @@ export class CodeGeneratorRequestView {
  */
 export const CodeGeneratorRequest = {
   schemaId: 0x38bc41a369d88104421d6d61bac1354bn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<CodeGeneratorRequest>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<CodeGeneratorRequest, BebopInput<CodeGeneratorRequest>, Options[0]>(CodeGeneratorRequest, value, options[0]);
-  },
+  encode: ((value: BebopInput<CodeGeneratorRequest>, options?: BebopEncodeOptions) => encodeRecord(CodeGeneratorRequest, value, options)) as BebopRecordEncoder<BebopInput<CodeGeneratorRequest>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): CodeGeneratorRequest {
     return decode(CodeGeneratorRequest, bytes, options);
   },
@@ -357,9 +345,9 @@ export const CodeGeneratorRequest = {
       maxTag = 1;
       blockMask |= 1;
       size += 4;
-      for (let _i9 = 0; _i9 < value.filesToGenerate.length; _i9++) {
-        const _item10 = value.filesToGenerate[_i9]!;
-        size += 5 + utf8ByteLength(_item10);
+      for (let _i10 = 0; _i10 < value.filesToGenerate.length; _i10++) {
+        const _item11 = value.filesToGenerate[_i10]!;
+        size += 5 + utf8ByteLength(_item11);
       }
     }
     if (value.parameter !== undefined) {
@@ -379,9 +367,9 @@ export const CodeGeneratorRequest = {
       maxTag = 4;
       blockMask |= 1;
       size += 4;
-      for (let _i11 = 0; _i11 < value.schemas.length; _i11++) {
-        const _item12 = value.schemas[_i11]!;
-        size += SchemaDescriptor.encodedSize(_item12);
+      for (let _i12 = 0; _i12 < value.schemas.length; _i12++) {
+        const _item13 = value.schemas[_i12]!;
+        size += SchemaDescriptor.encodedSize(_item13);
       }
     }
     if (value.hostOptions !== undefined) {
@@ -389,9 +377,9 @@ export const CodeGeneratorRequest = {
       maxTag = 5;
       blockMask |= 1;
       size += 4;
-      for (const [_key13, _value14] of value.hostOptions) {
-        size += 5 + utf8ByteLength(_key13);
-        size += 5 + utf8ByteLength(_value14);
+      for (const [_key14, _value15] of value.hostOptions) {
+        size += 5 + utf8ByteLength(_key14);
+        size += 5 + utf8ByteLength(_value15);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -401,46 +389,46 @@ export const CodeGeneratorRequest = {
     const block = index.records(6);
     if (value.filesToGenerate !== undefined) {
       writer.markMessageField(message, 1);
-      const _start15 = index.position();
-      const _block17 = index.array(value.filesToGenerate, true, false, (item) => {
+      const _start16 = index.position();
+      const _block18 = index.array(value.filesToGenerate, true, false, (item) => {
         writer.writeString(item);
         return viewIndexNone;
       });
-      const _child16 = _block17;
-      index.recordOffset(block, 0, _start15, _child16);
+      const _child17 = _block18;
+      index.recordOffset(block, 0, _start16, _child17);
     }
     if (value.parameter !== undefined) {
       writer.markMessageField(message, 2);
-      const _start18 = index.position();
+      const _start19 = index.position();
       writer.writeString(value.parameter);
-      index.recordOffset(block, 1, _start18, viewIndexNone);
+      index.recordOffset(block, 1, _start19, viewIndexNone);
     }
     if (value.compilerVersion !== undefined) {
       writer.markMessageField(message, 3);
-      const _start20 = index.position();
-      const _child21 = Version.writeIndexed(writer, index, value.compilerVersion);
-      index.recordOffset(block, 2, _start20, _child21);
+      const _start21 = index.position();
+      const _child22 = Version.writeIndexed(writer, index, value.compilerVersion);
+      index.recordOffset(block, 2, _start21, _child22);
     }
     if (value.schemas !== undefined) {
       writer.markMessageField(message, 4);
-      const _start22 = index.position();
-      const _block24 = index.array(value.schemas, true, true, (item) => {
+      const _start23 = index.position();
+      const _block25 = index.array(value.schemas, true, true, (item) => {
         return SchemaDescriptor.writeIndexed(writer, index, item);
       });
-      const _child23 = _block24;
-      index.recordOffset(block, 3, _start22, _child23);
+      const _child24 = _block25;
+      index.recordOffset(block, 3, _start23, _child24);
     }
     if (value.hostOptions !== undefined) {
       writer.markMessageField(message, 5);
-      const _start25 = index.position();
-      const _block27 = index.map(value.hostOptions, "string", (key) => {
+      const _start26 = index.position();
+      const _block28 = index.map(value.hostOptions, "string", (key) => {
         writer.writeString(key);
       }, (item) => {
         writer.writeString(item);
         return viewIndexNone;
       }, true);
-      const _child26 = _block27;
-      index.recordOffset(block, 4, _start25, _child26);
+      const _child27 = _block28;
+      index.recordOffset(block, 4, _start26, _child27);
     }
     index.recordOffset(block, 5, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -597,7 +585,7 @@ export type Diagnostic = {
 };
 
 export class DiagnosticView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -606,48 +594,36 @@ export class DiagnosticView {
   }
 
   get severity(): DiagnosticSeverity | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readByte() as DiagnosticSeverity);
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readByte() as DiagnosticSeverity, this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readByte() as DiagnosticSeverity, this._indexReader, this._viewIndex, 0);
   }
 
   get text(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get hint(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 2);
   }
 
   get file(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 3);
   }
 
   get span(): BebopArrayView<number> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 5, 4, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4));
-    }
-    return readMessageField(this.message, 5, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4), this._indexReader);
+    return readMessageField(this.message, 5, (_r) => _r.readFixedArrayView(4, (_r) => _r.readInt32(), 4, undefined, false, readInt32At), this._indexReader, this._viewIndex, 4);
   }
 
   static readFrom(reader: BebopViewReader): DiagnosticView {
-    const view = new DiagnosticView(reader.readMessage(), reader, reader.recordIndex(5));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex29 = reader.recordIndex(5);
+    const view = new DiagnosticView(message, reader.messageParent(_viewIndex29), _viewIndex29);
+    if (reader.isCheckedIndex) {
       view.severity;
       view.text;
       view.hint;
       view.file;
       view.span;
+      reader.checkMessageEnd(message, _viewIndex29!, 5);
     }
     return view;
   }
@@ -668,9 +644,7 @@ export class DiagnosticView {
  */
 export const Diagnostic = {
   schemaId: 0xe57cd104f2185e7c8df4dafc880b55f9n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<Diagnostic>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<Diagnostic, BebopInput<Diagnostic>, Options[0]>(Diagnostic, value, options[0]);
-  },
+  encode: ((value: BebopInput<Diagnostic>, options?: BebopEncodeOptions) => encodeRecord(Diagnostic, value, options)) as BebopRecordEncoder<BebopInput<Diagnostic>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): Diagnostic {
     return decode(Diagnostic, bytes, options);
   },
@@ -760,33 +734,33 @@ export const Diagnostic = {
     const block = index.records(6);
     if (value.severity !== undefined) {
       writer.markMessageField(message, 1);
-      const _start28 = index.position();
+      const _start30 = index.position();
       writer.writeByte(value.severity);
-      index.recordOffset(block, 0, _start28, viewIndexNone);
+      index.recordOffset(block, 0, _start30, viewIndexNone);
     }
     if (value.text !== undefined) {
       writer.markMessageField(message, 2);
-      const _start30 = index.position();
+      const _start32 = index.position();
       writer.writeString(value.text);
-      index.recordOffset(block, 1, _start30, viewIndexNone);
+      index.recordOffset(block, 1, _start32, viewIndexNone);
     }
     if (value.hint !== undefined) {
       writer.markMessageField(message, 3);
-      const _start32 = index.position();
+      const _start34 = index.position();
       writer.writeString(value.hint);
-      index.recordOffset(block, 2, _start32, viewIndexNone);
+      index.recordOffset(block, 2, _start34, viewIndexNone);
     }
     if (value.file !== undefined) {
       writer.markMessageField(message, 4);
-      const _start34 = index.position();
+      const _start36 = index.position();
       writer.writeString(value.file);
-      index.recordOffset(block, 3, _start34, viewIndexNone);
+      index.recordOffset(block, 3, _start36, viewIndexNone);
     }
     if (value.span !== undefined) {
       writer.markMessageField(message, 5);
-      const _start36 = index.position();
+      const _start38 = index.position();
       writer.writeInt32Array(value.span, 4);
-      index.recordOffset(block, 4, _start36, viewIndexNone);
+      index.recordOffset(block, 4, _start38, viewIndexNone);
     }
     index.recordOffset(block, 5, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -905,7 +879,7 @@ export type GeneratedFile = {
 };
 
 export class GeneratedFileView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -914,40 +888,31 @@ export class GeneratedFileView {
   }
 
   get name(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get insertionPoint(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 1);
   }
 
   get content(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 2);
   }
 
   get generatedCodeInfo(): SourceCodeInfoView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 4, 3, (_r) => _r.readNestedView(SourceCodeInfoView));
-    }
-    return readMessageField(this.message, 4, (_r) => _r.readNestedView(SourceCodeInfoView), this._indexReader);
+    return readMessageField(this.message, 4, (_r) => _r.readNestedView(SourceCodeInfoView), this._indexReader, this._viewIndex, 3, true);
   }
 
   static readFrom(reader: BebopViewReader): GeneratedFileView {
-    const view = new GeneratedFileView(reader.readMessage(), reader, reader.recordIndex(4));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex40 = reader.recordIndex(4);
+    const view = new GeneratedFileView(message, reader.messageParent(_viewIndex40), _viewIndex40);
+    if (reader.isCheckedIndex) {
       view.name;
       view.insertionPoint;
       view.content;
       view.generatedCodeInfo;
+      reader.checkMessageEnd(message, _viewIndex40!, 4);
     }
     return view;
   }
@@ -968,9 +933,7 @@ export class GeneratedFileView {
  */
 export const GeneratedFile = {
   schemaId: 0x4254abc416d171cf8baf2c0f4c1743acn,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<GeneratedFile>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<GeneratedFile, BebopInput<GeneratedFile>, Options[0]>(GeneratedFile, value, options[0]);
-  },
+  encode: ((value: BebopInput<GeneratedFile>, options?: BebopEncodeOptions) => encodeRecord(GeneratedFile, value, options)) as BebopRecordEncoder<BebopInput<GeneratedFile>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): GeneratedFile {
     return decode(GeneratedFile, bytes, options);
   },
@@ -1048,27 +1011,27 @@ export const GeneratedFile = {
     const block = index.records(5);
     if (value.name !== undefined) {
       writer.markMessageField(message, 1);
-      const _start38 = index.position();
+      const _start41 = index.position();
       writer.writeString(value.name);
-      index.recordOffset(block, 0, _start38, viewIndexNone);
+      index.recordOffset(block, 0, _start41, viewIndexNone);
     }
     if (value.insertionPoint !== undefined) {
       writer.markMessageField(message, 2);
-      const _start40 = index.position();
+      const _start43 = index.position();
       writer.writeString(value.insertionPoint);
-      index.recordOffset(block, 1, _start40, viewIndexNone);
+      index.recordOffset(block, 1, _start43, viewIndexNone);
     }
     if (value.content !== undefined) {
       writer.markMessageField(message, 3);
-      const _start42 = index.position();
+      const _start45 = index.position();
       writer.writeString(value.content);
-      index.recordOffset(block, 2, _start42, viewIndexNone);
+      index.recordOffset(block, 2, _start45, viewIndexNone);
     }
     if (value.generatedCodeInfo !== undefined) {
       writer.markMessageField(message, 4);
-      const _start44 = index.position();
-      const _child45 = SourceCodeInfo.writeIndexed(writer, index, value.generatedCodeInfo);
-      index.recordOffset(block, 3, _start44, _child45);
+      const _start47 = index.position();
+      const _child48 = SourceCodeInfo.writeIndexed(writer, index, value.generatedCodeInfo);
+      index.recordOffset(block, 3, _start47, _child48);
     }
     index.recordOffset(block, 4, index.position(), viewIndexNone);
     writer.endMessage(message);
@@ -1168,7 +1131,7 @@ export type CodeGeneratorResponse = {
 };
 
 export class CodeGeneratorResponseView {
-  private constructor(private readonly message: BebopMessageView, private readonly _indexReader: BebopViewReader, private readonly _viewIndex: BebopIndexBlock | undefined) {}
+  private constructor(private readonly message: BebopMessageView, private readonly _indexReader?: BebopViewReader | undefined, private readonly _viewIndex?: BebopIndexBlock | undefined) {}
 
   get encoded(): Uint8Array { return this.message.encoded; }
 
@@ -1177,32 +1140,26 @@ export class CodeGeneratorResponseView {
   }
 
   get error(): BebopStringView | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 1, 0, (_r) => _r.readStringView());
-    }
-    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader);
+    return readMessageField(this.message, 1, (_r) => _r.readStringView(), this._indexReader, this._viewIndex, 0);
   }
 
   get files(): BebopArrayView<GeneratedFileView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 2, 1, (_r) => _r.readArrayView((_r) => _r.readNestedView(GeneratedFileView), undefined, (_r) => _r.skipNestedView(GeneratedFileView)));
-    }
-    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(GeneratedFileView), undefined, (_r) => _r.skipNestedView(GeneratedFileView)), this._indexReader);
+    return readMessageField(this.message, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(GeneratedFileView), undefined, (_r) => _r.skipNestedView(GeneratedFileView), true), this._indexReader, this._viewIndex, 1, true);
   }
 
   get diagnostics(): BebopArrayView<DiagnosticView> | undefined {
-    if (this._viewIndex !== undefined) {
-      return this._indexReader.indexedMessageField(this.message, this._viewIndex, 3, 2, (_r) => _r.readArrayView((_r) => _r.readNestedView(DiagnosticView), undefined, (_r) => _r.skipNestedView(DiagnosticView)));
-    }
-    return readMessageField(this.message, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(DiagnosticView), undefined, (_r) => _r.skipNestedView(DiagnosticView)), this._indexReader);
+    return readMessageField(this.message, 3, (_r) => _r.readArrayView((_r) => _r.readNestedView(DiagnosticView), undefined, (_r) => _r.skipNestedView(DiagnosticView), true), this._indexReader, this._viewIndex, 2, true);
   }
 
   static readFrom(reader: BebopViewReader): CodeGeneratorResponseView {
-    const view = new CodeGeneratorResponseView(reader.readMessage(), reader, reader.recordIndex(3));
-    if (reader.needsIndexValidation) {
+    const message = reader.readMessage();
+    const _viewIndex49 = reader.recordIndex(3);
+    const view = new CodeGeneratorResponseView(message, reader.messageParent(_viewIndex49), _viewIndex49);
+    if (reader.isCheckedIndex) {
       view.error;
       view.files;
       view.diagnostics;
+      reader.checkMessageEnd(message, _viewIndex49!, 3);
     }
     return view;
   }
@@ -1230,9 +1187,7 @@ export class CodeGeneratorResponseView {
  */
 export const CodeGeneratorResponse = {
   schemaId: 0xd39434deb1d705b433f431029f771ca1n,
-  encode<Options extends [] | [BebopEncodeOptions | undefined]>(value: BebopInput<CodeGeneratorResponse>, ...options: Options): BebopEncoding<Options[0]> {
-    return encodeRecord<CodeGeneratorResponse, BebopInput<CodeGeneratorResponse>, Options[0]>(CodeGeneratorResponse, value, options[0]);
-  },
+  encode: ((value: BebopInput<CodeGeneratorResponse>, options?: BebopEncodeOptions) => encodeRecord(CodeGeneratorResponse, value, options)) as BebopRecordEncoder<BebopInput<CodeGeneratorResponse>>,
   decode(bytes: Uint8Array, options?: BebopReaderOptions): CodeGeneratorResponse {
     return decode(CodeGeneratorResponse, bytes, options);
   },
@@ -1289,9 +1244,9 @@ export const CodeGeneratorResponse = {
       maxTag = 2;
       blockMask |= 1;
       size += 4;
-      for (let _i46 = 0; _i46 < value.files.length; _i46++) {
-        const _item47 = value.files[_i46]!;
-        size += GeneratedFile.encodedSize(_item47);
+      for (let _i50 = 0; _i50 < value.files.length; _i50++) {
+        const _item51 = value.files[_i50]!;
+        size += GeneratedFile.encodedSize(_item51);
       }
     }
     if (value.diagnostics !== undefined) {
@@ -1299,9 +1254,9 @@ export const CodeGeneratorResponse = {
       maxTag = 3;
       blockMask |= 1;
       size += 4;
-      for (let _i48 = 0; _i48 < value.diagnostics.length; _i48++) {
-        const _item49 = value.diagnostics[_i48]!;
-        size += Diagnostic.encodedSize(_item49);
+      for (let _i52 = 0; _i52 < value.diagnostics.length; _i52++) {
+        const _item53 = value.diagnostics[_i52]!;
+        size += Diagnostic.encodedSize(_item53);
       }
     }
     return messageEncodedSize(size, fieldCount, maxTag, blockMask);
@@ -1311,27 +1266,27 @@ export const CodeGeneratorResponse = {
     const block = index.records(4);
     if (value.error !== undefined) {
       writer.markMessageField(message, 1);
-      const _start50 = index.position();
+      const _start54 = index.position();
       writer.writeString(value.error);
-      index.recordOffset(block, 0, _start50, viewIndexNone);
+      index.recordOffset(block, 0, _start54, viewIndexNone);
     }
     if (value.files !== undefined) {
       writer.markMessageField(message, 2);
-      const _start52 = index.position();
-      const _block54 = index.array(value.files, true, true, (item) => {
+      const _start56 = index.position();
+      const _block58 = index.array(value.files, true, true, (item) => {
         return GeneratedFile.writeIndexed(writer, index, item);
       });
-      const _child53 = _block54;
-      index.recordOffset(block, 1, _start52, _child53);
+      const _child57 = _block58;
+      index.recordOffset(block, 1, _start56, _child57);
     }
     if (value.diagnostics !== undefined) {
       writer.markMessageField(message, 3);
-      const _start55 = index.position();
-      const _block57 = index.array(value.diagnostics, true, true, (item) => {
+      const _start59 = index.position();
+      const _block61 = index.array(value.diagnostics, true, true, (item) => {
         return Diagnostic.writeIndexed(writer, index, item);
       });
-      const _child56 = _block57;
-      index.recordOffset(block, 2, _start55, _child56);
+      const _child60 = _block61;
+      index.recordOffset(block, 2, _start59, _child60);
     }
     index.recordOffset(block, 3, index.position(), viewIndexNone);
     writer.endMessage(message);

@@ -293,11 +293,7 @@ struct Bebop_IntegerValue {
     const bool negative;
     // @@bebop_insertion_point(struct_scope:Bebop_IntegerValue)
 };
-struct Bebop_IntegerValue_View {
-    const uint8_t *data;
-    size_t length;
-    Bebop_ViewIndexCursor index;
-};
+struct Bebop_IntegerValue_View { const uint8_t *data; size_t length; };
 
 typedef enum : uint8_t {
     BEBOP_LITERAL_VALUE_KIND_TAG = 1,
@@ -875,7 +871,9 @@ struct Bebop_DescriptorSet_View {
 
 BEBOP_WIRE_PURE size_t Bebop_TypeDescriptor_encoded_size(const Bebop_TypeDescriptor *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_TypeDescriptor_encode(Bebop_Writer *w, const Bebop_TypeDescriptor *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_TypeDescriptor_write_indexed(Bebop_Writer *w, const Bebop_TypeDescriptor *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_TypeDescriptor_encode_to(Bebop_Writer *w, const Bebop_TypeDescriptor *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -914,7 +912,9 @@ BEBOP_WIRE_HOT bool Bebop_TypeDescriptor_has_defined_fqn(Bebop_TypeDescriptor_Vi
 
 BEBOP_WIRE_PURE size_t Bebop_IntegerValue_encoded_size(const Bebop_IntegerValue *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_IntegerValue_encode(Bebop_Writer *w, const Bebop_IntegerValue *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_IntegerValue_write_indexed(Bebop_Writer *w, const Bebop_IntegerValue *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_IntegerValue_encode_to(Bebop_Writer *w, const Bebop_IntegerValue *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -936,7 +936,9 @@ BEBOP_WIRE_HOT bool Bebop_IntegerValue_negative(Bebop_IntegerValue_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_LiteralValue_encoded_size(const Bebop_LiteralValue *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_LiteralValue_encode(Bebop_Writer *w, const Bebop_LiteralValue *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_LiteralValue_write_indexed(Bebop_Writer *w, const Bebop_LiteralValue *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_LiteralValue_encode_to(Bebop_Writer *w, const Bebop_LiteralValue *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -981,7 +983,9 @@ BEBOP_WIRE_HOT bool Bebop_LiteralValue_has_integer_value(Bebop_LiteralValue_View
 
 BEBOP_WIRE_PURE size_t Bebop_DecoratorArg_encoded_size(const Bebop_DecoratorArg *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorArg_encode(Bebop_Writer *w, const Bebop_DecoratorArg *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_DecoratorArg_write_indexed(Bebop_Writer *w, const Bebop_DecoratorArg *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_DecoratorArg_encode_to(Bebop_Writer *w, const Bebop_DecoratorArg *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1006,7 +1010,9 @@ BEBOP_WIRE_HOT Bebop_LiteralValue_View Bebop_DecoratorArg_value(Bebop_DecoratorA
 
 BEBOP_WIRE_PURE size_t Bebop_DecoratorUsage_encoded_size(const Bebop_DecoratorUsage *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorUsage_encode(Bebop_Writer *w, const Bebop_DecoratorUsage *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_DecoratorUsage_write_indexed(Bebop_Writer *w, const Bebop_DecoratorUsage *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_DecoratorUsage_encode_to(Bebop_Writer *w, const Bebop_DecoratorUsage *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1050,7 +1056,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorUsage_export_data_find(Bebop_MapView 
 
 BEBOP_WIRE_PURE size_t Bebop_FieldDescriptor_encoded_size(const Bebop_FieldDescriptor *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_FieldDescriptor_encode(Bebop_Writer *w, const Bebop_FieldDescriptor *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_FieldDescriptor_write_indexed(Bebop_Writer *w, const Bebop_FieldDescriptor *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_FieldDescriptor_encode_to(Bebop_Writer *w, const Bebop_FieldDescriptor *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1090,7 +1098,9 @@ BEBOP_WIRE_HOT Bebop_DecoratorUsage_View Bebop_FieldDescriptor_decorators_at(Beb
 
 BEBOP_WIRE_PURE size_t Bebop_EnumMemberDescriptor_encoded_size(const Bebop_EnumMemberDescriptor *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_EnumMemberDescriptor_encode(Bebop_Writer *w, const Bebop_EnumMemberDescriptor *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_EnumMemberDescriptor_write_indexed(Bebop_Writer *w, const Bebop_EnumMemberDescriptor *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_EnumMemberDescriptor_encode_to(Bebop_Writer *w, const Bebop_EnumMemberDescriptor *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1128,7 +1138,9 @@ BEBOP_WIRE_HOT bool Bebop_EnumMemberDescriptor_has_value_expr(Bebop_EnumMemberDe
 
 BEBOP_WIRE_PURE size_t Bebop_UnionBranchDescriptor_encoded_size(const Bebop_UnionBranchDescriptor *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_UnionBranchDescriptor_encode(Bebop_Writer *w, const Bebop_UnionBranchDescriptor *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_UnionBranchDescriptor_write_indexed(Bebop_Writer *w, const Bebop_UnionBranchDescriptor *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_UnionBranchDescriptor_encode_to(Bebop_Writer *w, const Bebop_UnionBranchDescriptor *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1168,7 +1180,9 @@ BEBOP_WIRE_HOT Bebop_DecoratorUsage_View Bebop_UnionBranchDescriptor_decorators_
 
 BEBOP_WIRE_PURE size_t Bebop_MethodDescriptor_encoded_size(const Bebop_MethodDescriptor *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_MethodDescriptor_encode(Bebop_Writer *w, const Bebop_MethodDescriptor *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_MethodDescriptor_write_indexed(Bebop_Writer *w, const Bebop_MethodDescriptor *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_MethodDescriptor_encode_to(Bebop_Writer *w, const Bebop_MethodDescriptor *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1212,7 +1226,9 @@ BEBOP_WIRE_HOT Bebop_DecoratorUsage_View Bebop_MethodDescriptor_decorators_at(Be
 
 BEBOP_WIRE_PURE size_t Bebop_EnumDef_encoded_size(const Bebop_EnumDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_EnumDef_encode(Bebop_Writer *w, const Bebop_EnumDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_EnumDef_write_indexed(Bebop_Writer *w, const Bebop_EnumDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_EnumDef_encode_to(Bebop_Writer *w, const Bebop_EnumDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1246,7 +1262,9 @@ BEBOP_WIRE_HOT bool Bebop_EnumDef_has_is_flags(Bebop_EnumDef_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_StructDef_encoded_size(const Bebop_StructDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_StructDef_encode(Bebop_Writer *w, const Bebop_StructDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_StructDef_write_indexed(Bebop_Writer *w, const Bebop_StructDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_StructDef_encode_to(Bebop_Writer *w, const Bebop_StructDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1282,7 +1300,9 @@ BEBOP_WIRE_HOT bool Bebop_StructDef_has_fixed_size(Bebop_StructDef_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_MessageDef_encoded_size(const Bebop_MessageDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_MessageDef_encode(Bebop_Writer *w, const Bebop_MessageDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_MessageDef_write_indexed(Bebop_Writer *w, const Bebop_MessageDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_MessageDef_encode_to(Bebop_Writer *w, const Bebop_MessageDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1314,7 +1334,9 @@ BEBOP_WIRE_HOT Bebop_FieldDescriptor_View Bebop_MessageDef_fields_at(Bebop_Seque
 
 BEBOP_WIRE_PURE size_t Bebop_UnionDef_encoded_size(const Bebop_UnionDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_UnionDef_encode(Bebop_Writer *w, const Bebop_UnionDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_UnionDef_write_indexed(Bebop_Writer *w, const Bebop_UnionDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_UnionDef_encode_to(Bebop_Writer *w, const Bebop_UnionDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1344,7 +1366,9 @@ BEBOP_WIRE_HOT Bebop_UnionBranchDescriptor_View Bebop_UnionDef_branches_at(Bebop
 
 BEBOP_WIRE_PURE size_t Bebop_ServiceDef_encoded_size(const Bebop_ServiceDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_ServiceDef_encode(Bebop_Writer *w, const Bebop_ServiceDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_ServiceDef_write_indexed(Bebop_Writer *w, const Bebop_ServiceDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_ServiceDef_encode_to(Bebop_Writer *w, const Bebop_ServiceDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1376,7 +1400,9 @@ BEBOP_WIRE_HOT Bebop_MethodDescriptor_View Bebop_ServiceDef_methods_at(Bebop_Seq
 
 BEBOP_WIRE_PURE size_t Bebop_ConstDef_encoded_size(const Bebop_ConstDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_ConstDef_encode(Bebop_Writer *w, const Bebop_ConstDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_ConstDef_write_indexed(Bebop_Writer *w, const Bebop_ConstDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_ConstDef_encode_to(Bebop_Writer *w, const Bebop_ConstDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1405,7 +1431,9 @@ BEBOP_WIRE_HOT bool Bebop_ConstDef_has_value(Bebop_ConstDef_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_DecoratorParamDef_encoded_size(const Bebop_DecoratorParamDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorParamDef_encode(Bebop_Writer *w, const Bebop_DecoratorParamDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_DecoratorParamDef_write_indexed(Bebop_Writer *w, const Bebop_DecoratorParamDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_DecoratorParamDef_encode_to(Bebop_Writer *w, const Bebop_DecoratorParamDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1445,7 +1473,9 @@ BEBOP_WIRE_HOT Bebop_LiteralValue_View Bebop_DecoratorParamDef_allowed_values_at
 
 BEBOP_WIRE_PURE size_t Bebop_DecoratorDef_encoded_size(const Bebop_DecoratorDef *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DecoratorDef_encode(Bebop_Writer *w, const Bebop_DecoratorDef *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_DecoratorDef_write_indexed(Bebop_Writer *w, const Bebop_DecoratorDef *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_DecoratorDef_encode_to(Bebop_Writer *w, const Bebop_DecoratorDef *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1483,7 +1513,9 @@ BEBOP_WIRE_HOT bool Bebop_DecoratorDef_has_export_source(Bebop_DecoratorDef_View
 
 BEBOP_WIRE_PURE size_t Bebop_DefinitionDescriptor_encoded_size(const Bebop_DefinitionDescriptor *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DefinitionDescriptor_encode(Bebop_Writer *w, const Bebop_DefinitionDescriptor *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_DefinitionDescriptor_write_indexed(Bebop_Writer *w, const Bebop_DefinitionDescriptor *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_DefinitionDescriptor_encode_to(Bebop_Writer *w, const Bebop_DefinitionDescriptor *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1548,7 +1580,9 @@ BEBOP_WIRE_HOT bool Bebop_DefinitionDescriptor_has_view_index_id(Bebop_Definitio
 
 BEBOP_WIRE_PURE size_t Bebop_Location_encoded_size(const Bebop_Location *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Location_encode(Bebop_Writer *w, const Bebop_Location *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_Location_write_indexed(Bebop_Writer *w, const Bebop_Location *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_Location_encode_to(Bebop_Writer *w, const Bebop_Location *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1596,7 +1630,9 @@ BEBOP_WIRE_HOT Bebop_String Bebop_Location_detached_comments_at(Bebop_SequenceVi
 
 BEBOP_WIRE_PURE size_t Bebop_SourceCodeInfo_encoded_size(const Bebop_SourceCodeInfo *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_SourceCodeInfo_encode(Bebop_Writer *w, const Bebop_SourceCodeInfo *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_SourceCodeInfo_write_indexed(Bebop_Writer *w, const Bebop_SourceCodeInfo *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_SourceCodeInfo_encode_to(Bebop_Writer *w, const Bebop_SourceCodeInfo *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1626,7 +1662,9 @@ BEBOP_WIRE_HOT Bebop_Location_View Bebop_SourceCodeInfo_locations_at(Bebop_Seque
 
 BEBOP_WIRE_PURE size_t Bebop_SchemaDescriptor_encoded_size(const Bebop_SchemaDescriptor *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_SchemaDescriptor_encode(Bebop_Writer *w, const Bebop_SchemaDescriptor *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_SchemaDescriptor_write_indexed(Bebop_Writer *w, const Bebop_SchemaDescriptor *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_SchemaDescriptor_encode_to(Bebop_Writer *w, const Bebop_SchemaDescriptor *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -1673,7 +1711,9 @@ BEBOP_WIRE_HOT bool Bebop_SchemaDescriptor_has_source_code_info(Bebop_SchemaDesc
 
 BEBOP_WIRE_PURE size_t Bebop_DescriptorSet_encoded_size(const Bebop_DescriptorSet *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_DescriptorSet_encode(Bebop_Writer *w, const Bebop_DescriptorSet *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_DescriptorSet_write_indexed(Bebop_Writer *w, const Bebop_DescriptorSet *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_DescriptorSet_encode_to(Bebop_Writer *w, const Bebop_DescriptorSet *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION

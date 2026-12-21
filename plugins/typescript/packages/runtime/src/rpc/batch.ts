@@ -1,4 +1,4 @@
-import { decode, encode, type BebopCodec } from "../codec.js";
+import { decode, encode, type BebopCodec, type BebopInput } from "../codec.js";
 import {
   BatchRequest,
   BatchResponse,
@@ -94,7 +94,7 @@ export class Batch<Metadata = RpcMetadata> {
 
   addUnary<Request, Response>(
     method: BebopServiceMethod<Request, Response, unknown>,
-    request: Request | CallRef<Request>,
+    request: BebopInput<Request> | CallRef<Request>,
   ): CallRef<Response> {
     if (method.methodType !== MethodType.UNARY) {
       throw new TypeError(`method '${method.name}' is not unary`);
@@ -110,7 +110,7 @@ export class Batch<Metadata = RpcMetadata> {
 
   addServerStream<Request, Response>(
     method: BebopServiceMethod<Request, Response, unknown>,
-    request: Request | CallRef<Request>,
+    request: BebopInput<Request> | CallRef<Request>,
   ): StreamRef<Response> {
     if (method.methodType !== MethodType.SERVER_STREAM) {
       throw new TypeError(`method '${method.name}' is not server-streaming`);
@@ -137,7 +137,7 @@ export class Batch<Metadata = RpcMetadata> {
 
   private add<Request, Response>(
     method: BebopServiceMethod<Request, Response, unknown>,
-    request: Request | CallRef<Request>,
+    request: BebopInput<Request> | CallRef<Request>,
   ): number {
     if (this.state === "executed") throw new Error("batch has already executed");
     const forwarding = isCallRef(request);
@@ -162,6 +162,6 @@ export function createBatch<Metadata>(
   return new Batch(channel, metadata);
 }
 
-function isCallRef<Value>(value: Value | CallRef<Value>): value is CallRef<Value> {
+function isCallRef<Value>(value: BebopInput<Value> | CallRef<Value>): value is CallRef<Value> {
   return typeof value === "object" && value !== null && callReference in value;
 }

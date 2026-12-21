@@ -22,9 +22,10 @@ export interface BebopCodec<T, Input = BebopInput<T>> {
 
 type EncodeStorage = BebopWriter | Uint8Array;
 
-export type BebopEncodeOptions =
-  | { readonly index?: false; readonly payload?: EncodeStorage }
-  | { readonly index: true | EncodeStorage; readonly payload?: EncodeStorage };
+export type BebopPlainEncodeOptions = { readonly index?: false; readonly payload?: EncodeStorage };
+export type BebopIndexedEncodeOptions = { readonly index: true | EncodeStorage; readonly payload?: EncodeStorage };
+
+export type BebopEncodeOptions = BebopPlainEncodeOptions | BebopIndexedEncodeOptions;
 
 export type BebopIndexedEncoding = {
   readonly payload: Uint8Array;
@@ -36,26 +37,53 @@ export type BebopEncoding<Options> =
     ? Index extends true | EncodeStorage ? BebopIndexedEncoding : Uint8Array
     : Uint8Array;
 
+export type BebopRecordEncoder<Input> = {
+  (value: Input, options?: BebopPlainEncodeOptions): Uint8Array;
+  (value: Input, options: BebopIndexedEncodeOptions): BebopIndexedEncoding;
+  (value: Input, options?: BebopEncodeOptions): Uint8Array | BebopIndexedEncoding;
+};
+
+type IndexedRecordCodec<T, Input> = BebopCodec<T, Input> & {
+  readonly schemaId: bigint;
+  writeIndexed(writer: BebopWriter, index: BebopIndexWriter, value: Input): number;
+};
+
 /** @internal */
-export function encodeRecord<T, Input, Options extends BebopEncodeOptions | undefined>(
-  codec: BebopCodec<T, Input> & {
-    readonly schemaId: bigint;
-    writeIndexed(writer: BebopWriter, index: BebopIndexWriter, value: Input): number;
-  },
+export function encodeRecord<T, Input>(
+  codec: IndexedRecordCodec<T, Input>,
   value: Input,
-  options: Options,
-): BebopEncoding<Options> {
+  options?: BebopPlainEncodeOptions,
+): Uint8Array;
+export function encodeRecord<T, Input>(
+  codec: IndexedRecordCodec<T, Input>,
+  value: Input,
+  options: BebopIndexedEncodeOptions,
+): BebopIndexedEncoding;
+export function encodeRecord<T, Input, Options extends BebopEncodeOptions | undefined = BebopEncodeOptions | undefined>(
+  codec: IndexedRecordCodec<T, Input>,
+  value: Input,
+  options?: Options,
+): BebopEncoding<Options>;
+export function encodeRecord<T, Input>(
+  codec: IndexedRecordCodec<T, Input>,
+  value: Input,
+  options?: BebopEncodeOptions,
+): Uint8Array | BebopIndexedEncoding {
   if (!options?.index && options?.payload === undefined) {
-    return encode(codec, value) as BebopEncoding<Options>;
+    return encode(codec, value);
   }
-  const writer = outputWriter(options.payload);
+  const payloadCapacity = options.payload === undefined ? codec.encodedSize(value) : undefined;
+  const writer = outputWriter(options.payload, payloadCapacity);
   const start = writer.length;
   if (!options.index) {
     encodeInto(codec, value, writer);
-    return writer.toArrayView().subarray(start) as BebopEncoding<Options>;
+    return writer.toArrayView().subarray(start);
   }
 
-  const metadata = outputWriter(options.index === true ? undefined : options.index);
+  const indexCapacity = options.index === true
+    ? Math.max(64, payloadCapacity !== undefined ? Math.min(payloadCapacity, 4096) : 256)
+    : undefined;
+  const metadata = outputWriter(options.index === true ? undefined : options.index, indexCapacity);
   if (metadata === writer || metadata.overlaps(writer)) {
     throw new BebopRuntimeError("payload and view index output buffers overlap");
   }
@@ -66,12 +94,12 @@ export function encodeRecord<T, Input, Options extends BebopEncodeOptions | unde
     return {
       payload: writer.toArrayView().subarray(start),
       index: metadata.toArrayView().subarray(indexStart),
-    } as BebopEncoding<Options>;
+    };
   }));
 }
 
-function outputWriter(storage: EncodeStorage | undefined): BebopWriter {
-  return storage instanceof BebopWriter ? storage : new BebopWriter(storage);
+function outputWriter(storage: EncodeStorage | undefined, capacity?: number): BebopWriter {
+  return storage instanceof BebopWriter ? storage : new BebopWriter(storage ?? capacity);
 }
 
 export function encode<T, Input>(codec: BebopCodec<T, Input>, value: Input): Uint8Array {

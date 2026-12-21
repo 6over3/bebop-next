@@ -226,7 +226,9 @@ struct Bebop_CodeGeneratorResponse_View {
 
 BEBOP_WIRE_PURE size_t Bebop_Version_encoded_size(const Bebop_Version *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Version_encode(Bebop_Writer *w, const Bebop_Version *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_Version_write_indexed(Bebop_Writer *w, const Bebop_Version *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_Version_encode_to(Bebop_Writer *w, const Bebop_Version *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -253,7 +255,9 @@ BEBOP_WIRE_HOT Bebop_String Bebop_Version_suffix(Bebop_Version_View view);
 
 BEBOP_WIRE_PURE size_t Bebop_CodeGeneratorRequest_encoded_size(const Bebop_CodeGeneratorRequest *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_encode(Bebop_Writer *w, const Bebop_CodeGeneratorRequest *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_CodeGeneratorRequest_write_indexed(Bebop_Writer *w, const Bebop_CodeGeneratorRequest *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_CodeGeneratorRequest_encode_to(Bebop_Writer *w, const Bebop_CodeGeneratorRequest *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -308,7 +312,9 @@ BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorRequest_host_options_find(Bebop_M
 
 BEBOP_WIRE_PURE size_t Bebop_Diagnostic_encoded_size(const Bebop_Diagnostic *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_Diagnostic_encode(Bebop_Writer *w, const Bebop_Diagnostic *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_Diagnostic_write_indexed(Bebop_Writer *w, const Bebop_Diagnostic *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_Diagnostic_encode_to(Bebop_Writer *w, const Bebop_Diagnostic *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -346,7 +352,9 @@ BEBOP_WIRE_HOT int32_t Bebop_Diagnostic_span_at(Bebop_SequenceView view, uint32_
 
 BEBOP_WIRE_PURE size_t Bebop_GeneratedFile_encoded_size(const Bebop_GeneratedFile *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_GeneratedFile_encode(Bebop_Writer *w, const Bebop_GeneratedFile *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_GeneratedFile_write_indexed(Bebop_Writer *w, const Bebop_GeneratedFile *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_GeneratedFile_encode_to(Bebop_Writer *w, const Bebop_GeneratedFile *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
@@ -377,7 +385,9 @@ BEBOP_WIRE_HOT bool Bebop_GeneratedFile_has_generated_code_info(Bebop_GeneratedF
 
 BEBOP_WIRE_PURE size_t Bebop_CodeGeneratorResponse_encoded_size(const Bebop_CodeGeneratorResponse *v);
 BEBOP_WIRE_HOT Bebop_Result Bebop_CodeGeneratorResponse_encode(Bebop_Writer *w, const Bebop_CodeGeneratorResponse *v);
+#ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
 Bebop_Result Bebop_CodeGeneratorResponse_write_indexed(Bebop_Writer *w, const Bebop_CodeGeneratorResponse *v, Bebop_ViewIndexBuilder *index, uint32_t *root);
+#endif
 /* Appends the value and, when metadata is supplied, its view index. */
 Bebop_Result Bebop_CodeGeneratorResponse_encode_to(Bebop_Writer *w, const Bebop_CodeGeneratorResponse *v, Bebop_Writer *metadata);
 #ifdef BEBOP_WIRE_GENERATED_IMPLEMENTATION
