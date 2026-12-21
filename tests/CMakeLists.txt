@@ -657,6 +657,9 @@ add_executable(test_cpp_options ../plugins/cpp/tests/options_test.cc
 target_compile_features(test_cpp_options PRIVATE cxx_std_23)
 target_include_directories(test_cpp_options PRIVATE "${BEBOP_CPP_OPTIONS_DIR}"
     "${CMAKE_SOURCE_DIR}/plugins/cpp/include")
+if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    target_compile_options(test_cpp_options PRIVATE /FIcustom/bebop.hpp)
+endif()
 add_test(NAME cpp_options COMMAND test_cpp_options)
 add_test(NAME cpp_option_diagnostics COMMAND ${CMAKE_COMMAND}
     -Dcompiler=$<TARGET_FILE:bebopc>

@@ -493,8 +493,23 @@ inline constexpr bool kIsStdSpan<std::span<Element, Extent>> = true;
 
 //! Contiguous decoded elements borrowed from an arena or the input packet.
 template <typename T>
-class Array : public std::span<const T> {
+class Array {
  public:
+  using element_type = const T;
+  using value_type = std::remove_cv_t<T>;
+  using size_type = std::size_t;
+  using difference_type = std::ptrdiff_t;
+  using pointer = const T*;
+  using const_pointer = const T*;
+  using reference = const T&;
+  using const_reference = const T&;
+  using iterator = const T*;
+  using const_iterator = const T*;
+  using reverse_iterator = std::reverse_iterator<iterator>;
+  using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+
+  static constexpr std::size_t extent = std::dynamic_extent;
+
   constexpr Array() noexcept = default;
   constexpr Array(const Array&) noexcept = default;
   constexpr Array(Array&&) noexcept = default;
@@ -504,33 +519,38 @@ class Array : public std::span<const T> {
   template <typename Span>
     requires(internal::kIsStdSpan<std::remove_cvref_t<Span>> &&
              std::constructible_from<std::span<const T>, Span>)
-  constexpr Array(Span elements) noexcept : std::span<const T>(elements) {
+  constexpr Array(Span elements) noexcept
+      : data_(elements.data()), size_(elements.size()) {
   }
 
   template <typename It>
     requires(!std::same_as<std::remove_cvref_t<It>, Array> &&
              std::constructible_from<std::span<const T>, It, std::size_t>)
-  constexpr Array(It first, std::size_t count) noexcept
-      : std::span<const T>(first, count) {
+  constexpr Array(It first, std::size_t count) noexcept {
+    std::span<const T> view(first, count);
+    data_ = view.data();
+    size_ = view.size();
   }
 
   template <typename It, typename End>
     requires(!std::same_as<std::remove_cvref_t<It>, Array> &&
              !std::convertible_to<End, std::size_t> &&
              std::constructible_from<std::span<const T>, It, End>)
-  constexpr Array(It first, End last) noexcept
-      : std::span<const T>(first, last) {
+  constexpr Array(It first, End last) noexcept {
+    std::span<const T> view(first, last);
+    data_ = view.data();
+    size_ = view.size();
   }
 
   template <std::size_t N>
   constexpr Array(std::type_identity_t<const T> (&elements)[N]) noexcept
-      : std::span<const T>(elements) {
+      : data_(elements), size_(N) {
   }
 
   template <std::size_t N>
     requires(!std::is_const_v<T>)
   constexpr Array(std::type_identity_t<T> (&elements)[N]) noexcept
-      : std::span<const T>(elements) {
+      : data_(elements), size_(N) {
   }
 
   template <typename Range>
@@ -540,8 +560,10 @@ class Array : public std::span<const T> {
              std::ranges::contiguous_range<Range> &&
              std::ranges::borrowed_range<Range> &&
              std::constructible_from<std::span<const T>, Range&&>)
-  constexpr Array(Range&& range)
-      : std::span<const T>(std::forward<Range>(range)) {
+  constexpr Array(Range&& range) {
+    std::span<const T> view(std::forward<Range>(range));
+    data_ = view.data();
+    size_ = view.size();
   }
 
   template <typename Range>
@@ -552,9 +574,107 @@ class Array : public std::span<const T> {
              !std::ranges::borrowed_range<Range>)
   Array(Range&&) = delete;
 
+  constexpr operator std::span<const T>() const noexcept {
+    return std::span<const T>(data_, size_);
+  }
+
+  [[nodiscard]] constexpr pointer data() const noexcept {
+    return data_;
+  }
+
+  [[nodiscard]] constexpr size_type size() const noexcept {
+    return size_;
+  }
+
+  [[nodiscard]] constexpr size_type size_bytes() const noexcept {
+    return size_ * sizeof(element_type);
+  }
+
+  [[nodiscard]] constexpr bool empty() const noexcept {
+    return size_ == 0;
+  }
+
+  [[nodiscard]] constexpr iterator begin() const noexcept {
+    return data_;
+  }
+
+  [[nodiscard]] constexpr iterator end() const noexcept {
+    return size_ == 0 ? data_ : data_ + size_;
+  }
+
+  [[nodiscard]] constexpr const_iterator cbegin() const noexcept {
+    return begin();
+  }
+
+  [[nodiscard]] constexpr const_iterator cend() const noexcept {
+    return end();
+  }
+
+  [[nodiscard]] constexpr reverse_iterator rbegin() const noexcept {
+    return reverse_iterator(end());
+  }
+
+  [[nodiscard]] constexpr reverse_iterator rend() const noexcept {
+    return reverse_iterator(begin());
+  }
+
+  [[nodiscard]] constexpr const_reverse_iterator crbegin() const noexcept {
+    return rbegin();
+  }
+
+  [[nodiscard]] constexpr const_reverse_iterator crend() const noexcept {
+    return rend();
+  }
+
+  [[nodiscard]] constexpr reference front() const noexcept {
+    return data_[0];
+  }
+
+  [[nodiscard]] constexpr reference back() const noexcept {
+    return data_[size_ - 1];
+  }
+
+  [[nodiscard]] constexpr reference operator[](size_type index) const noexcept {
+    return data_[index];
+  }
+
+  template <std::size_t Count>
+  [[nodiscard]] constexpr std::span<const T, Count> first() const noexcept {
+    return std::span<const T>(data_, size_).template first<Count>();
+  }
+
+  [[nodiscard]] constexpr std::span<const T> first(
+      size_type count) const noexcept {
+    return std::span<const T>(data_, count);
+  }
+
+  template <std::size_t Count>
+  [[nodiscard]] constexpr std::span<const T, Count> last() const noexcept {
+    return std::span<const T>(data_, size_).template last<Count>();
+  }
+
+  [[nodiscard]] constexpr std::span<const T> last(
+      size_type count) const noexcept {
+    return std::span<const T>(data_ + (size_ - count), count);
+  }
+
+  template <std::size_t Offset, std::size_t Count = std::dynamic_extent>
+  [[nodiscard]] constexpr auto subspan() const noexcept {
+    return std::span<const T>(data_, size_).template subspan<Offset, Count>();
+  }
+
+  [[nodiscard]] constexpr std::span<const T> subspan(
+      size_type offset, size_type count = std::dynamic_extent) const noexcept {
+    return std::span<const T>(data_, size_).subspan(offset, count);
+  }
+
   friend constexpr bool operator==(Array left, Array right) {
     return std::ranges::equal(left, right);
   }
+
+ private:
+  const T* data_ = nullptr;
+  std::size_t size_ = 0;
 };
 
 }  // namespace bebop

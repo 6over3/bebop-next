@@ -174,7 +174,8 @@ void CheckIntegerMap() {
   for (bool with_index : {false, true}) {
     bebop::MapLookupStorage storage;
     bebop::IndexInput input(storage);
-    Bebop_ViewIndexInput c_input{.map_lookup = context};
+    Bebop_ViewIndexInput c_input{
+        .bytes = {}, .trusted = false, .map_lookup = context};
     if (with_index) {
       input = bebop::IndexInput(metadata);
       input.map_lookup = &storage;
@@ -215,9 +216,9 @@ void CheckIntegerMap() {
       "duplicate fixed-width key rejected in C++");
   Bebop_ViewIndexReader reader;
   View_index_test_Snapshot_View c_view;
-  Check(View_index_test_Snapshot_view_from_index(
-            c_bytes, {.map_lookup = context}, &reader, &c_view) ==
-            BEBOP_RESULT_MALFORMED,
+  Check(View_index_test_Snapshot_view_from_index(c_bytes,
+            {.bytes = {}, .trusted = false, .map_lookup = context}, &reader,
+            &c_view) == BEBOP_RESULT_MALFORMED,
       "duplicate fixed-width key rejected in C");
   bebop_context_free(context);
 }

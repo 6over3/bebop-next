@@ -2572,6 +2572,9 @@ static void gen_float_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
   const char* name = type_name(ctx, bebop_descriptor_def_fqn(def));
   const bebop_type_kind_t kind = bebop_descriptor_type_kind(bebop_descriptor_def_const_type(def));
   const type_info_t* info = type_info(kind);
+  if (!info) {
+    return;
+  }
   const double value = bebop_descriptor_literal_as_float(bebop_descriptor_def_const_value(def));
   const char* native_guard = NULL;
   unsigned exponent_bits = 0;
@@ -2625,7 +2628,9 @@ static void gen_const(gen_ctx_t* ctx, const bebop_descriptor_def_t* def)
     } else if (lk == BEBOP_LITERAL_FLOAT) {
       const type_info_t* info =
           type_info(bebop_descriptor_type_kind(bebop_descriptor_def_const_type(def)));
-      emit(ctx, "extern const %s %s;", info->ctype, name);
+      if (info) {
+        emit(ctx, "extern const %s %s;", info->ctype, name);
+      }
     } else if (lk == BEBOP_LITERAL_BOOL) {
       emit(ctx, "extern const bool %s;", name);
     } else if (lk == BEBOP_LITERAL_STRING) {
@@ -7848,6 +7853,9 @@ static void gen_fixed_struct_view_getter(
         break;
       default: {
         const type_info_t* info = type_info(base_kind);
+        if (!info) {
+          break;
+        }
         emit(ctx, "const uint8_t *p = view.data + %u;", offset);
         emit(ctx, "Bebop_Reader rd = {p, p, p + %u, NULL};", field_size);
         emit(ctx, "%s out = {0};", out_type);

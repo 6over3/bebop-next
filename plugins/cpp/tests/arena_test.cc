@@ -16,6 +16,7 @@ namespace {
 
 struct SelfReferentialArray {
   std::optional<bebop::Array<SelfReferentialArray>> nested;
+  std::optional<bebop::Array<std::array<SelfReferentialArray, 2>>> pairs;
   std::optional<bebop::Map<int, SelfReferentialArray>> hashed;
   std::optional<
       bebop::Map<std::string_view, SelfReferentialArray, bebop::MapOrder::kSorted>>
@@ -23,6 +24,7 @@ struct SelfReferentialArray {
 };
 
 static_assert(std::is_trivially_copyable_v<bebop::Array<int>>);
+static_assert(std::is_convertible_v<bebop::Array<int>, std::span<const int>>);
 static_assert(std::is_constructible_v<bebop::Array<int>, std::vector<int>&>);
 static_assert(!std::is_constructible_v<bebop::Array<int>, std::vector<int>>);
 static_assert(std::is_constructible_v<bebop::Array<int>, std::array<int, 2>&>);
