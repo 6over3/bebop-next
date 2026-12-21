@@ -574,10 +574,6 @@ class Array {
              !std::ranges::borrowed_range<Range>)
   Array(Range&&) = delete;
 
-  constexpr operator std::span<const T>() const noexcept {
-    return std::span<const T>(data_, size_);
-  }
-
   [[nodiscard]] constexpr pointer data() const noexcept {
     return data_;
   }
