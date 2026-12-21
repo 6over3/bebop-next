@@ -3470,19 +3470,15 @@ class CodecTraversal {
 template <typename Callback, std::size_t... Indices>
 Result<void> DispatchTraversalIndex(
     std::size_t index, Callback&& callback, std::index_sequence<Indices...>) {
-  Result<void> result;
-  auto visit = [&]<std::size_t Index>() {
-    if (index != Index) {
-      return false;
-    }
-    result = callback(std::integral_constant<std::size_t, Index>{});
-    return true;
-  };
-  const bool found = (visit.template operator()<Indices>() || ...);
-  if (!found) {
+  using Fn = Result<void> (*)(Callback&);
+  static constexpr Fn kTable[sizeof...(Indices)] = {
+      +[](Callback& fn) -> Result<void> {
+        return fn(std::integral_constant<std::size_t, Indices>{});
+      }...};
+  if (index >= sizeof...(Indices)) {
     return std::unexpected(Error{ErrorCode::kInvalidMessage});
   }
-  return result;
+  return kTable[index](callback);
 }
 
 template <std::size_t Count, typename Callback>
