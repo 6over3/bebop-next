@@ -3,4 +3,26 @@ message Node {
   value(1): uint32;
   next(2): Node;
   children(3): Node[];
+  pair(4): Node[2];
+  grid(5): Node[2][3];
+  groups(6): Node[2][];
+  matrices(7): Node[2][3][];
+  lookup(8): map[uint32, Node[2][3]];
+}
+
+message Numbers {
+  matrices(1): uint32[2][3][];
+}
+
+mut struct MutableGroups {
+  groups: Node[2][];
+}
+
+struct ImmutableGroups {
+  groups: Node[2][];
+}
+
+union Tree {
+  Branch(1): message { children(1): Tree[2]; };
+  Leaf(2): mut { value: uint32; };
 }

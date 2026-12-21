@@ -23,13 +23,6 @@ install(FILES cmake/bebop-cpp-config.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/bebop-cpp
 )
 
-add_custom_target(bebop-cpp-runtime ALL
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${BEBOP_OUTPUT_DIR}/include
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/bebop.hpp
-        ${BEBOP_OUTPUT_DIR}/include/bebop.hpp
-)
-
 if(TARGET bebopc)
     add_custom_target(cpp_bootstrap
         COMMAND $<TARGET_FILE:bebopc> build
@@ -52,7 +45,7 @@ if(TARGET bebopc)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${BEBOP_CPP_BENCHMARK_DIR}"
         COMMAND $<TARGET_FILE:bebopc> build "${BEBOP_CPP_BENCHMARK_SCHEMA}"
                 --plugin=cpp=$<TARGET_FILE:bebopc-gen-cpp>
-                --cpp_out=${BEBOP_CPP_BENCHMARK_DIR} -D emit_pmr=true --quiet
+                --cpp_out=${BEBOP_CPP_BENCHMARK_DIR} --quiet
         COMMAND $<TARGET_FILE:bebopc> build "${BEBOP_CPP_BENCHMARK_SCHEMA}"
                 --plugin=c=$<TARGET_FILE:bebopc-gen-c>
                 --c_out=${BEBOP_CPP_BENCHMARK_DIR} --quiet

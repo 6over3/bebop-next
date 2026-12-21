@@ -1,0 +1,23 @@
+import "bebop/decorators.bop"
+
+message DeprecationWire {
+    old_text(1): string;
+    current(2): uint32;
+    old_block(33): string;
+    old_sparse(255): string;
+}
+
+message DeprecationCurrent {
+    @deprecated("Use current.")
+    old_text(1): string;
+    current(2): uint32;
+    @deprecated
+    old_block(33): string;
+    @deprecated
+    old_sparse(255): string;
+}
+
+message DeprecationEmpty {
+    @deprecated
+    old_text(1): string;
+}

@@ -12,9 +12,34 @@ void tearDown(void) {}
 void test_integer_constants(void);
 void test_enum_expressions(void);
 void test_float_constants(void);
+void test_binary_string_constant(void);
+
+static void assert_bits16(uint16_t expected, const void* value)
+{
+  uint16_t bits;
+  memcpy(&bits, value, sizeof(bits));
+  TEST_ASSERT_EQUAL_HEX16(expected, bits);
+}
 
 void test_float_constants(void)
 {
+  _Static_assert(sizeof(Numeric_F32_VALUE) == sizeof(float), "float32 constant type");
+  _Static_assert(sizeof(Numeric_F16_VALUE) == 2, "float16 constant type");
+  _Static_assert(sizeof(Numeric_BF16_VALUE) == 2, "bfloat16 constant type");
+  uint32_t float32_bits;
+  memcpy(&float32_bits, &Numeric_F32_VALUE, sizeof(float32_bits));
+  TEST_ASSERT_EQUAL_HEX32(0x3dcccccd, float32_bits);
+  assert_bits16(0x3e00, &Numeric_F16_VALUE);
+  assert_bits16(0x7e00, &Numeric_F16_NAN);
+  assert_bits16(0x7c00, &Numeric_F16_INFINITY);
+  assert_bits16(0x3c00, &Numeric_F16_TIE);
+  assert_bits16(0x3c01, &Numeric_F16_ABOVE_TIE);
+  assert_bits16(0x0001, &Numeric_F16_SUBNORMAL);
+  assert_bits16(0x3fc0, &Numeric_BF16_VALUE);
+  assert_bits16(0x7fc0, &Numeric_BF16_NAN);
+  assert_bits16(0x7f80, &Numeric_BF16_INFINITY);
+  assert_bits16(0x3f80, &Numeric_BF16_TIE);
+  assert_bits16(0x3f81, &Numeric_BF16_ABOVE_TIE);
   TEST_ASSERT_TRUE(isinf(Numeric_POSITIVE_INFINITY));
   TEST_ASSERT_FALSE(signbit(Numeric_POSITIVE_INFINITY));
   TEST_ASSERT_TRUE(isinf(Numeric_NEGATIVE_INFINITY));
@@ -25,6 +50,13 @@ void test_float_constants(void)
   TEST_ASSERT_EQUAL_UINT64(UINT64_C(0x3ff0000000000001), bits);
   memcpy(&bits, &Numeric_NEGATIVE_ZERO, sizeof(bits));
   TEST_ASSERT_EQUAL_UINT64(UINT64_C(0x8000000000000000), bits);
+}
+
+void test_binary_string_constant(void)
+{
+  const char expected[] = "left\0\r\t\nright\\\"";
+  TEST_ASSERT_EQUAL(sizeof(expected), sizeof(Numeric_BINARY_STRING));
+  TEST_ASSERT_EQUAL_MEMORY(expected, Numeric_BINARY_STRING, sizeof(expected));
 }
 
 void test_integer_constants(void)
@@ -95,5 +127,6 @@ int main(void)
   RUN_TEST(test_integer_constants);
   RUN_TEST(test_enum_expressions);
   RUN_TEST(test_float_constants);
+  RUN_TEST(test_binary_string_constant);
   return UNITY_END();
 }

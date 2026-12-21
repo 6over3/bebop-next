@@ -13,6 +13,8 @@ struct GeneratorOptions {
 }
 
 struct SwiftGenerator {
+    @TaskLocal static var definitionMap: [String: DefinitionDescriptor] = [:]
+
     let options: GeneratorOptions
     let compilerVersion: Version?
 
@@ -160,8 +162,7 @@ func deprecatedAttribute(_ decorators: [DecoratorUsage]?) -> String? {
     if let arg = dep.args?.first, arg.value.kind == .string,
        let msg = arg.value.stringValue, !msg.isEmpty
     {
-        let escaped = msg.replacingOccurrences(of: "\"", with: "\\\"")
-        return "@available(*, deprecated, message: \"\(escaped)\")"
+        return "@available(*, deprecated, message: \(quoted(msg)))"
     }
     return "@available(*, deprecated)"
 }
@@ -175,11 +176,20 @@ func declPrefix(doc: String?, decorators: [DecoratorUsage]?) -> String {
 }
 
 func quoted(_ s: String) -> String {
-    let escaped =
-        s
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-    return "\"\(escaped)\""
+    var result = "\""
+    for scalar in s.unicodeScalars {
+        switch scalar.value {
+        case 0: result += "\\0"
+        case 9: result += "\\t"
+        case 10: result += "\\n"
+        case 13: result += "\\r"
+        case 34: result += "\\\""
+        case 92: result += "\\\\"
+        case 1...31, 127: result += "\\u{\(String(scalar.value, radix: 16))}"
+        default: result.unicodeScalars.append(scalar)
+        }
+    }
+    return result + "\""
 }
 
 func effectiveVisibility(for def: DefinitionDescriptor, options: GeneratorOptions) -> String {
@@ -201,89 +211,6 @@ func validateUniqueGeneratedNames(_ names: [String], in context: String) throws 
             "\(context) contains multiple declarations named '\(name)' after Swift name conversion"
         )
     }
-}
-
-func fixedArrayEncodeLines(
-    type: TypeDescriptor, container: String, value: String, depth: Int = 0
-) throws -> [String] {
-    guard let size = type.fixedArraySize, let elem = type.fixedArrayElement else {
-        throw CodegenError.malformedType("fixed array missing size or element type")
-    }
-    let idx = "i\(depth)"
-
-    if elem.kind == .fixedArray {
-        let innerContainer = "c\(depth)"
-        let innerLines = try fixedArrayEncodeLines(
-            type: elem, container: innerContainer, value: "\(value)[\(idx)]", depth: depth + 1
-        )
-        return [
-            "for \(idx) in 0..<\(size) {",
-            "    var \(innerContainer) = \(container).nestedUnkeyedContainer()",
-        ] + innerLines.map { "    " + $0 } + ["}"]
-    }
-    return ["for \(idx) in 0..<\(size) { try \(container).encode(\(value)[\(idx)]) }"]
-}
-
-func fixedArrayDecodeExpr(
-    type: TypeDescriptor, container: String, depth: Int = 0
-) throws -> String {
-    guard let size = type.fixedArraySize, let elem = type.fixedArrayElement else {
-        throw CodegenError.malformedType("fixed array missing size or element type")
-    }
-    let elemSwiftType = try TypeMapper.swiftType(for: elem)
-    let fullType = "InlineArray<\(size), \(elemSwiftType)>"
-
-    if elem.kind == .fixedArray {
-        let innerContainer = "c\(depth)"
-        let innerExpr = try fixedArrayDecodeExpr(
-            type: elem, container: innerContainer, depth: depth + 1
-        )
-        return "\(fullType) { _ in var \(innerContainer) = try \(container).nestedUnkeyedContainer(); return try \(innerExpr) }"
-    }
-    return "\(fullType) { _ in try \(container).decode(\(elemSwiftType).self) }"
-}
-
-func fixedArrayEqualityLines(
-    type: TypeDescriptor,
-    lhs: String,
-    rhs: String,
-    depth: Int = 0
-) throws -> [String] {
-    guard let size = type.fixedArraySize, let element = type.fixedArrayElement else {
-        throw CodegenError.malformedType("fixed array missing size or element type")
-    }
-    let index = "_i\(depth)"
-    let left = "\(lhs)[\(index)]"
-    let right = "\(rhs)[\(index)]"
-    let body = if element.kind == .fixedArray {
-        try fixedArrayEqualityLines(
-            type: element,
-            lhs: left,
-            rhs: right,
-            depth: depth + 1
-        )
-    } else {
-        ["if \(left) != \(right) { return false }"]
-    }
-    return ["for \(index) in 0..<\(size) {"] + body.map { "    " + $0 } + ["}"]
-}
-
-func fixedArrayHashLines(
-    type: TypeDescriptor,
-    value: String,
-    depth: Int = 0
-) throws -> [String] {
-    guard let size = type.fixedArraySize, let element = type.fixedArrayElement else {
-        throw CodegenError.malformedType("fixed array missing size or element type")
-    }
-    let index = "_i\(depth)"
-    let elementValue = "\(value)[\(index)]"
-    let body = if element.kind == .fixedArray {
-        try fixedArrayHashLines(type: element, value: elementValue, depth: depth + 1)
-    } else {
-        ["hasher.combine(\(elementValue))"]
-    }
-    return ["for \(index) in 0..<\(size) {"] + body.map { "    " + $0 } + ["}"]
 }
 
 func indent(_ text: String, _ level: Int = 1) -> String {

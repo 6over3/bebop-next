@@ -63,7 +63,7 @@ describe("bebopc-gen-typescript bootstrap", () => {
     expect(response.files?.[0]?.content).toContain("export type Color = (typeof Color)[keyof typeof Color];");
     expect(response.files?.[0]?.content).toContain("export const ColorReflection =");
     expect(response.files?.[0]?.content).toContain('kind: "enum",');
-    expect(response.files?.[0]?.content).toContain("encode(value: Point): Uint8Array");
+    expect(response.files?.[0]?.content).toContain("encode(value: BebopInput<Point>): Uint8Array");
     expect(response.files?.[0]?.content).toContain("decode(bytes: Uint8Array, options?: BebopReaderOptions): Point");
     expect(response.files?.[0]?.content).toContain("export class PointView");
     expect(response.files?.[0]?.content).toContain("view(bytes: Uint8Array, options?: BebopReaderOptions): PointView");
@@ -93,10 +93,10 @@ describe("bebopc-gen-typescript bootstrap", () => {
     );
     expect(response.files?.[1]?.content).toContain("methodType: MethodType.DUPLEX_STREAM");
     expect(response.files?.[1]?.content).toContain(
-      "sync(requests: StreamSource<Paint>, context = new RpcContext()): Promise<StreamResponse<Canvas, Metadata>>",
+      "sync(requests: StreamSource<BebopInput<Paint>>, context = new RpcContext()): Promise<StreamResponse<Canvas, Metadata>>",
     );
     expect(response.files?.[1]?.content).toContain(
-      "sync(requests: ReadableStream<PaintView>, context: RpcContext): Awaitable<StreamSource<Canvas>>",
+      "sync(requests: ReadableStream<PaintView>, context: RpcContext): Awaitable<StreamSource<BebopInput<Canvas>>>",
     );
     expect(response.files?.[1]?.content).toContain(
       "return duplexStreamCall(this.channel, CanvasService.methods.sync, requests, context);",
@@ -181,10 +181,310 @@ describe("bebopc-gen-typescript bootstrap", () => {
     expect(response.files?.[0]?.content).not.toContain("package_");
   });
 
+  test("generates UUID maps and fields that share names with view members", async () => {
+    const response = generate({
+      filesToGenerate: ["names.bop"],
+      schemas: [{
+        path: "names.bop",
+        definitions: [{
+          name: "Names",
+          fqn: "Names",
+          kind: DefinitionKind.STRUCT,
+          viewIndexId: 74n,
+          structDef: { fields: [
+            { name: "encoded", type: { kind: TypeKind.UINT32 } },
+            { name: "encodedField", type: { kind: TypeKind.UINT32 } },
+            { name: "ids", type: {
+              kind: TypeKind.MAP,
+              mapKey: { kind: TypeKind.UUID },
+              mapValue: { kind: TypeKind.UINT32 },
+            } },
+          ] },
+        }],
+      }],
+    });
+    expect(response.error).toBeUndefined();
+    await mkdir(tempDir, { recursive: true });
+    const file = new URL("names.bb.ts", tempDir);
+    await writeFile(file, response.files?.[0]?.content ?? "");
+    const { Names } = await import(file.href);
+
+    const lower = "01234567-89ab-cdef-0123-456789abcdef";
+    const upper = lower.toUpperCase();
+    const source = { encoded: 11, encodedField: 17, ids: new Map([[upper, 42]]) };
+    const plain = Names.encode(source);
+    const indexed = Names.encode(source, { index: true });
+    expect(Names.decode(plain).ids.get(lower)).toBe(42);
+    for (const options of [
+      undefined, { mapLookup: "hash" }, { index: indexed.index },
+      { index: indexed.index, mapLookup: "hash" },
+    ]) {
+      const bytes = options?.index ? indexed.payload : plain;
+      const view = Names.view(bytes, options);
+      expect(view.encodedFieldField).toBe(11);
+      expect(view.encodedField).toBe(17);
+      expect(view.ids.get(lower)).toBe(42);
+      expect(view.ids.get(upper)).toBe(42);
+      expect(view.ids.has(upper)).toBe(true);
+    }
+
+    source.ids.set(lower, 43);
+    expect(() => Names.encode(source)).toThrow("duplicate UUID");
+    expect(() => Names.encode(source, { index: true })).toThrow("duplicate UUID");
+  });
+
   test("returns protocol errors instead of throwing", () => {
     const response = decode(CodeGeneratorResponse, runGenerator(new Uint8Array()));
 
     expect(response.error).toContain("empty input");
+  });
+
+  test("supports custom runtime-import for UUID maps, bfloat16 constants, bebop.Empty, and zero-active-field messages", async () => {
+    const deprecated = [{ fqn: "bebop.deprecated" }];
+    const response = generate({
+      filesToGenerate: ["extras.bop"],
+      hostOptions: new Map([["runtime-import", "@bebop/runtime"]]),
+      schemas: [{
+        path: "extras.bop",
+        definitions: [
+          {
+            kind: DefinitionKind.CONST,
+            name: "HALF_BFLOAT",
+            fqn: "HALF_BFLOAT",
+            constDef: {
+              type: { kind: TypeKind.BFLOAT16 },
+              value: { kind: LiteralKind.FLOAT, floatValue: 1.5 },
+            },
+          },
+          {
+            kind: DefinitionKind.STRUCT,
+            name: "EmptyWrapper",
+            fqn: "EmptyWrapper",
+            viewIndexId: 80n,
+            structDef: {
+              fields: [
+                { name: "unit", type: { kind: TypeKind.DEFINED, definedFqn: "bebop.Empty" } },
+                {
+                  name: "units",
+                  type: {
+                    kind: TypeKind.FIXED_ARRAY,
+                    fixedArraySize: 2,
+                    fixedArrayElement: { kind: TypeKind.DEFINED, definedFqn: "bebop.Empty" },
+                  },
+                },
+              ],
+            },
+          },
+          {
+            kind: DefinitionKind.STRUCT,
+            name: "UuidHolder",
+            fqn: "UuidHolder",
+            viewIndexId: 81n,
+            structDef: {
+              fields: [
+                {
+                  name: "ids",
+                  type: {
+                    kind: TypeKind.MAP,
+                    mapKey: { kind: TypeKind.UUID },
+                    mapValue: { kind: TypeKind.UINT32 },
+                  },
+                },
+              ],
+            },
+          },
+          {
+            kind: DefinitionKind.MESSAGE,
+            name: "EmptyMsg",
+            fqn: "EmptyMsg",
+            viewIndexId: 82n,
+            messageDef: { fields: [] },
+          },
+          {
+            kind: DefinitionKind.MESSAGE,
+            name: "AllDeprecatedMsg",
+            fqn: "AllDeprecatedMsg",
+            viewIndexId: 83n,
+            messageDef: {
+              fields: [
+                { name: "old_val", index: 1, type: { kind: TypeKind.STRING }, decorators: deprecated },
+              ],
+            },
+          },
+          {
+            kind: DefinitionKind.MESSAGE,
+            name: "MixedDeprecatedMsg",
+            fqn: "MixedDeprecatedMsg",
+            viewIndexId: 84n,
+            messageDef: {
+              fields: [
+                { name: "old_val", index: 1, type: { kind: TypeKind.STRING }, decorators: deprecated },
+                { name: "live", index: 2, type: { kind: TypeKind.UINT32 } },
+              ],
+            },
+          },
+        ],
+      }],
+    });
+    expect(response.error).toBeUndefined();
+    const generated = response.files?.[0]?.content ?? "";
+    expect(generated).toContain("export const HALF_BFLOAT: BFloat16 = BFloat16.fromNumber(1.5);");
+    expect(generated).toContain("requireUniqueUUIDKeys");
+
+    // Verify custom runtime-import using root "@bebop/runtime" barrel (not subpaths).
+    const customImportResponse = generate({
+      filesToGenerate: ["custom.bop"],
+      hostOptions: new Map([["runtime-import", "@bebop/runtime"]]),
+      schemas: [{
+        path: "custom.bop",
+        definitions: [{
+          kind: DefinitionKind.STRUCT,
+          name: "CustomUuid",
+          fqn: "CustomUuid",
+          structDef: {
+            fields: [{
+              name: "ids",
+              type: { kind: TypeKind.MAP, mapKey: { kind: TypeKind.UUID }, mapValue: { kind: TypeKind.UINT32 } },
+            }],
+          },
+        }],
+      }],
+    });
+    expect(customImportResponse.error).toBeUndefined();
+
+    // Also test a non-"@bebop/runtime" module specifier that resolves to @bebop/runtime root!
+    const barrelResponse = generate({
+      filesToGenerate: ["barrel.bop"],
+      hostOptions: new Map([["runtime-import", "./custom-runtime.js"]]),
+      schemas: [{
+        path: "barrel.bop",
+        definitions: [{
+          kind: DefinitionKind.STRUCT,
+          name: "BarrelUuid",
+          fqn: "BarrelUuid",
+          viewIndexId: 85n,
+          structDef: {
+            fields: [{
+              name: "ids",
+              type: { kind: TypeKind.MAP, mapKey: { kind: TypeKind.UUID }, mapValue: { kind: TypeKind.FLOAT16 } },
+            }],
+          },
+        }],
+      }],
+    });
+    expect(barrelResponse.error).toBeUndefined();
+    expect(barrelResponse.files?.[0]?.content).toContain(`from "./custom-runtime.js"`);
+    expect(barrelResponse.files?.[0]?.content).toContain("requireUniqueUUIDKeys");
+
+    await mkdir(tempDir, { recursive: true });
+    await writeFile(new URL("custom-runtime.ts", tempDir), `export * from "@bebop/runtime";\n`);
+    await writeFile(new URL("extras.bb.ts", tempDir), generated);
+    await writeFile(new URL("barrel.bb.ts", tempDir), barrelResponse.files?.[0]?.content ?? "");
+    await writeFile(new URL("usage.ts", tempDir), `
+import assert from "node:assert/strict";
+import { BFloat16, BebopWriter, viewIndexNone } from "@bebop/runtime";
+import type { BebopGeneratedCodec, BebopViewCodec } from "@bebop/runtime";
+import { AllDeprecatedMsg, EmptyMsg, EmptyWrapper, HALF_BFLOAT, MixedDeprecatedMsg, UuidHolder } from "./extras.bb.js";
+import { BarrelUuid } from "./barrel.bb.js";
+
+assert.equal(BFloat16.toNumber(HALF_BFLOAT), 1.5);
+
+// EmptyWrapper is fixed-size (0 wire bytes): valid empty index works; non-empty root rejected.
+const emptyEnc = EmptyWrapper.encode({ unit: {}, units: [{}, {}] }, { index: true });
+assert.equal(emptyEnc.payload.length, 0);
+assert.equal(emptyEnc.index.length, 28);
+assert.equal(EmptyWrapper.view(emptyEnc.payload, { index: emptyEnc.index }).encoded.length, 0);
+
+// Zero-active-field messages validate their root block and deprecated slots in checked mode.
+const emptyMsgEnc = EmptyMsg.encode({}, { index: true });
+assert.equal(EmptyMsg.view(emptyMsgEnc.payload, { index: emptyMsgEnc.index }).encoded.length, 5);
+const emptyHeader = new BebopWriter(28);
+emptyHeader.writeUint128(EmptyMsg.schemaId);
+emptyHeader.writeUint32(emptyMsgEnc.payload.length);
+emptyHeader.writeUint32(viewIndexNone);
+emptyHeader.writeUint32(0);
+assert.throws(() => EmptyMsg.view(emptyMsgEnc.payload, { index: emptyHeader.toArray() }), /malformed/);
+
+const allDepEnc = AllDeprecatedMsg.encode({}, { index: true });
+assert.equal(AllDeprecatedMsg.view(allDepEnc.payload, { index: allDepEnc.index }).oldVal, undefined);
+const badDepSlot = allDepEnc.index.slice();
+new DataView(badDepSlot.buffer).setUint32(28 + 9, 4, true);
+assert.throws(() => AllDeprecatedMsg.view(allDepEnc.payload, { index: badDepSlot }), /malformed/);
+
+const mixedEnc = MixedDeprecatedMsg.encode({ live: 7 }, { index: true });
+assert.equal(MixedDeprecatedMsg.view(mixedEnc.payload, { index: mixedEnc.index }).live, 7);
+const badMixedDep = mixedEnc.index.slice();
+new DataView(badMixedDep.buffer).setUint32(28 + 9, 4, true);
+assert.throws(() => MixedDeprecatedMsg.view(mixedEnc.payload, { index: badMixedDep }), /malformed/);
+
+// BebopGeneratedCodec and BebopViewCodec accept BebopEncodeOptions and BebopViewOptions.
+const genCodec: BebopGeneratedCodec<MixedDeprecatedMsg, ReturnType<typeof MixedDeprecatedMsg.view>> = MixedDeprecatedMsg;
+const viewCodec: BebopViewCodec<MixedDeprecatedMsg, ReturnType<typeof MixedDeprecatedMsg.view>> = MixedDeprecatedMsg;
+const mixedFromGeneric = genCodec.encode({ live: 9 }, { index: true });
+assert.equal("index" in mixedFromGeneric, true);
+if ("index" in mixedFromGeneric) {
+  assert.equal(viewCodec.view(mixedFromGeneric.payload, { index: mixedFromGeneric.index }).live, 9);
+}
+
+// Custom runtime-import UUID map works.
+const id = "01234567-89ab-cdef-0123-456789abcdef";
+const barrelEnc = BarrelUuid.encode({ ids: new Map([[id, 1.5]]) }, { index: true });
+assert.equal(BarrelUuid.view(barrelEnc.payload, { index: barrelEnc.index }).ids.get(id), 1.5);
+const holderEnc = UuidHolder.encode({ ids: new Map([[id, 42]]) }, { index: true });
+assert.equal(UuidHolder.view(holderEnc.payload, { index: holderEnc.index }).ids.get(id), 42);
+`);
+    await writeFile(new URL("tsconfig.json", tempDir), JSON.stringify({
+      compilerOptions: {
+        target: "ESNext",
+        module: "Preserve",
+        moduleResolution: "bundler",
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        exactOptionalPropertyTypes: true,
+        skipLibCheck: true,
+        outDir: "js",
+        types: ["node"],
+      },
+      include: ["*.ts"],
+    }, null, 2));
+
+    const compile = spawnSync(
+      process.execPath,
+      [new URL("../../../node_modules/typescript/bin/tsc", import.meta.url).pathname, "-p", new URL("tsconfig.json", tempDir).pathname],
+      { cwd: new URL("../../..", import.meta.url), encoding: "utf8" },
+    );
+    expect(compile.status, `${compile.stdout}\n${compile.stderr}`).toBe(0);
+
+    const runtime = spawnSync(
+      process.execPath,
+      [new URL("js/usage.js", tempDir).pathname],
+      { cwd: new URL("../../..", import.meta.url), encoding: "utf8" },
+    );
+    expect(runtime.status, `${runtime.stdout}\n${runtime.stderr}`).toBe(0);
+  });
+
+  test("rejects unknown defined types in view skip generation", () => {
+    const response = decode(CodeGeneratorResponse, runGenerator(encode(CodeGeneratorRequest, {
+      filesToGenerate: ["broken.bop"],
+      schemas: [{
+        path: "broken.bop",
+        definitions: [{
+          kind: DefinitionKind.STRUCT,
+          name: "Broken",
+          fqn: "Broken",
+          structDef: {
+            fields: [{
+              name: "items",
+              type: {
+                kind: TypeKind.ARRAY,
+                arrayElement: { kind: TypeKind.DEFINED, definedFqn: "missing.Type" },
+              },
+            }],
+          },
+        }],
+      }],
+    })));
+    expect(response.error).toContain("unknown type missing.Type");
   });
 });
 

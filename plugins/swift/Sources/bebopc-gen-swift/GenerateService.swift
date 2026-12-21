@@ -2,8 +2,6 @@ import BebopPlugin
 import SwiftBebop
 
 enum GenerateService {
-    @TaskLocal static var definitionMap: [String: DefinitionDescriptor] = [:]
-
     static func generate(
         _ def: DefinitionDescriptor, options: GeneratorOptions
     ) throws -> [String] {
@@ -169,7 +167,7 @@ enum GenerateService {
         for type: TypeDescriptor
     ) throws -> [(swiftName: String, swiftType: String, isOptional: Bool)]? {
         guard type.kind == .defined, let fqn = type.definedFqn else { return nil }
-        guard let def = definitionMap[fqn] else {
+        guard let def = SwiftGenerator.definitionMap[fqn] else {
             throw CodegenError.malformedDefinition("request type '\(fqn)' is not in the schema")
         }
 
@@ -468,10 +466,15 @@ enum GenerateService {
             }
         }
 
-        let unarySwitch = buildRouterSwitch(unaryBody)
-        let serverStreamSwitch = buildRouterSwitch(serverStreamBody)
-        let clientStreamSwitch = buildRouterSwitch(clientStreamBody)
-        let duplexStreamSwitch = buildRouterSwitch(duplexStreamBody)
+        let unaryCount = methods.count { $0.methodType == .unary }
+        let serverStreamCount = methods.count { $0.methodType == .serverStream }
+        let clientStreamCount = methods.count { $0.methodType == .clientStream }
+        let duplexStreamCount = methods.count { $0.methodType == .duplexStream }
+
+        let unarySwitch = buildRouterSwitch(unaryBody, exhaustive: unaryCount == methods.count)
+        let serverStreamSwitch = buildRouterSwitch(serverStreamBody, exhaustive: serverStreamCount == methods.count)
+        let clientStreamSwitch = buildRouterSwitch(clientStreamBody, exhaustive: clientStreamCount == methods.count)
+        let duplexStreamSwitch = buildRouterSwitch(duplexStreamBody, exhaustive: duplexStreamCount == methods.count)
 
         return """
         extension BebopRouterBuilder {
@@ -490,13 +493,15 @@ enum GenerateService {
         """
     }
 
-    private static func buildRouterSwitch(_ cases: [String]) -> String {
+    private static func buildRouterSwitch(_ cases: [String], exhaustive: Bool) -> String {
         guard !cases.isEmpty else {
             return "throw BebopRpcError(code: .unimplemented)"
         }
         var lines = ["switch method {"]
         lines.append(contentsOf: cases.map { indent($0) })
-        lines.append(indent("default: throw BebopRpcError(code: .unimplemented)"))
+        if !exhaustive {
+            lines.append(indent("default: throw BebopRpcError(code: .unimplemented)"))
+        }
         lines.append("}")
         return lines.joined(separator: "\n")
     }

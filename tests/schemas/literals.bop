@@ -1,0 +1,12 @@
+const timestamp LITERAL_TIMESTAMP = "1969-12-31T23:59:59.123456789-03:30";
+const duration LITERAL_DURATION = "-1.000000025s";
+const byte[] LITERAL_BYTES = b"\x00\x01\x80\xff";
+const uuid LITERAL_UUID = "00112233-4455-6677-8899-aabbccddeeff";
+const string LITERAL_STRING = "left\0\r\t\nright\\\"";
+const float16 LITERAL_F16_NAN = nan;
+const float16 LITERAL_F16_INFINITY = inf;
+const float32 LITERAL_F32_INFINITY = -inf;
+const bfloat16 LITERAL_BF16_NAN = nan;
+const bfloat16 LITERAL_BF16_INFINITY = inf;
+const bfloat16 LITERAL_BF16_VALUE = 1.5;
+const float64 LITERAL_F64_NEGATIVE_ZERO = -0.0;

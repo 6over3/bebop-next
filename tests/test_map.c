@@ -467,6 +467,36 @@ static void test_map_delete_during_probe(void)
   }
 }
 
+static uint64_t colliding_hash([[maybe_unused]] const void* key)
+{
+  return 0;
+}
+
+static void test_map_probes_all_groups(void)
+{
+  Bebop_Map map;
+  BEBOP_MAP_INIT(&map, ctx, uint32_t);
+  map.hash = colliding_hash;
+
+  uint32_t keys[32], values[32];
+  for (uint32_t i = 0; i < 32; ++i) {
+    keys[i] = i;
+    values[i] = i + 100;
+    TEST_ASSERT_TRUE(bebop_map_set(&map, &keys[i], &values[i]));
+  }
+  TEST_ASSERT_EQUAL_UINT32(32, map.length);
+  TEST_ASSERT_TRUE(bebop_map_remove(&map, &keys[12]));
+  for (uint32_t i = 0; i < 32; ++i) {
+    const uint32_t* value = bebop_map_get(&map, &keys[i]);
+    if (i == 12) {
+      TEST_ASSERT_NULL(value);
+    } else {
+      TEST_ASSERT_NOT_NULL(value);
+      TEST_ASSERT_EQUAL_UINT32(values[i], *value);
+    }
+  }
+}
+
 static void test_map_null_safety(void)
 {
   Bebop_Map m = {0};
@@ -508,6 +538,7 @@ int main(void)
   RUN_TEST(test_map_uuid_keys);
   RUN_TEST(test_map_delete_and_reinsert);
   RUN_TEST(test_map_delete_during_probe);
+  RUN_TEST(test_map_probes_all_groups);
   RUN_TEST(test_map_null_safety);
 
   return UNITY_END();

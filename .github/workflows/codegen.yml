@@ -30,14 +30,10 @@ jobs:
 
       - name: Generate code
         run: |
-          mkdir -p generated
-          generator_options=()
-          if [ "${{ inputs.generator }}" = "cpp" ]; then
-            generator_options=(-D emit_pmr=true)
-          fi
+          mkdir -p build/codegen
           dist/bin/bebopc build tests/fixtures/valid/codegen_base.bop tests/fixtures/valid/codegen_all.bop \
             -I tests/fixtures/valid \
-            --${{ inputs.generator }}_out=generated "${generator_options[@]}"
+            --${{ inputs.generator }}_out=build/codegen
 
       - name: Compile and run (C++)
         if: inputs.generator == 'cpp'
@@ -48,18 +44,19 @@ jobs:
               compiler_flags=(-DBEBOP_CPP_NO_NATIVE_INT128=1 -DBEBOP_CPP_NO_NATIVE_FLOAT16=1 -DBEBOP_CPP_NO_NATIVE_BFLOAT16=1)
             fi
             g++-15 -std=c++23 -O2 -Wall -Wextra -Wpedantic -Werror \
-              -I dist/include -I generated "${compiler_flags[@]}" \
-              plugins/cpp/tests/full_schema_test.cc -o "generated/check-${mode}"
-            "generated/check-${mode}"
+              -I dist/include -I build/codegen "${compiler_flags[@]}" \
+              plugins/cpp/tests/full_schema_test.cc -o "build/codegen/check-${mode}"
+            "build/codegen/check-${mode}"
           done
 
       - name: Compile (C)
         if: inputs.generator == 'c'
         run: |
+          cd build/codegen
           gcc-15 -c -Wall -Wextra -Werror -pedantic -std=c23 \
             -Wno-deprecated-declarations \
-            -I dist/include \
-            generated/*.c
+            -I ../../dist/include \
+            ./*.c
 
       - uses: actions/setup-node@v4
         if: inputs.generator == 'typescript'
@@ -76,7 +73,7 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           cd ../..
-          cat > generated/tsconfig.json <<'EOF'
+          cat > build/codegen/tsconfig.json <<'EOF'
           {
             "compilerOptions": {
               "target": "ESNext",
@@ -87,12 +84,12 @@ jobs:
               "exactOptionalPropertyTypes": true,
               "noEmit": true,
               "paths": {
-                "@bebop/runtime": ["../plugins/typescript/packages/runtime/src/index.ts"],
-                "@bebop/runtime/rpc/protocol": ["../plugins/typescript/packages/runtime/src/rpc.bb.ts"],
-                "@bebop/runtime/*": ["../plugins/typescript/packages/runtime/src/*"]
+                "@bebop/runtime": ["../../plugins/typescript/packages/runtime/src/index.ts"],
+                "@bebop/runtime/rpc/protocol": ["../../plugins/typescript/packages/runtime/src/rpc.bb.ts"],
+                "@bebop/runtime/*": ["../../plugins/typescript/packages/runtime/src/*"]
               }
             },
             "include": ["*.ts"]
           }
           EOF
-          node plugins/typescript/node_modules/typescript/bin/tsc -p generated/tsconfig.json
+          node plugins/typescript/node_modules/typescript/bin/tsc -p build/codegen/tsconfig.json

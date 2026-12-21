@@ -1,0 +1,17 @@
+package nested_collections;
+
+struct NestedLeaf {
+    label: string;
+}
+
+mut struct NestedCollections {
+    arrays: uint32[2][];
+    tables: map[string, uint32[2]];
+    numbered: map[uint32, string[2][]];
+    mixed: map[string, NestedLeaf[2]][2];
+}
+
+message OptionalCollections {
+    arrays(1): uint32[2][];
+    tables(2): map[string, uint32[2]];
+}

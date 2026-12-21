@@ -251,7 +251,7 @@ Bebop_Duration;
 #pragma pack(pop)
 #endif
 
-#if defined(__FLT16_MAX__) \
+#if !defined(BEBOP_WIRE_NO_F16) && defined(__FLT16_MAX__) \
     && (defined(__cplusplus) || (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L) \
         || defined(__clang__) || !defined(__GNUC__))
 #define BEBOP_WIRE_HAS_F16 1
@@ -261,7 +261,8 @@ typedef _Float16 Bebop_Float16;
 typedef uint16_t Bebop_Float16;
 #endif
 
-#if !(defined(__apple_build_version__) && __clang_major__ == 21 \
+#if !defined(BEBOP_WIRE_NO_BF16) \
+    && !(defined(__apple_build_version__) && __clang_major__ == 21 \
       && (defined(__x86_64__) || defined(__i386__))) \
     && (defined(__BFLT16_MAX__) \
         || (defined(__clang__) \
@@ -339,14 +340,45 @@ typedef struct {
   size_t length;
 } Bebop_View;
 
+struct Bebop_Context;
+typedef struct Bebop_ViewMapLookups Bebop_ViewMapLookups;
+typedef struct Bebop_ViewMapTable Bebop_ViewMapTable;
+
+typedef struct {
+  Bebop_View bytes;
+  bool trusted;  //!< Use for an immutable payload and index pair from the same encode call.
+  struct Bebop_Context* map_lookup;  //!< Arena for all map lookups. Keep it alive with the view.
+} Bebop_ViewIndexInput;
+
+//! Borrowed payload and index storage. Keep both buffers immutable while viewing.
+typedef struct {
+  Bebop_View encoded;
+  Bebop_View payload;
+  uint32_t root_offset;
+  const Bebop_ViewMapLookups* map_lookups;
+} Bebop_ViewIndexReader;
+
+typedef struct {
+  const Bebop_ViewIndexReader* reader;
+  uint32_t block;
+  uint8_t kind;
+} Bebop_ViewIndexCursor;
+
 typedef struct {
   Bebop_View elements;
+  //! Optional count + 1 byte offsets in caller-owned storage.
+  const size_t* offsets;
   uint32_t count;
+  Bebop_ViewIndexCursor index;
 } Bebop_SequenceView;
 
 typedef struct {
   Bebop_View entries;
+  //! Optional count + 1 offsets for plain views.
+  const size_t* offsets;
+  const Bebop_ViewMapTable* map_lookup;
   uint32_t count;
+  Bebop_ViewIndexCursor index;
 } Bebop_MapView;
 
 // Allocation-free cursor over an encoded array or map. Generated next()
@@ -357,6 +389,8 @@ typedef struct {
   Bebop_View remaining;
   uint32_t remaining_count;
   Bebop_Result result;
+  Bebop_ViewIndexCursor index;
+  uint32_t row;
 } Bebop_ViewIterator;
 
 static inline Bebop_String bebop_string_view(const char* data, size_t length)
@@ -537,6 +571,7 @@ typedef struct Bebop_Context Bebop_Context;
 
 typedef struct Bebop_Reader Bebop_Reader;
 typedef struct Bebop_Writer Bebop_Writer;
+typedef struct Bebop_ViewIndexBuilder Bebop_ViewIndexBuilder;
 typedef struct Bebop_Any Bebop_Any;
 
 // #endregion
@@ -1051,16 +1086,71 @@ struct BebopReflection_TypeDescriptor {
   const char* fqn;
 };
 
+typedef enum {
+  BEBOP_REFLECTION_LITERAL_BOOL,
+  BEBOP_REFLECTION_LITERAL_INTEGER,
+  BEBOP_REFLECTION_LITERAL_FLOAT,
+  BEBOP_REFLECTION_LITERAL_STRING,
+  BEBOP_REFLECTION_LITERAL_UUID,
+  BEBOP_REFLECTION_LITERAL_BYTES,
+  BEBOP_REFLECTION_LITERAL_TIMESTAMP,
+  BEBOP_REFLECTION_LITERAL_DURATION,
+} BebopReflection_LiteralKind;
+
+typedef struct {
+  Bebop_UInt128 magnitude;
+  bool negative;
+} BebopReflection_IntegerValue;
+
+typedef struct {
+  BebopReflection_LiteralKind kind;
+  union {
+    bool boolean;
+    BebopReflection_IntegerValue integer;
+    double floating;
+    Bebop_String string;
+    Bebop_UUID uuid;
+    Bebop_Bytes bytes;
+    Bebop_Timestamp timestamp;
+    Bebop_Duration duration;
+  };
+} BebopReflection_Literal;
+
+typedef struct {
+  const char* name;
+  BebopReflection_Literal value;
+} BebopReflection_NamedLiteral;
+
+typedef struct {
+  const char* fqn;
+  const BebopReflection_NamedLiteral* arguments;
+  uint32_t n_arguments;
+  const BebopReflection_NamedLiteral* exports;
+  uint32_t n_exports;
+} BebopReflection_Decorator;
+
+typedef struct {
+  const char* documentation;
+  const BebopReflection_Decorator* const* decorators;
+  uint32_t n_decorators;
+} BebopReflection_Metadata;
+
 typedef struct {
   const char* name;
   const BebopReflection_TypeDescriptor* type;
   uint32_t index;
   size_t offset;
+  //! Offset of the value within the record, excluding optional presence storage.
+  size_t value_offset;
+  bool indirect;
+  BebopReflection_Metadata metadata;
 } BebopReflection_FieldDescriptor;
 
 typedef struct {
   const char* name;
-  int64_t value;
+  //! Interpret these bits using the enum's base_type.
+  uint64_t value_bits;
+  BebopReflection_Metadata metadata;
 } BebopReflection_EnumMemberDescriptor;
 
 typedef struct {
@@ -1068,6 +1158,7 @@ typedef struct {
   const char* name;
   const char* type_fqn;
   size_t offset;
+  BebopReflection_Metadata metadata;
 } BebopReflection_UnionBranchDescriptor;
 
 typedef struct {
@@ -1080,34 +1171,34 @@ typedef struct {
 
 typedef struct {
   BebopReflection_TypeKind base_type;
-  uint32_t n_members;
   const BebopReflection_EnumMemberDescriptor* members;
+  uint32_t n_members;
   bool is_flags;
 } BebopReflection_EnumDef;
 
 typedef struct {
-  uint32_t n_fields;
   const BebopReflection_FieldDescriptor* fields;
+  uint32_t n_fields;
   size_t sizeof_type;
   uint32_t fixed_size;
   bool is_mutable;
 } BebopReflection_StructDef;
 
 typedef struct {
-  uint32_t n_fields;
   const BebopReflection_FieldDescriptor* fields;
+  uint32_t n_fields;
   size_t sizeof_type;
 } BebopReflection_MessageDef;
 
 typedef struct {
-  uint32_t n_branches;
   const BebopReflection_UnionBranchDescriptor* branches;
+  uint32_t n_branches;
   size_t sizeof_type;
 } BebopReflection_UnionDef;
 
 typedef struct {
-  uint32_t n_methods;
   const BebopReflection_MethodDescriptor* methods;
+  uint32_t n_methods;
 } BebopReflection_ServiceDef;
 
 typedef struct BebopReflection_DefinitionDescriptor BebopReflection_DefinitionDescriptor;
@@ -1126,6 +1217,7 @@ struct BebopReflection_DefinitionDescriptor {
     BebopReflection_UnionDef union_def;
     BebopReflection_ServiceDef service_def;
   };
+  BebopReflection_Metadata metadata;
 };
 
 extern const BebopReflection_TypeDescriptor BebopReflection_Type_Bool;

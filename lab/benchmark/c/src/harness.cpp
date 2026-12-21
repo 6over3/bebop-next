@@ -210,10 +210,11 @@ static void do_init_test_data()
         {}}}
   };
 
-  std::ifstream file("../fixtures/Alice's Adventures in Wonderland.md");
+  const char* fixture = BENCHMARK_FIXTURES_DIR "/Alice's Adventures in Wonderland.md";
+  std::ifstream file(fixture);
   if (!file) {
     throw std::runtime_error(
-        "Failed to open fixture: ../fixtures/Alice's Adventures in Wonderland.md"
+        std::string("Failed to open fixture: ") + fixture
     );
   }
   {

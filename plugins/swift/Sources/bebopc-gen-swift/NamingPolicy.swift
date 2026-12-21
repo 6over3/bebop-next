@@ -9,6 +9,22 @@ enum NamingPolicy {
         escapeKeyword(toCamelCase(name))
     }
 
+    static func viewFieldNames(_ fields: [String]) -> [String] {
+        let reserved: Set<String> = [
+            "encoded", "decoded", "encode", "field", "message", "limits",
+            "_decodeLimits", "_bebopStorage",
+        ]
+        var used = Set(fields).union(reserved)
+        return fields.map { field in
+            guard reserved.contains(field) else { return field }
+            var name = field + "Field"
+            while !used.insert(name).inserted {
+                name += "Field"
+            }
+            return name
+        }
+    }
+
     static func enumCaseName(_ name: String) -> String {
         escapeKeyword(toCamelCase(name))
     }
@@ -49,6 +65,14 @@ enum NamingPolicy {
         result["bebop.Value.Map"] = "Value.Map"
         result["bebop.Object"] = "Object"
         result["bebop.List"] = "List"
+        result["bebop.RecordOffset"] = "RecordOffset"
+        result["bebop.MapEntryOffset"] = "MapEntryOffset"
+        result["bebop.OffsetRun"] = "OffsetRun"
+        result["bebop.RecordOffsets"] = "RecordOffsets"
+        result["bebop.MapOffsets"] = "MapOffsets"
+        result["bebop.IntegerFences"] = "IntegerFences"
+        result["bebop.ViewIndexBlock"] = "ViewIndexBlock"
+        result["bebop.ViewIndex"] = "ViewIndex"
         return result
     }
 

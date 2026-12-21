@@ -218,12 +218,11 @@ void CheckNestedMapIndex() {
     Check(writer.WriteString("last").has_value());
   }
   using Map = std::map<std::uint32_t, std::vector<std::string>>;
-  std::array<std::size_t, 128> words;
-  bebop::IndexBuffer buffer(words);
+  std::array<std::byte, 4096> memory;
+  bebop::MapLookupStorage lookup(memory);
   WithoutAllocations([&] {
-    auto map = bebop::ParseView<Map>(writer.written());
-    Check(map.has_value());
-    auto indexed = map->Index(buffer);
+    auto indexed =
+        bebop::ParseView<Map>(writer.written(), bebop::IndexInput(lookup));
     Check(indexed && indexed->Find(1)->At(1) == "last");
     Check(indexed->Find(2)->At(0) == "first" && !indexed->Find(3));
     std::size_t sum = 0;
@@ -334,35 +333,45 @@ void CheckMaps() {
       Check(value == "value");
     }
     Check(sum == 6);
-    std::array<std::size_t, 128> words;
-    bebop::IndexBuffer buffer(words);
-    bebop::IndexBuffer tiny{std::span(words).first(2)};
-    auto too_small = map->Index(tiny);
-    Check(!too_small &&
-          too_small.error().code == bebop::ErrorCode::kBufferTooSmall);
-    auto indexed = map->Index(buffer);
+    std::array<std::byte, 4096> memory;
+    bebop::MapLookupStorage lookup(memory);
+    auto indexed =
+        bebop::ParseView<Map>(writer.written(), bebop::IndexInput(lookup));
     Check(indexed && indexed->size() == 3);
     Check(indexed->Find(1) == "value" && indexed->Find(3) == "value");
     Check(!indexed->Find(0) && !indexed->Find(4));
   });
+  bebop::MapLookupStorage lookup;
+  const bebop::IndexInput input(lookup);
   for (std::size_t length = 0; length < writer.position(); ++length) {
     Check(!bebop::ParseView<Map>(writer.written().first(length)));
+    auto truncated =
+        bebop::ParseView<Map>(writer.written().first(length), input);
+    Check(!truncated && truncated.error().code == bebop::ErrorCode::kTruncated);
   }
   bebop::Writer duplicates(storage);
   Check(duplicates.Write(std::uint32_t{4}).has_value());
-  for (std::uint32_t key : {3u, 1u, 2u, 1u}) {
+  Check(duplicates.Write(std::uint32_t{3}).has_value());
+  Check(duplicates.WriteString("x").has_value());
+  const auto first_value_end = duplicates.position();
+  for (std::uint32_t key : {1u, 2u, 1u}) {
     Check(duplicates.Write(key).has_value());
     Check(duplicates.WriteString("x").has_value());
   }
-  auto duplicate = bebop::ParseView<Map>(duplicates.written());
+  auto duplicate = bebop::ParseView<Map>(duplicates.written(), input);
   Check(!duplicate &&
         duplicate.error().code == bebop::ErrorCode::kDuplicateMapKey);
+  storage[first_value_end - 1] = std::byte{1};
+  auto invalid = bebop::ParseView<Map>(duplicates.written(), input);
+  Check(!invalid && invalid.error().code == bebop::ErrorCode::kInvalidString);
+  auto limited =
+      bebop::ParseView<Map>(duplicates.written(), input, {.max_elements = 3});
+  Check(!limited && limited.error().code == bebop::ErrorCode::kElementLimit);
 }
 
-void CheckMapScratch() {
+void CheckUnsortedMap() {
   constexpr std::uint32_t count = 1024;
   std::array<std::byte, 4 + count * 8> storage;
-  std::array<std::size_t, count> scratch;
   using Map = std::map<std::uint32_t, std::uint32_t>;
   bebop::Writer writer(storage);
   Check(writer.Write(count).has_value());
@@ -371,11 +380,8 @@ void CheckMapScratch() {
     Check(writer.Write(index * 2).has_value());
   }
   WithoutAllocations([&] {
-    auto small = bebop::ParseView<Map>(writer.written());
-    Check(!small && small.error().code == bebop::ErrorCode::kScratchTooSmall);
-    auto map = bebop::ParseView<Map>(writer.written(), {}, scratch);
+    auto map = bebop::ParseView<Map>(writer.written());
     Check(map && map->Find(count) == count * 2);
-    scratch.fill(0);
     Check(map->Find(1) == 2u);
   });
   bebop::Writer sorted(storage);
@@ -386,15 +392,14 @@ void CheckMapScratch() {
   }
   WithoutAllocations([&] {
     auto map = bebop::ParseView<Map>(
-        sorted.written(), {}, std::span(scratch).first(1));
+        sorted.written());
     Check(map && map->Find(count - 1) == (count - 1) * 3);
   });
 }
 
-void CheckNestedMapScratch() {
+void CheckNestedUnsortedMap() {
   constexpr std::uint32_t count = 300;
   std::array<std::byte, 4 + 2 * (8 + count * 8)> storage;
-  std::array<std::size_t, count> scratch;
   bebop::Writer writer(storage);
   Check(writer.Write(std::uint32_t{2}).has_value());
   for (std::uint32_t outer : {2u, 1u}) {
@@ -407,7 +412,7 @@ void CheckNestedMapScratch() {
   }
   using Map = std::map<std::uint32_t, std::map<std::uint32_t, std::uint32_t>>;
   WithoutAllocations([&] {
-    auto map = bebop::ParseView<Map>(writer.written(), {}, scratch);
+    auto map = bebop::ParseView<Map>(writer.written());
     Check(map && map->Find(1)->Find(count) == count + 1);
   });
 }
@@ -427,9 +432,10 @@ void CheckWideMapKeys() {
     auto map = bebop::ParseView<std::map<bebop::UInt128, std::string>>(
         writer.written());
     Check(map && map->Find(large) == "large" && map->Find(small) == "small");
-    std::array<std::size_t, 128> words;
-    bebop::IndexBuffer buffer(words);
-    auto indexed = map->Index(buffer);
+    std::array<std::byte, 4096> memory;
+    bebop::MapLookupStorage lookup(memory);
+    auto indexed = bebop::ParseView<std::map<bebop::UInt128, std::string>>(
+        writer.written(), bebop::IndexInput(lookup));
     Check(indexed && indexed->Find(large) == "large" &&
           indexed->Find(small) == "small");
   });
@@ -454,6 +460,92 @@ void CheckEmptyAndTrailing() {
     Check(
         !rejected && rejected.error().code == bebop::ErrorCode::kElementLimit);
   });
+}
+
+void CheckFixedSequenceLimitConsistency() {
+  using Matrix = std::array<std::array<std::uint16_t, 3>, 2>;
+  const Matrix matrix{{{1, 2, 3}, {4, 5, 6}}};
+  std::array<std::byte, 64> storage{};
+  bebop::Writer writer(storage);
+  bebop::internal::Traversal base_ctx;
+  Check(bebop::Codec<Matrix>::Encode(writer, matrix, base_ctx).has_value());
+  const auto bytes = writer.written();
+  auto base_view = bebop::ParseView<Matrix>(bytes);
+  Check(base_view.has_value());
+
+  // Matrix: outer array (depth 1, 2 elems) -> 2x inner array (depth 2, 2*3=6 elems)
+  // Total: depth 2, elements 8.
+  auto verify_matrix = [&](bebop::DecodeOptions options,
+                           std::optional<bebop::ErrorCode> expected) {
+    auto check = [&](const auto& result) {
+      if (expected) {
+        Check(!result && result.error().code == *expected);
+      } else {
+        Check(result.has_value());
+      }
+    };
+    {
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<Matrix>::Size(matrix, ctx));
+    }
+    {
+      std::array<std::byte, 64> out{};
+      bebop::Writer w(out);
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<Matrix>::Encode(w, matrix, ctx));
+    }
+    {
+      Matrix decoded{};
+      bebop::Reader r(bytes);
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<Matrix>::Decode(r, decoded, ctx));
+    }
+    check(bebop::ParseView<Matrix>(bytes, options));
+    bebop::IndexBuffer buf({});
+    check(base_view->Index(buf, options));
+  };
+  verify_matrix({.max_depth = 1}, bebop::ErrorCode::kDepthLimit);
+  verify_matrix({.max_depth = 2}, std::nullopt);
+  verify_matrix({.max_elements = 7}, bebop::ErrorCode::kElementLimit);
+  verify_matrix({.max_elements = 8}, std::nullopt);
+
+  // Dynamic vector of zero-length fixed arrays of strings:
+  // outer vector (depth 1, 3 elems) -> inner array<string, 0> (depth 2, 0 elems)
+  using ZeroVec = std::vector<std::array<std::string_view, 0>>;
+  const ZeroVec zeros(3);
+  bebop::Writer zw(storage);
+  bebop::internal::Traversal zctx;
+  Check(bebop::Codec<ZeroVec>::Encode(zw, zeros, zctx).has_value());
+  const auto zbytes = zw.written();
+  auto zview = bebop::ParseView<ZeroVec>(zbytes);
+  Check(zview.has_value());
+  auto verify_zeros = [&](bebop::DecodeOptions options,
+                          std::optional<bebop::ErrorCode> expected) {
+    auto check = [&](const auto& result) {
+      if (expected) {
+        Check(!result && result.error().code == *expected);
+      } else {
+        Check(result.has_value());
+      }
+    };
+    {
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<ZeroVec>::Size(zeros, ctx));
+    }
+    {
+      std::array<std::byte, 64> out{};
+      bebop::Writer w(out);
+      bebop::internal::Traversal ctx(options);
+      check(bebop::Codec<ZeroVec>::Encode(w, zeros, ctx));
+    }
+    check(bebop::ParseView<ZeroVec>(zbytes, options));
+    bebop::IndexBuffer buf({});
+    check(zview->Index(buf, options));
+  };
+  verify_zeros({.max_depth = 1}, bebop::ErrorCode::kDepthLimit);
+  verify_zeros({.max_depth = 2}, std::nullopt);
+  verify_zeros({.max_elements = 2}, bebop::ErrorCode::kElementLimit);
+  verify_zeros({.max_elements = 3}, std::nullopt);
 }
 
 }  // namespace
@@ -509,7 +601,8 @@ int main() {
   CheckSpecialValues();
   CheckEmptyAndTrailing();
   CheckMaps();
-  CheckMapScratch();
-  CheckNestedMapScratch();
+  CheckUnsortedMap();
+  CheckNestedUnsortedMap();
   CheckWideMapKeys();
+  CheckFixedSequenceLimitConsistency();
 }

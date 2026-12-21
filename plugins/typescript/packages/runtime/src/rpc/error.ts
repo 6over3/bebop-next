@@ -1,5 +1,6 @@
 import type { RpcError as WireRpcError, StatusCode } from "../rpc.bb.js";
 import { StatusCode as Codes } from "../rpc.bb.js";
+import type { BebopInput } from "../codec.js";
 
 export type RpcMetadata = ReadonlyMap<string, string>;
 
@@ -27,7 +28,7 @@ export class BebopRpcError extends Error {
     this.metadata = metadata;
   }
 
-  toWire(): WireRpcError {
+  toWire(): BebopInput<WireRpcError> {
     return {
       code: this.code,
       ...(this.detail.length === 0 ? {} : { detail: this.detail }),

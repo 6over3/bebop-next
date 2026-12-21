@@ -1252,12 +1252,16 @@ static bebop_decorator_arg_t* bebop__parse_decorator_args(bebop_parser_t* p, uin
   return args;
 }
 
-static bebop_decorator_t* bebop__parse_decorators(bebop_parser_t* p)
+static bebop_decorator_t* bebop__parse_decorators(bebop_parser_t* p, bebop_str_t* documentation)
 {
+  *documentation = BEBOP_STR_NULL;
   bebop_decorator_t* head = NULL;
   bebop_decorator_t** tail = &head;
 
   while (BEBOP_PARSE_CHECK(p, BEBOP_TOKEN_AT)) {
+    if (bebop_str_is_null(*documentation)) {
+      *documentation = bebop__parse_extract_doc(p, &BEBOP_PARSE_CURRENT(p)->leading);
+    }
     const bebop_token_t* at = BEBOP_PARSE_ADVANCE(p);
     if (!BEBOP_PARSE_CONSUME_NAME(p, "Expected decorator name")) {
       while (!BEBOP_PARSE_AT_END(p) && !BEBOP_PARSE_CHECK(p, BEBOP_TOKEN_AT)
@@ -1347,6 +1351,9 @@ static bebop_decorator_t* bebop__parse_decorators(bebop_parser_t* p)
     tail = &dec->next;
   }
 
+  if (bebop_str_is_null(*documentation)) {
+    *documentation = bebop__parse_extract_doc(p, &BEBOP_PARSE_CURRENT(p)->leading);
+  }
   return head;
 }
 
@@ -1945,7 +1952,8 @@ static bebop_enum_member_t* bebop__parse_enum_member_inline(
     bebop_parser_t* p, bebop_def_t* enum_def, uint32_t* count, uint32_t* capacity
 )
 {
-  bebop_decorator_t* decorators = bebop__parse_decorators(p);
+  bebop_str_t doc;
+  bebop_decorator_t* decorators = bebop__parse_decorators(p, &doc);
 
   if (!BEBOP_PARSE_CONSUME_NAME(p, "Expected enum member name")) {
     return NULL;
@@ -1955,7 +1963,6 @@ static bebop_enum_member_t* bebop__parse_enum_member_inline(
   bebop__check_reserved_name(p, name, name->lexeme);
   bebop_sema_check_duplicate_name(p->sema, name->lexeme, name->span);
 
-  const bebop_str_t doc = bebop__parse_extract_doc(p, &name->leading);
   const bebop_span_t name_span = name->span;
 
   if (!BEBOP_PARSE_CONSUME_AFTER(p, BEBOP_TOKEN_EQUALS, "Expected '=' after enum member name")) {
@@ -2016,7 +2023,8 @@ static bebop_field_t* bebop__parse_field_inline(
     bebop_parser_t* p, bebop_def_t* parent, bebop__field_state_t* fields, const bool is_message
 )
 {
-  bebop_decorator_t* decorators = bebop__parse_decorators(p);
+  bebop_str_t doc;
+  bebop_decorator_t* decorators = bebop__parse_decorators(p, &doc);
   const bebop_token_t* first_tok =
       decorators ? &(bebop_token_t) {.span = decorators->span} : BEBOP_PARSE_CURRENT(p);
 
@@ -2081,10 +2089,6 @@ static bebop_field_t* bebop__parse_field_inline(
   bebop__check_reserved_name(p, name, name->lexeme);
   bebop_sema_check_duplicate_name(p->sema, name->lexeme, name->span);
 
-  // Without decorators first_tok IS name; with them it is a span-only
-  // temporary whose leading trivia is empty. Either way the doc lives on name.
-  const bebop_str_t doc = bebop__parse_extract_doc(p, &name->leading);
-
   if (!BEBOP_PARSE_CONSUME_AFTER(p, BEBOP_TOKEN_SEMICOLON, "Expected ';' after field")) {
     return NULL;
   }
@@ -2116,7 +2120,8 @@ static bebop_method_t* bebop__parse_method_inline(
     bebop_parser_t* p, bebop_def_t* service_def, uint32_t* count, uint32_t* capacity
 )
 {
-  bebop_decorator_t* decorators = bebop__parse_decorators(p);
+  bebop_str_t doc;
+  bebop_decorator_t* decorators = bebop__parse_decorators(p, &doc);
   if (!BEBOP_PARSE_CONSUME_NAME(p, "Expected method name")) {
     return NULL;
   }
@@ -2124,8 +2129,6 @@ static bebop_method_t* bebop__parse_method_inline(
 
   bebop__check_reserved_name(p, name, name->lexeme);
   bebop_sema_check_duplicate_name(p->sema, name->lexeme, name->span);
-
-  const bebop_str_t doc = bebop__parse_extract_doc(p, &name->leading);
 
   if (!BEBOP_PARSE_CONSUME_AFTER(p, BEBOP_TOKEN_LPAREN, "Expected '(' after method name")) {
     return NULL;
@@ -2903,11 +2906,8 @@ static void bebop__parse_file(bebop_parser_t* p)
       }
 
       case PARSE_STATE_DEFINITION: {
-        bebop_str_t documentation = bebop__parse_extract_doc(p, &BEBOP_PARSE_CURRENT(p)->leading);
-        bebop_decorator_t* decorators = bebop__parse_decorators(p);
-        if (bebop_str_is_null(documentation)) {
-          documentation = bebop__parse_extract_doc(p, &BEBOP_PARSE_CURRENT(p)->leading);
-        }
+        bebop_str_t documentation;
+        bebop_decorator_t* decorators = bebop__parse_decorators(p, &documentation);
         bool is_nested = frame->nested_parent != NULL;
 
         bebop_visibility_t visibility = BEBOP_VIS_DEFAULT;
@@ -3425,7 +3425,8 @@ static void bebop__parse_file(bebop_parser_t* p)
       }
 
       case PARSE_STATE_UNION_BRANCH: {
-        bebop_decorator_t* branch_decorators = bebop__parse_decorators(p);
+        bebop_str_t branch_doc;
+        bebop_decorator_t* branch_decorators = bebop__parse_decorators(p, &branch_doc);
         const bebop_token_t* first_tok = branch_decorators
             ? &(bebop_token_t) {.span = branch_decorators->span}
             : BEBOP_PARSE_CURRENT(p);
@@ -3524,7 +3525,6 @@ static void bebop__parse_file(bebop_parser_t* p)
           break;
         }
 
-        bebop_str_t branch_doc = bebop__parse_extract_doc(p, &first_tok->leading);
         bebop_def_t* branch_def = NULL;
         bebop_type_t* type_ref = NULL;
 

@@ -53,10 +53,6 @@ void ApplyOption(
     options.emit_view = ParseBoolean(key, value);
     return;
   }
-  if (key == "emit_pmr") {
-    options.emit_pmr = ParseBoolean(key, value);
-    return;
-  }
   if (key == "emit_reflection") {
     options.emit_reflection = ParseBoolean(key, value);
     return;

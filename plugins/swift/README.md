@@ -46,6 +46,21 @@ bebopc build schema.bop --plugin=swift=/path/to/bebopc-gen-swift --swift_out=./g
 
 Add `SwiftBebop` as a dependency in your project's `Package.swift` to use the generated types at runtime.
 
+```swift
+let manifest = try AssetManifest.View(payload, mapLookup: .hash)
+let row = try manifest.byPath?["trees/oak.mesh"]
+```
+
+Pass `index: BebopViewIndexInput(indexBytes)` when you have a sidecar. Hash lookup
+prepares all maps when the view opens.
+
+```swift
+let path = "trees/oak.mesh"
+let value = decoded.byPath?[BebopStringKey(path)]
+```
+
+Bebop compares string map keys by their UTF-8 bytes.
+
 ### Generator Options
 
 | Option       | Values                          | Default  |

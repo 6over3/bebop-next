@@ -1,19 +1,18 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <memory>
 #include <new>
 #include <source_location>
 #include <span>
 #include <type_traits>
 #include <vector>
 
+#include "arena_fixture.h"
 #include "recursive.bb.hpp"
 
 namespace {
 
 std::size_t allocations = 0;
-std::size_t live_allocations = 0;
 
 void Check(bool condition,
     std::source_location location = std::source_location::current()) {
@@ -27,9 +26,8 @@ void Check(bool condition,
 using recursion::Node;
 using recursion::NodeRef;
 
-static_assert(std::is_same_v<decltype(Node::next), std::unique_ptr<Node>>);
-static_assert(
-    std::is_same_v<decltype(Node::pair), std::unique_ptr<std::array<Node, 2>>>);
+static_assert(std::is_same_v<decltype(Node::next), const Node*>);
+static_assert(std::is_same_v<decltype(Node::pair), const std::array<Node, 2>*>);
 static_assert(std::is_same_v<decltype(NodeRef::next), const NodeRef*>);
 static_assert(std::is_aggregate_v<NodeRef>);
 
@@ -40,23 +38,16 @@ Node Leaf(std::uint32_t value) {
 }
 
 void CheckCollections() {
+  ArenaFixture decoded_storage;
   Node root = Leaf(1);
-  root.next = std::make_unique<Node>(Leaf(2));
-  root.children.emplace();
-  root.children->push_back(Leaf(3));
-  root.children->push_back(Leaf(4));
-  root.branches.emplace();
-  root.branches->emplace("branch", Leaf(5));
-  root.sorted.emplace();
-  root.sorted->emplace(9, Leaf(6));
-  root.sorted->emplace(2, Leaf(7));
-  root.lookup.emplace();
-  root.lookup->emplace(8, Leaf(8));
-  root.layers.emplace(1);
-  (*root.layers)[0].push_back(Leaf(9));
-  root.pair = std::make_unique<std::array<Node, 2>>();
-  (*root.pair)[0].value = 10;
-  (*root.pair)[1].value = 11;
+  root.next = decoded_storage.Make(Leaf(2));
+  root.children = decoded_storage.MakeArray<Node>({Leaf(3), Leaf(4)});
+  decoded_storage.SetMap(root.branches, {{"branch", Leaf(5)}});
+  decoded_storage.SetMap(root.sorted, {{9, Leaf(6)}, {2, Leaf(7)}});
+  decoded_storage.SetMap(root.lookup, {{8, Leaf(8)}});
+  root.layers = decoded_storage.MakeArray<bebop::Array<Node>>(
+      {decoded_storage.MakeArray<Node>({Leaf(9)})});
+  root.pair = decoded_storage.Make(std::array{Leaf(10), Leaf(11)});
 
   std::array<std::byte, 2048> buffer;
   const auto before = allocations;
@@ -66,14 +57,15 @@ void CheckCollections() {
   Check(written && *written == *size);
   Check(allocations == before);
   auto bytes = std::span(buffer).first(*written);
-  auto decoded = bebop::Decode<Node>(bytes);
+  auto decoded = bebop::Decode<Node>(bytes, decoded_storage.arena);
   Check(decoded.has_value());
+  Check(allocations == before);
   Check(decoded->value == 1u && decoded->next->value == 2u);
   Check(decoded->children->size() == 2 && (*decoded->children)[1].value == 4u);
-  Check(decoded->branches->at("branch").value == 5u);
-  Check(
-      decoded->sorted->at(9).value == 6u && decoded->sorted->at(2).value == 7u);
-  Check(decoded->lookup->at(8).value == 8u);
+  Check(Lookup(*decoded->branches, "branch").value == 5u);
+  Check(Lookup(*decoded->sorted, 9u).value == 6u &&
+        Lookup(*decoded->sorted, 2u).value == 7u);
+  Check(Lookup(*decoded->lookup, 8u).value == 8u);
   Check((*decoded->layers)[0][0].value == 9u);
   Check((*decoded->pair)[0].value == 10u && (*decoded->pair)[1].value == 11u);
   const auto view_allocations = allocations;
@@ -103,6 +95,14 @@ void CheckCollections() {
   Check(cached->pair()->At(1)->value() == 11u);
   Check(allocations == view_allocations);
 
+  std::array<std::byte, 8192> lookup_memory;
+  bebop::MapLookupStorage lookup(lookup_memory);
+  auto prepared = recursion::NodeView::Parse(bytes, bebop::IndexInput(lookup));
+  Check(prepared && prepared->branches()->Find("branch")->value() == 5u);
+  Check(prepared->lookup()->Find(8)->value() == 8u);
+  Check(prepared->pair()->At(1)->value() == 11u);
+  Check(allocations == view_allocations);
+
   const std::array<Node, 2> pair{Leaf(12), Leaf(13)};
   const NodeRef tail{.value = 15};
   const NodeRef reference{.value = 14,
@@ -113,28 +113,24 @@ void CheckCollections() {
   auto reference_written = bebop::EncodeTo(reference, buffer);
   Check(reference_written && reference_size &&
         *reference_written == *reference_size);
-  auto reference_decoded =
-      bebop::Decode<Node>(std::span(buffer).first(*reference_written));
+  auto reference_decoded = bebop::Decode<Node>(
+      std::span(buffer).first(*reference_written), decoded_storage.arena);
   Check(reference_decoded && reference_decoded->value == 14u);
   Check(reference_decoded->next->value == 15u);
   Check((*reference_decoded->children)[0].value == 3u);
   Check((*reference_decoded->pair)[1].value == 13u);
 }
 
-void DestroyChain(Node& root) {
-  while (root.next) {
-    auto child = std::move(root.next);
-    root.next = std::move(child->next);
-  }
-}
-
 void CheckDeepChain() {
   constexpr std::size_t count = 10000;
+  ArenaFixture decoded_storage(count * sizeof(Node));
+  ArenaFixture source_storage(count * sizeof(Node));
   Node root = Leaf(0);
   Node* tail = &root;
   for (std::uint32_t index = 1; index < count; ++index) {
-    tail->next = std::make_unique<Node>(Leaf(index));
-    tail = tail->next.get();
+    auto* next = source_storage.Make(Leaf(index));
+    tail->next = next;
+    tail = next;
   }
   std::vector<std::byte> scratch(count * 512);
   const bebop::DecodeOptions options{
@@ -145,13 +141,14 @@ void CheckDeepChain() {
   auto written = bebop::EncodeTo(root, bytes, options);
   Check(size && written && *size == *written);
   Check(allocations == before);
-  auto decoded = bebop::Decode<Node>(std::span(bytes).first(*written), options);
+  auto decoded = bebop::Decode<Node>(
+      std::span(bytes).first(*written), decoded_storage.arena, options);
   Check(decoded.has_value());
   const Node* node = &*decoded;
   std::size_t index = 0;
   while (node != nullptr) {
     Check(node->value == index++);
-    node = node->next.get();
+    node = node->next;
   }
   Check(index == count);
   const auto view_allocations = allocations;
@@ -186,42 +183,66 @@ void CheckDeepChain() {
       static_cast<std::size_t>(leaf.encoded().data() - bytes.data()) +
       leaf.encoded().size() - 1;
   bytes[footer] = std::byte{255};
-  const auto live_before_failure = live_allocations;
-  auto failed = bebop::Decode<Node>(std::span(bytes).first(*written), options);
-  Check(!failed && live_allocations == live_before_failure);
+  decoded_storage.arena.Reset();
+  const auto before_failure = allocations;
+  auto failed = bebop::Decode<Node>(
+      std::span(bytes).first(*written), decoded_storage.arena, options);
+  Check(!failed && allocations == before_failure);
+  Check(decoded_storage.arena.used() == 0);
 }
 
 void CheckDefaultDepth() {
+  ArenaFixture source_storage;
   Node root = Leaf(0);
   Node* tail = &root;
   for (std::uint32_t index = 1; index < 64; ++index) {
-    tail->next = std::make_unique<Node>(Leaf(index));
-    tail = tail->next.get();
+    auto* next = source_storage.Make(Leaf(index));
+    tail->next = next;
+    tail = next;
   }
   auto size = bebop::EncodedSize(root);
   Check(size.has_value());
-  tail->next = std::make_unique<Node>(Leaf(64));
+  tail->next = source_storage.Make(Leaf(64));
   auto limited = bebop::EncodedSize(root);
   Check(!limited && limited.error().code == bebop::ErrorCode::kDepthLimit);
-  DestroyChain(root);
+
+  std::array<std::byte, 2048> bytes;
+  std::array<std::byte, 8192> index;
+  std::array<std::byte, 65536> workspace;
+  const auto written = bebop::EncodeTo(root, bytes, bebop::IndexOutput(index),
+      {.max_depth = 65, .traversal_scratch = workspace});
+  Check(written.has_value());
+  const auto packet = std::span(bytes).first(written->payload);
+  const auto input = bebop::IndexInput(std::span(index).first(written->index),
+      bebop::ViewIndexValidation::kTrusted);
+  Check(recursion::NodeView::Parse(packet, input).has_value());
+  const auto checked = recursion::NodeView::Parse(
+      packet, input, {.traversal_scratch = workspace});
+  Check(!checked && checked.error().code == bebop::ErrorCode::kDepthLimit);
 }
 
 void CheckFailures() {
+  ArenaFixture decoded_storage;
   Node root = Leaf(1);
-  root.next = std::make_unique<Node>(Leaf(2));
-  root.next->next = std::make_unique<Node>(Leaf(3));
+  auto child = Leaf(2);
+  const auto grandchild = Leaf(3);
+  child.next = &grandchild;
+  root.next = &child;
   auto bytes = bebop::Encode(root);
   Check(bytes.has_value());
   for (std::size_t length = 0; length < bytes->size(); ++length) {
-    Check(!bebop::Decode<Node>(std::span(*bytes).first(length)));
+    Check(!bebop::Decode<Node>(
+        std::span(*bytes).first(length), decoded_storage.arena));
     Check(!recursion::NodeView::Parse(std::span(*bytes).first(length)));
   }
-  auto limited = bebop::Decode<Node>(*bytes, {.max_depth = 2});
+  auto limited =
+      bebop::Decode<Node>(*bytes, decoded_storage.arena, {.max_depth = 2});
   Check(!limited && limited.error().code == bebop::ErrorCode::kDepthLimit);
   auto small = bebop::EncodedSize(root, {.max_depth = 2});
   Check(!small && small.error().code == bebop::ErrorCode::kDepthLimit);
   std::array<std::byte, 4> scratch;
-  auto exhausted = bebop::Decode<Node>(*bytes, {.traversal_scratch = scratch});
+  auto exhausted = bebop::Decode<Node>(
+      *bytes, decoded_storage.arena, {.traversal_scratch = scratch});
   Check(!exhausted &&
         exhausted.error().code == bebop::ErrorCode::kScratchTooSmall);
   const auto view_allocations = allocations;
@@ -240,21 +261,23 @@ void CheckFailures() {
   Check(!cyclic && cyclic.error().code == bebop::ErrorCode::kDepthLimit);
 }
 
-Node MakeChain(std::uint32_t count) {
+Node MakeChain(std::uint32_t count, ArenaFixture& source_storage) {
   Node root = Leaf(0);
   Node* tail = &root;
   for (std::uint32_t index = 1; index < count; ++index) {
-    tail->next = std::make_unique<Node>(Leaf(index));
-    tail = tail->next.get();
+    auto* next = source_storage.Make(Leaf(index));
+    tail->next = next;
+    tail = next;
   }
   return root;
 }
 
 void CheckNestedFailureCleanup() {
+  ArenaFixture decoded_storage;
   Node root;
-  root.sorted.emplace();
-  root.sorted->emplace(1, MakeChain(24));
-  root.sorted->emplace(2, MakeChain(24));
+  decoded_storage.SetMap(root.sorted,
+      {{1, MakeChain(24, decoded_storage)},
+          {2, MakeChain(24, decoded_storage)}});
   auto bytes = bebop::Encode(root);
   Check(bytes.has_value());
   auto view = recursion::NodeView::Parse(*bytes);
@@ -267,41 +290,19 @@ void CheckNestedFailureCleanup() {
       static_cast<std::size_t>(leaf->encoded().data() - bytes->data()) +
       leaf->encoded().size() - 1;
   (*bytes)[footer] = std::byte{255};
-  const auto before = live_allocations;
-  auto failed = bebop::Decode<Node>(*bytes);
+  const auto before = decoded_storage.arena.used();
+  auto failed = bebop::Decode<Node>(*bytes, decoded_storage.arena);
   Check(!failed);
-  Check(live_allocations == before);
-}
-
-void CheckDuplicateMapKeys() {
-  auto leaf = bebop::Encode(Leaf(7));
-  Check(leaf.has_value());
-  std::array<std::byte, 256> storage;
-  bebop::Writer writer(storage);
-  Check(writer.Write(std::uint32_t{0}).has_value());
-  Check(writer.Write(std::uint32_t{2}).has_value());
-  for (unsigned index = 0; index < 2; ++index) {
-    Check(writer.Write(std::uint32_t{1}).has_value());
-    Check(writer.WriteBytes(*leaf).has_value());
-  }
-  const std::array<std::uint8_t, 1> tags{6};
-  const std::array<std::uint32_t, 1> offsets{0};
-  Check(bebop::FinishMessage(writer, 0, tags, offsets).has_value());
-  auto duplicate = bebop::Decode<Node>(writer.written());
-  Check(!duplicate &&
-        duplicate.error().code == bebop::ErrorCode::kDuplicateMapKey);
-  const auto view_allocations = allocations;
-  auto duplicate_view = recursion::NodeView::Parse(writer.written());
-  Check(!duplicate_view &&
-        duplicate_view.error().code == bebop::ErrorCode::kDuplicateMapKey);
-  Check(allocations == view_allocations);
+  Check(decoded_storage.arena.used() == before);
 }
 
 void CheckNestedTraversal() {
+  ArenaFixture decoded_storage;
   recursion::Link link;
   link.value = 19;
-  link.next = std::make_unique<recursion::Link>();
-  link.next->value = 23;
+  recursion::Link tail;
+  tail.value = 23;
+  link.next = &tail;
   recursion::Envelope envelope;
   envelope.container = recursion::Container({.link = std::move(link)});
   std::array<std::byte, 4096> scratch;
@@ -313,7 +314,7 @@ void CheckNestedTraversal() {
   Check(size && written && *size == *written);
   Check(allocations == before);
   auto decoded = bebop::Decode<recursion::Envelope>(
-      std::span(storage).first(*written), options);
+      std::span(storage).first(*written), decoded_storage.arena, options);
   Check(decoded && decoded->container);
   Check(decoded->container->link().value == 19u);
   Check(decoded->container->link().next->value == 23u);
@@ -326,17 +327,12 @@ void CheckNestedTraversal() {
 
 std::span<const std::byte> WriteMapNode(bebop::Writer& writer,
     std::span<const std::byte> child,
-    std::uint32_t count,
-    bool duplicate = false) {
+    std::uint32_t count) {
   const std::size_t start = writer.position();
   Check(writer.Write(std::uint32_t{0}).has_value());
   Check(writer.Write(count).has_value());
   for (std::uint32_t key = count; key != 0; --key) {
-    if (duplicate && key == 1) {
-      Check(writer.Write(count).has_value());
-    } else {
-      Check(writer.Write(key).has_value());
-    }
+    Check(writer.Write(key).has_value());
     Check(writer.WriteBytes(child).has_value());
   }
   const std::array<std::uint8_t, 1> tags{6};
@@ -345,11 +341,10 @@ std::span<const std::byte> WriteMapNode(bebop::Writer& writer,
   return writer.written().subspan(start);
 }
 
-void CheckViewMapWorkspace() {
+void CheckUnsortedRecursiveMap() {
   auto leaf = bebop::Encode(Leaf(7));
   Check(leaf.has_value());
   constexpr std::uint32_t count = 300;
-  std::array<std::size_t, count> scratch;
   std::array<std::byte, 8192> inner_storage;
   bebop::Writer inner_writer(inner_storage);
   const auto inner = WriteMapNode(inner_writer, *leaf, count);
@@ -357,9 +352,7 @@ void CheckViewMapWorkspace() {
   bebop::Writer outer_writer(outer_storage);
   const auto outer = WriteMapNode(outer_writer, inner, 2);
   const auto before = allocations;
-  auto missing = recursion::NodeView::Parse(outer);
-  Check(!missing && missing.error().code == bebop::ErrorCode::kScratchTooSmall);
-  auto view = recursion::NodeView::Parse(outer, {}, scratch);
+  auto view = recursion::NodeView::Parse(outer);
   Check(view.has_value());
   auto child = view->lookup()->Find(2);
   Check(child && child->lookup()->size() == count);
@@ -367,12 +360,6 @@ void CheckViewMapWorkspace() {
   Check(child->lookup()->Find(count)->value() == 7u);
   Check(allocations == before);
 
-  bebop::Writer duplicate_writer(inner_storage);
-  const auto duplicate = WriteMapNode(duplicate_writer, *leaf, count, true);
-  auto rejected = recursion::NodeView::Parse(duplicate, {}, scratch);
-  Check(
-      !rejected && rejected.error().code == bebop::ErrorCode::kDuplicateMapKey);
-  Check(allocations == before);
 }
 
 recursion::Expression Number(std::int32_t value) {
@@ -381,15 +368,16 @@ recursion::Expression Number(std::int32_t value) {
 }
 
 void CheckRecursiveUnion() {
+  ArenaFixture decoded_storage;
   using Expression = recursion::Expression;
   Expression::Wrapped wrapped;
-  wrapped.entry = std::make_unique<recursion::ExpressionWrapper>(
-      recursion::ExpressionWrapper::Fields{.expression = Number(19)});
+  const recursion::ExpressionWrapper entry({.expression = Number(19)});
+  wrapped.entry = &entry;
   Expression::List list;
-  list.items.emplace();
-  list.items->push_back(Number(7));
-  list.items->push_back(Expression::FromWrapped(std::move(wrapped)));
-  list.next = std::make_unique<Expression>(Number(11));
+  const std::array items{Number(7), Expression::FromWrapped(wrapped)};
+  list.items = bebop::Array<Expression>(items);
+  const auto next = Number(11);
+  list.next = &next;
   auto value = Expression::FromList(std::move(list));
   std::array<std::byte, 4096> storage;
   const auto before = allocations;
@@ -406,7 +394,7 @@ void CheckRecursiveUnion() {
   Check(std::get<0>(wrapper_view->expression().value()).value() == 19);
   Check(std::get<0>(list_view.next()->value()).value() == 11);
   Check(allocations == before);
-  auto decoded = bebop::Decode<Expression>(bytes);
+  auto decoded = bebop::Decode<Expression>(bytes, decoded_storage.arena);
   Check(decoded.has_value());
   const auto& decoded_list = std::get<1>(decoded->value);
   Check(std::get<0>((*decoded_list.items)[0].value).value() == 7);
@@ -414,7 +402,8 @@ void CheckRecursiveUnion() {
   Check(std::get<0>(decoded_wrapped.entry->expression().value).value() == 19);
   Check(std::get<0>(decoded_list.next->value).value() == 11);
   for (std::size_t length = 0; length < bytes.size(); ++length) {
-    Check(!bebop::Decode<Expression>(bytes.first(length)));
+    Check(
+        !bebop::Decode<Expression>(bytes.first(length), decoded_storage.arena));
     Check(!recursion::ExpressionView::Parse(bytes.first(length)));
   }
 
@@ -425,8 +414,8 @@ void CheckRecursiveUnion() {
           .next = &reference_tail});
   auto reference_written = bebop::EncodeTo(reference, storage);
   Check(reference_written.has_value());
-  auto reference_decoded =
-      bebop::Decode<Expression>(std::span(storage).first(*reference_written));
+  auto reference_decoded = bebop::Decode<Expression>(
+      std::span(storage).first(*reference_written), decoded_storage.arena);
   Check(reference_decoded.has_value());
   Check(
       std::get<0>(std::get<1>(reference_decoded->value).next->value).value() ==
@@ -436,10 +425,12 @@ void CheckRecursiveUnion() {
 void CheckDeepUnion() {
   using Expression = recursion::Expression;
   constexpr std::size_t count = 1000;
+  ArenaFixture decoded_storage(count * sizeof(Expression));
+  ArenaFixture source_storage(count * sizeof(Expression));
   auto value = Number(97);
   for (std::size_t index = 0; index < count; ++index) {
     Expression::List list;
-    list.next = std::make_unique<Expression>(std::move(value));
+    list.next = source_storage.Make(value);
     value = Expression::FromList(std::move(list));
   }
   std::vector<std::byte> scratch(count * 1024);
@@ -472,35 +463,41 @@ void CheckDeepUnion() {
   Check(depth == count);
   Check(std::get<0>(view->value()).value() == 97);
   Check(allocations == before);
-  auto decoded = bebop::Decode<Expression>(bytes, options);
+  auto decoded =
+      bebop::Decode<Expression>(bytes, decoded_storage.arena, options);
   Check(decoded.has_value());
   const Expression* current = &*decoded;
   depth = 0;
   while (const auto* list = std::get_if<1>(&current->value)) {
-    current = list->next.get();
+    current = list->next;
     ++depth;
   }
   Check(depth == count && std::get<0>(current->value).value() == 97);
+  Check(allocations == before);
+  decoded_storage.arena.Reset();
   auto limited = recursion::ExpressionView::Parse(bytes, {.max_depth = 20});
   Check(!limited && limited.error().code == bebop::ErrorCode::kDepthLimit);
-  auto limited_decode = bebop::Decode<Expression>(bytes, {.max_depth = 20});
+  auto limited_decode = bebop::Decode<Expression>(
+      bytes, decoded_storage.arena, {.max_depth = 20});
   Check(!limited_decode &&
         limited_decode.error().code == bebop::ErrorCode::kDepthLimit);
-  const auto teardown_allocations = allocations;
-  decoded = std::unexpected(bebop::Error{});
-  Check(allocations == teardown_allocations);
+  Check(decoded_storage.arena.used() == 0);
+  Check(allocations == before);
 }
 
 void CheckRecursiveUnionUnknown() {
+  ArenaFixture decoded_storage;
   using Expression = recursion::Expression;
-  Expression unknown(Expression::Variant(std::in_place_index<3>,
-      bebop::UnknownUnion{250, {std::byte{4}, std::byte{255}}}));
+  const std::array raw{std::byte{4}, std::byte{255}};
+  Expression unknown(Expression::Variant(
+      std::in_place_index<3>, bebop::UnknownUnion{250, raw}));
   auto bytes = bebop::Encode(unknown);
   Check(bytes.has_value());
-  auto decoded = bebop::Decode<Expression>(*bytes);
+  auto decoded = bebop::Decode<Expression>(*bytes, decoded_storage.arena);
   Check(decoded && !decoded->kind());
-  Check(std::get<3>(decoded->value).payload ==
-        std::get<3>(unknown.value).payload);
+  const auto& preserved = std::get<3>(decoded->value);
+  Check(preserved == std::get<3>(unknown.value));
+  Check(preserved.payload.data() == bytes->data() + 5);
   auto view = recursion::ExpressionView::Parse(*bytes);
   Check(view && !view->kind());
   Check(std::get<3>(view->value()).payload.size() == 2);
@@ -517,7 +514,7 @@ void CheckRecursiveUnionUnknown() {
   }
   (*bytes)[4] = std::byte{0};
   auto rejected_view = recursion::ExpressionView::Parse(*bytes);
-  auto rejected = bebop::Decode<Expression>(*bytes);
+  auto rejected = bebop::Decode<Expression>(*bytes, decoded_storage.arena);
   Check(!rejected_view &&
         rejected_view.error().code == bebop::ErrorCode::kInvalidUnion);
   Check(!rejected && rejected.error().code == bebop::ErrorCode::kInvalidUnion);
@@ -532,11 +529,64 @@ void CheckRecursiveUnionUnknown() {
       std::byte{0},
       std::byte{255}};
   auto trailing_view = recursion::ExpressionView::Parse(trailing);
-  auto trailing_decode = bebop::Decode<Expression>(trailing);
+  auto trailing_decode =
+      bebop::Decode<Expression>(trailing, decoded_storage.arena);
   Check(!trailing_view &&
         trailing_view.error().code == bebop::ErrorCode::kTrailingData);
   Check(!trailing_decode &&
         trailing_decode.error().code == bebop::ErrorCode::kTrailingData);
+}
+
+void CheckStlRecursiveMaps() {
+  ArenaFixture fixture;
+  std::map<std::uint32_t, Node> ordered;
+  Node first = Leaf(10);
+  first.next = fixture.Make(Leaf(11));
+  Node second = Leaf(20);
+  second.next = fixture.Make(Leaf(21));
+  ordered.emplace(2u, second);
+  ordered.emplace(1u, first);
+
+  bebop::internal::Traversal size_ctx;
+  auto ordered_size = bebop::internal::TraverseSize(ordered, size_ctx);
+  Check(ordered_size.has_value());
+  std::array<std::byte, 512> storage;
+  bebop::Writer writer(storage);
+  bebop::internal::Traversal encode_ctx;
+  Check(bebop::internal::TraverseEncode(writer, ordered, encode_ctx).has_value());
+  Check(writer.position() == *ordered_size);
+
+  bebop::Reader reader(writer.written());
+  bebop::internal::Traversal decode_ctx({}, &fixture.arena);
+  bebop::Map<std::uint32_t, Node, bebop::MapOrder::kSorted> decoded;
+  Check(bebop::internal::TraverseDecode(reader, decoded, decode_ctx).has_value());
+  Check(reader.remaining() == 0 && decoded.size() == 2);
+  Check(Lookup(decoded, 1u).value == 10u &&
+        Lookup(decoded, 1u).next->value == 11u);
+  Check(Lookup(decoded, 2u).value == 20u &&
+        Lookup(decoded, 2u).next->value == 21u);
+
+  std::unordered_map<std::string_view, Node> hashed;
+  hashed.emplace("first", first);
+  hashed.emplace("second", second);
+  bebop::internal::Traversal hash_size_ctx;
+  auto hashed_size = bebop::internal::TraverseSize(hashed, hash_size_ctx);
+  Check(hashed_size.has_value());
+  bebop::Writer hash_writer(storage);
+  bebop::internal::Traversal hash_encode_ctx;
+  Check(bebop::internal::TraverseEncode(hash_writer, hashed, hash_encode_ctx)
+            .has_value());
+  Check(hash_writer.position() == *hashed_size);
+
+  bebop::Reader hash_reader(hash_writer.written());
+  bebop::internal::Traversal hash_decode_ctx({}, &fixture.arena);
+  bebop::Map<std::string_view, Node> decoded_hash;
+  Check(bebop::internal::TraverseDecode(
+            hash_reader, decoded_hash, hash_decode_ctx)
+            .has_value());
+  Check(hash_reader.remaining() == 0 && decoded_hash.size() == 2);
+  Check(Lookup(decoded_hash, "first").next->value == 11u);
+  Check(Lookup(decoded_hash, "second").next->value == 21u);
 }
 
 }  // namespace
@@ -555,7 +605,6 @@ void* operator new(std::size_t size) {
   if (pointer == nullptr) {
     std::abort();
   }
-  ++live_allocations;
   return pointer;
 }
 
@@ -564,16 +613,10 @@ void* operator new[](std::size_t size) {
 }
 
 void operator delete(void* pointer) noexcept {
-  if (pointer != nullptr) {
-    --live_allocations;
-  }
   std::free(pointer);
 }
 
 void operator delete[](void* pointer) noexcept {
-  if (pointer != nullptr) {
-    --live_allocations;
-  }
   std::free(pointer);
 }
 
@@ -595,10 +638,10 @@ int main() {
   CheckDefaultDepth();
   CheckFailures();
   CheckNestedFailureCleanup();
-  CheckDuplicateMapKeys();
   CheckNestedTraversal();
-  CheckViewMapWorkspace();
+  CheckUnsortedRecursiveMap();
   CheckRecursiveUnion();
   CheckDeepUnion();
   CheckRecursiveUnionUnknown();
+  CheckStlRecursiveMaps();
 }

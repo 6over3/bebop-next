@@ -9,7 +9,7 @@ set(header "${CMAKE_CURRENT_BINARY_DIR}/package.bb.hpp")
 add_custom_command(
     OUTPUT "${header}"
     COMMAND "${BEBOPC_EXECUTABLE}" build "${CMAKE_CURRENT_SOURCE_DIR}/package.bop"
-        "--cpp_out=${CMAKE_CURRENT_BINARY_DIR}" -D emit_pmr=true --quiet
+        "--cpp_out=${CMAKE_CURRENT_BINARY_DIR}" --quiet
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/package.bop"
     VERBATIM
 )

@@ -11,7 +11,7 @@ From the repository root:
 
 ```sh
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release
-cmake --build build/cmake --target bebopc bebopc-gen-cpp bebop-cpp-runtime -j
+cmake --build build/cmake --target bebopc bebopc-gen-cpp -j
 ```
 
 ```sh
@@ -75,9 +75,9 @@ message Node {
 ```
 
 ```sh
-build/bin/bebopc build scene.bop -I bebop/schemas \
-  --plugin=cpp=build/bin/bebopc-gen-cpp \
-  --cpp_out=generated -D emit_pmr=true
+build/cmake/bin/bebopc build scene.bop -I bebop/schemas \
+  --plugin=cpp=build/cmake/bin/bebopc-gen-cpp \
+  --cpp_out=generated
 ```
 
 ## Encode and decode
@@ -89,7 +89,6 @@ build/bin/bebopc build scene.bop -I bebop/schemas \
 #include <cassert>
 #include <cstddef>
 #include <cstdio>
-#include <vector>
 
 #include "scene.bb.hpp"
 
@@ -101,7 +100,8 @@ int main() {
 
   game::Snapshot snapshot;
   snapshot.tick = 123;
-  snapshot.entities = std::vector{entity};
+  const std::array entities{entity};
+  snapshot.entities = entities;
   snapshot.metadata = game::Metadata({.label = "Arena"});
 
   // Structs without `mut` expose const accessors.
@@ -110,7 +110,9 @@ int main() {
   auto bytes = bebop::Encode(snapshot);
   assert(bytes);
 
-  auto decoded = bebop::Decode<game::Snapshot>(*bytes);
+  std::array<std::byte, 8192> memory;
+  bebop::Arena arena(memory);
+  auto decoded = bebop::Decode<game::Snapshot>(*bytes, arena);
   assert(decoded);
   assert(decoded->tick == 123);
   assert(decoded->entities->front().id == 42);
@@ -123,6 +125,11 @@ int main() {
   return 0;
 }
 ```
+
+`Decode` stores array elements, map entries, and recursive children in the arena.
+Strings, byte arrays, and unknown union payloads borrow the packet. Keep both
+buffers alive and the packet unchanged while using the record. Call
+`arena.Reset()` to reuse its storage.
 
 ```sh
 c++ -std=c++23 -I plugins/cpp/include -I generated example.cc -o example
@@ -180,6 +187,16 @@ bebop::Result<std::size_t> WriteToMemory(
 Input storage, output storage, and traversal workspace must not overlap.
 `EncodeTo` can leave partial output on failure.
 
+```cpp
+std::array<std::byte, 64 * 1024> sort_storage;
+bebop::Arena workspace(sort_storage);
+auto sizes = bebop::EncodeTo(
+    snapshot, packet, bebop::IndexOutput(index_storage, &workspace));
+assert(sizes);
+auto view = game::SnapshotView::Parse(std::span(packet).first(sizes->payload),
+    bebop::IndexInput(std::span(index_storage).first(sizes->index)));
+```
+
 ## Errors and limits
 
 ```cpp
@@ -189,7 +206,7 @@ const bebop::DecodeOptions limits{
     .max_elements = 65'536,
     .max_bytes = 1024 * 1024,
 };
-auto decoded = bebop::Decode<game::Snapshot>(encoded, limits);
+auto decoded = bebop::Decode<game::Snapshot>(encoded, arena, limits);
 if (!decoded) {
   std::fprintf(stderr, "Error at byte %zu\n", decoded.error().offset);
 }
@@ -220,72 +237,30 @@ if (auto grid = view->grid()) {
 ```
 
 ```cpp
-// Scratch for duplicate-key checks on unsorted maps; default: 256 entries.
-std::array<std::size_t, 1024> key_offsets;
-auto view = game::SnapshotView::Parse(encoded, {}, key_offsets);
-```
-
-```cpp
 std::array<std::size_t, 8192> index_storage;
 bebop::IndexBuffer index(index_storage);
 auto cached = view->Index(index);  // Same view type; includes nested values.
 assert(cached);
 ```
 
-Views borrow the packet and any supplied index storage. Keep both alive and
-unchanged. Without an index, variable-size array access and map lookup scan.
-Parsing, indexing, and access do not allocate.
-
-## PMR records
-
-Generate with `-D emit_pmr=true` to add `game::pmr` types.
-
 ```cpp
-std::array<std::byte, 64 * 1024> storage;
-std::pmr::monotonic_buffer_resource arena(
-    storage.data(), storage.size(), std::pmr::null_memory_resource());
-
-auto decoded = bebop::Decode<game::pmr::Snapshot>(encoded, arena);
-assert(decoded);
-
-game::pmr::Snapshot snapshot(&arena);
-snapshot.tick = 123;
-snapshot.entities.emplace(&arena);
-snapshot.entities->emplace_back();
-snapshot.entities->back().id = 42;
-
-auto bytes = bebop::Encode(snapshot, arena);
-assert(bytes);
+bebop::MapLookupStorage lookups;
+bebop::IndexInput input(view_index_bytes);
+input.map_lookup = &lookups;
+auto view = game::SnapshotView::Parse(encoded, input);
+assert(view);
+assert(view->grid()->Find(42)->id() == 42);
 ```
 
-```cpp
-std::pmr::polymorphic_allocator<std::byte> allocator(&arena);
-auto bytes = bebop::Encode(snapshot, allocator);
-```
-
-The resource must outlive its records and buffers. Pass it when emplacing
-optional containers.
+`IndexInput(lookups)` prepares maps from the payload alone. Pass a writable byte span to
+`MapLookupStorage` for a fixed workspace. `Reset()` reuses the workspace. Keep the packet, index
+bytes, and lookup storage alive and unchanged while using the view.
 
 ## Recursive records
 
 ```cpp
-game::Node root;
-root.value = 1;
-root.next = std::make_unique<game::Node>();
-root.next->value = 2;
-root.children.emplace(2);
-root.pair = std::make_unique<std::array<game::Node, 2>>();
-
-// Recursive owners are movable, not copyable.
-auto moved = std::move(root);
-
-// Borrowed recursive edges are pointers.
-const game::NodeRef tail{.value = 2};
-const game::NodeRef head{.value = 1, .next = &tail};
-
-// PMR nodes use the same resource for the node and its nested allocations.
-game::pmr::Node pmr_root(&arena);
-pmr_root.next = bebop::AllocateUnique<game::pmr::Node>(arena);
+const game::Node tail{.value = 2};
+const game::Node root{.next = &tail, .value = 1};
 ```
 
 ```cpp
@@ -296,10 +271,10 @@ const bebop::DecodeOptions limits{
     .traversal_scratch = traversal,
 };
 
-auto written = bebop::EncodeTo(head, packet, limits);
+auto written = bebop::EncodeTo(root, packet, limits);
 assert(written);
 auto bytes = std::span(packet).first(*written);
-auto decoded = bebop::Decode<game::Node>(bytes, limits);
+auto decoded = bebop::Decode<game::Node>(bytes, arena, limits);
 auto view = game::NodeView::Parse(bytes, limits);
 assert(decoded && view);
 ```
@@ -310,19 +285,16 @@ when exhausted.
 ## Maps and names
 
 ```cpp
-using Grid = std::flat_map<std::uint64_t, game::EntityState>;
-using Tables =
-    std::map<std::string, std::map<std::uint64_t, game::EntityState>>;
-
-static_assert(
-    std::same_as<decltype(game::Snapshot::grid), std::optional<Grid>>);
-static_assert(
-    std::same_as<decltype(game::Snapshot::tables), std::optional<Tables>>);
+using Grid = bebop::Map<std::uint64_t, game::EntityState, bebop::MapOrder::kSorted>;
+const std::array<Grid::value_type, 1> entries{{{42, entity}}};
+auto grid = Grid::Build(entries, arena);
+assert(grid && grid->find(42) != grid->end());
+snapshot.grid = *grid;
 ```
 
-`@cpp.map` accepts `map`, `unordered_map`, or `flat_map`. It applies throughout
-the field's inline arrays and maps, stopping at named record references.
-The default is `unordered_map` with `bebop::Hash<Key>`.
+The default map stores entries in input order and prepares hash lookup.
+`@cpp.map(kind: "map")` and `@cpp.map(kind: "flat_map")` provide sorted
+iteration and binary search. The decorator applies through inline collections.
 
 ```bebop
 import "bebop/cpp.bop"
@@ -384,7 +356,7 @@ reflection does not allocate.
 ```sh
 bebopc build scene.bop --cpp_out=generated \
   -D namespace=simulation -D prefix=Net \
-  -D runtime_header=vendor/bebop.hpp -D emit_pmr=true
+  -D runtime_header=vendor/bebop.hpp
 ```
 
 | Option | Default | Accepted values |
@@ -395,7 +367,6 @@ bebopc build scene.bop --cpp_out=generated \
 | `runtime_header` | `bebop.hpp` | Include path |
 | `emit_ref` | `true` | `true`, `false` |
 | `emit_view` | `true` | `true`, `false` |
-| `emit_pmr` | `false` | `true`, `false` |
 | `emit_reflection` | `true` | `true`, `false` |
 | `services` | `none` | `none`; RPC is not implemented |
 
@@ -414,12 +385,12 @@ ctest --test-dir build/cmake -R '^cpp_' --output-on-failure
 ```sh
 cmake -S . -B build/benchmark/cmake -DCMAKE_BUILD_TYPE=Release
 cmake --build build/benchmark/cmake --target benchmark_cpp -j
-build/benchmark/bin/benchmark_cpp
+build/benchmark/cmake/bin/benchmark_cpp
 ```
 
 ```sh
 cmake -S . -B build/benchmark-lto/cmake -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
 cmake --build build/benchmark-lto/cmake --target benchmark_cpp -j
-build/benchmark-lto/bin/benchmark_cpp
+build/benchmark-lto/cmake/bin/benchmark_cpp
 ```

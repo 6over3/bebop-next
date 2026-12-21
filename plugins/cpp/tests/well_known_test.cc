@@ -5,10 +5,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
-#include <memory_resource>
 #include <source_location>
 
 #include "any.bb.hpp"
+#include "arena_fixture.h"
 #include "empty.bb.hpp"
 #include "json.bb.hpp"
 #include "plugin.bb.hpp"
@@ -23,36 +23,6 @@ void Check(bool condition,
     std::abort();
   }
 }
-
-class NoAllocation : public std::pmr::memory_resource {
- private:
-  void* do_allocate(std::size_t, std::size_t) override {
-    std::abort();
-  }
-
-  void do_deallocate(void*, std::size_t, std::size_t) override {
-    std::abort();
-  }
-
-  bool do_is_equal(
-      const std::pmr::memory_resource& other) const noexcept override {
-    return this == &other;
-  }
-};
-
-class DefaultResourceScope {
- public:
-  explicit DefaultResourceScope(std::pmr::memory_resource& resource)
-      : previous_(std::pmr::set_default_resource(&resource)) {
-  }
-
-  ~DefaultResourceScope() {
-    std::pmr::set_default_resource(previous_);
-  }
-
- private:
-  std::pmr::memory_resource* previous_;
-};
 
 void* Allocate(void* pointer, std::size_t, std::size_t size, void*) {
   if (size == 0) {
@@ -71,11 +41,12 @@ bebop_file_result_t ReadFile(const char*, void*) {
 }
 
 void CheckEmptyAndAny() {
+  ArenaFixture decoded_storage;
   const bebop::Empty empty;
   std::span<std::byte> no_storage;
   auto size = bebop::EncodeTo(empty, no_storage);
   Check(size && *size == 0);
-  Check(bebop::Decode<bebop::Empty>({}).has_value());
+  Check(bebop::Decode<bebop::Empty>({}, decoded_storage.arena).has_value());
   Check(bebop::EmptyView::Parse({}).has_value());
 
   const std::array<std::uint8_t, 4> payload{0, 1, 128, 255};
@@ -83,41 +54,46 @@ void CheckEmptyAndAny() {
       .type_url = "example.com/game.Snapshot", .value = payload};
   auto encoded = bebop::Encode(any);
   Check(encoded.has_value());
-  auto decoded = bebop::Decode<bebop::Any>(*encoded);
+  auto decoded = bebop::Decode<bebop::Any>(*encoded, decoded_storage.arena);
   Check(decoded && decoded->type_url() == any.type_url);
   Check(std::ranges::equal(decoded->value(), payload));
+  const auto* input = reinterpret_cast<const std::uint8_t*>(encoded->data());
+  Check(decoded->type_url().data() == reinterpret_cast<const char*>(input + 4));
+  Check(decoded->value().data() == input + 9 + any.type_url.size());
   auto view = bebop::AnyView::Parse(*encoded);
   Check(view && view->type_url() == any.type_url);
   Check(view->value().size() == payload.size());
   Check(view->value().At(2) == 128);
 }
 
-bebop::Value MakeJson() {
-  std::vector<bebop::Value> elements;
-  elements.push_back(bebop::Value::FromNull({}));
-  elements.push_back(bebop::Value::FromBool({.value = false}));
-  elements.push_back(bebop::Value::FromNumber({.value = -0.0}));
-  elements.push_back(
-      bebop::Value::FromString({.value = std::string("left\0right", 10)}));
+bebop::Value MakeJson(ArenaFixture& fixture) {
   bebop::Value::List list;
-  list.values = std::move(elements);
+  list.values = fixture.MakeArray<bebop::Value>({
+      bebop::Value::FromNull({}),
+      bebop::Value::FromBool({.value = false}),
+      bebop::Value::FromNumber({.value = -0.0}),
+      bebop::Value::FromString({.value = std::string_view("left\0right", 10)}),
+  });
   bebop::Value::Map object;
-  object.fields.emplace();
-  object.fields->emplace("values", bebop::Value::FromList(std::move(list)));
-  object.fields->emplace("empty", bebop::Value::FromMap({}));
+  fixture.SetMap(object.fields,
+      {
+          {"values", bebop::Value::FromList(std::move(list))},
+          {"empty", bebop::Value::FromMap({})},
+      });
   return bebop::Value::FromMap(std::move(object));
 }
 
 void CheckJson() {
-  auto source = MakeJson();
+  ArenaFixture decoded_storage;
+  auto source = MakeJson(decoded_storage);
   auto encoded = bebop::Encode(source);
   Check(encoded.has_value());
-  auto decoded = bebop::Decode<bebop::Value>(*encoded);
+  auto decoded = bebop::Decode<bebop::Value>(*encoded, decoded_storage.arena);
   Check(decoded && decoded->kind() == bebop::Value::Kind::kMap);
   const auto& object = std::get<bebop::Value::Map>(decoded->value);
   Check(object.fields && object.fields->size() == 2);
   const auto& list =
-      std::get<bebop::Value::List>(object.fields->at("values").value);
+      std::get<bebop::Value::List>(Lookup(*object.fields, "values").value);
   Check(list.values && list.values->size() == 4);
   Check(std::get<bebop::Value::Bool>((*list.values)[1].value).value == false);
   Check(std::get<bebop::Value::String>((*list.values)[3].value).value ==
@@ -135,26 +111,10 @@ void CheckJson() {
   Check(text.has_value());
   Check(std::get<bebop::ValueView::String>(text->value()).value() ==
         std::string_view("left\0right", 10));
-
-  std::array<std::byte, 65536> storage;
-  std::pmr::monotonic_buffer_resource resource(
-      storage.data(), storage.size(), std::pmr::null_memory_resource());
-  NoAllocation denied;
-  DefaultResourceScope default_resource(denied);
-  auto pmr = bebop::Decode<bebop::pmr::Value>(*encoded, resource);
-  Check(pmr && pmr->kind() == bebop::pmr::Value::Kind::kMap);
-  const auto& pmr_fields = *std::get<bebop::pmr::Value::Map>(pmr->value).fields;
-  Check(pmr_fields.get_allocator().resource() == &resource);
-  const auto& pmr_values = pmr_fields.at(std::pmr::string("values", &resource));
-  const auto& pmr_elements =
-      *std::get<bebop::pmr::Value::List>(pmr_values.value).values;
-  Check(pmr_elements.get_allocator().resource() == &resource);
-  const auto& pmr_text =
-      *std::get<bebop::pmr::Value::String>(pmr_elements[3].value).value;
-  Check(pmr_text.get_allocator().resource() == &resource);
 }
 
 void CheckCompilerDescriptor() {
+  ArenaFixture decoded_storage;
   constexpr std::string_view source = R"(
 package inspection;
 const uint128 LIMIT = 340282366920938463463374607431768211455;
@@ -180,7 +140,8 @@ message Node {
   std::size_t size = 0;
   Check(bebop_descriptor_encode(descriptor, &data, &size) == BEBOP_OK);
   const auto bytes = std::as_bytes(std::span(data, size));
-  auto decoded = bebop::Decode<bebop::DescriptorSet>(bytes);
+  auto decoded =
+      bebop::Decode<bebop::DescriptorSet>(bytes, decoded_storage.arena);
   Check(decoded && decoded->schemas && decoded->schemas->size() == 1);
   const auto& schema = decoded->schemas->front();
   Check(schema.package == "inspection");
@@ -210,40 +171,28 @@ message Node {
         "inspection");
   Check(bebop_descriptor_schema_def_count(roundtrip_schema) == 2);
 
-  std::array<std::byte, 65536> storage;
-  std::pmr::monotonic_buffer_resource resource(
-      storage.data(), storage.size(), std::pmr::null_memory_resource());
-  NoAllocation denied;
-  DefaultResourceScope default_resource(denied);
-  auto pmr = bebop::Decode<bebop::pmr::DescriptorSet>(bytes, resource);
-  Check(pmr && pmr->schemas && pmr->schemas->size() == 1);
-  Check(pmr->schemas->get_allocator().resource() == &resource);
-  const auto& pmr_schema = pmr->schemas->front();
-  Check(pmr_schema.package->get_allocator().resource() == &resource);
-  Check(pmr_schema.definitions->get_allocator().resource() == &resource);
-  Check(pmr_schema.definitions->front()
-            .const_def->value->integer_value->magnitude() == maximum);
-
   bebop_descriptor_free(roundtrip);
   bebop_descriptor_free(descriptor);
   bebop_context_destroy(context);
 }
 
 void CheckPluginProtocol() {
-  const std::array<std::string, 1> files{"scene.bop"};
+  ArenaFixture decoded_storage;
+  const std::array<std::string_view, 1> files{"scene.bop"};
   const bebop::VersionRef version{.major = 1, .minor = 2, .patch = 3};
   const bebop::CodeGeneratorRequestRef request{
       .files_to_generate = files, .compiler_version = version};
   auto bytes = bebop::Encode(request);
   Check(bytes.has_value());
-  auto decoded = bebop::Decode<bebop::CodeGeneratorRequest>(*bytes);
+  auto decoded =
+      bebop::Decode<bebop::CodeGeneratorRequest>(*bytes, decoded_storage.arena);
   Check(decoded && decoded->files_to_generate->front() == files.front());
   Check(decoded->compiler_version->minor() == 2);
 
   bebop::CodeGeneratorResponse response;
-  response.files.emplace(1);
-  response.files->front().name = "scene.bb.hpp";
-  response.files->front().content = "// Generated code\n";
+  const std::array files_out{bebop::GeneratedFile{
+      .name = "scene.bb.hpp", .content = "// Generated code\n"}};
+  response.files = files_out;
   bytes = bebop::Encode(response);
   Check(bytes.has_value());
   auto view = bebop::CodeGeneratorResponseView::Parse(*bytes);

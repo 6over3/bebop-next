@@ -1,5 +1,7 @@
+import type { BebopInput } from "./codec.js";
 import type { BebopReflectableCodec } from "./reflection.js";
 import type { BebopViewReader } from "./view.js";
+import type { BebopReader, BebopWriter } from "./wire.js";
 
 export type BebopEmpty = Record<string, never>;
 const emptyBytes = new Uint8Array();
@@ -20,13 +22,13 @@ export class BebopEmptyView {
 }
 
 export const BebopEmpty = {
-  readFrom(): BebopEmpty {
+  readFrom(_reader: BebopReader): BebopEmpty {
     return {};
   },
 
-  writeInto(): void {},
+  writeInto(_writer: BebopWriter, _value: BebopInput<BebopEmpty>): void {},
 
-  encodedSize(): number {
+  encodedSize(_value: BebopInput<BebopEmpty>): number {
     return 0;
   },
 
@@ -34,6 +36,6 @@ export const BebopEmpty = {
     name: "BebopEmpty",
     fqn: "bebop.Empty",
     kind: "struct",
-    detail: { fields: [] },
+    detail: { fields: [], isMutable: false },
   },
 } satisfies BebopReflectableCodec<BebopEmpty>;

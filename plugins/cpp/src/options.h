@@ -14,7 +14,6 @@ struct GeneratorOptions {
   std::string prefix;
   bool emit_ref = true;
   bool emit_view = true;
-  bool emit_pmr = false;
   bool emit_reflection = true;
 };
 

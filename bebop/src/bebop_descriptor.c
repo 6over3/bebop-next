@@ -50,6 +50,220 @@ struct bebop_descriptor {
   Bebop_DescriptorSet data;
 };
 
+enum { DESC_LAYOUT_INLINE_DEFINITIONS = 16 };
+
+typedef struct {
+  bebop_context_t* ctx;
+  const bebop_def_t** definitions;
+  size_t count;
+  size_t capacity;
+  uint64_t low;
+  uint64_t high;
+} desc_layout_t;
+
+static void _desc_layout_byte(desc_layout_t* layout, uint8_t byte)
+{
+  const uint64_t low = layout->low ^ byte;
+  const uint64_t lower = (low & UINT32_MAX) * 315;
+  const uint64_t upper = (low >> 32) * 315 + (lower >> 32);
+  layout->low = (upper << 32) | (lower & UINT32_MAX);
+  layout->high = layout->high * 315 + (low << 24) + (upper >> 32);
+}
+
+static void _desc_layout_uint(desc_layout_t* layout, uint32_t value)
+{
+  for (unsigned i = 0; i < sizeof(value); ++i) {
+    _desc_layout_byte(layout, (uint8_t)(value >> (i * 8)));
+  }
+}
+
+static void _desc_layout_name(desc_layout_t* layout, bebop_str_t name)
+{
+  const char* text = BEBOP_STR(layout->ctx, name);
+  if (text) {
+    while (*text) {
+      _desc_layout_byte(layout, (uint8_t)*text++);
+    }
+  }
+  _desc_layout_byte(layout, 0);
+}
+
+static bool _desc_layout_reference(desc_layout_t* layout, const bebop_def_t* def)
+{
+  if (!def) {
+    return false;
+  }
+  _desc_layout_name(layout, def->fqn);
+  for (size_t i = 0; i < layout->count; ++i) {
+    if (layout->definitions[i] == def) {
+      return true;
+    }
+  }
+  if (layout->count == layout->capacity) {
+    if (layout->capacity > SIZE_MAX / (2 * sizeof(*layout->definitions))) {
+      return false;
+    }
+    const bebop_host_allocator_t allocator = layout->ctx->host.allocator;
+    const size_t old_size = layout->capacity * sizeof(*layout->definitions);
+    const bebop_def_t** next;
+    if (layout->capacity == DESC_LAYOUT_INLINE_DEFINITIONS) {
+      next = allocator.alloc(NULL, 0, old_size * 2, allocator.ctx);
+      if (next) {
+        memcpy(next, layout->definitions, old_size);
+      }
+    } else {
+      next = allocator.alloc(layout->definitions, old_size, old_size * 2, allocator.ctx);
+    }
+    if (!next) {
+      return false;
+    }
+    layout->definitions = next;
+    layout->capacity *= 2;
+  }
+  layout->definitions[layout->count++] = def;
+  return true;
+}
+
+static bool _desc_layout_type(desc_layout_t* layout, const bebop_type_t* type)
+{
+  if (!type) {
+    return false;
+  }
+  _desc_layout_byte(layout, (uint8_t)type->kind);
+  switch (type->kind) {
+    case BEBOP_TYPE_ARRAY:
+      return _desc_layout_type(layout, type->array.element);
+    case BEBOP_TYPE_FIXED_ARRAY:
+      _desc_layout_uint(layout, type->fixed_array.size);
+      return _desc_layout_type(layout, type->fixed_array.element);
+    case BEBOP_TYPE_MAP:
+      return _desc_layout_type(layout, type->map.key)
+          && _desc_layout_type(layout, type->map.value);
+    case BEBOP_TYPE_DEFINED:
+      return _desc_layout_reference(layout, type->defined.resolved);
+    default:
+      return true;
+  }
+}
+
+static bool _desc_layout_definition(desc_layout_t* layout, const bebop_def_t* def)
+{
+  if (!def->schema) {
+    return false;
+  }
+  _desc_layout_byte(layout, (uint8_t)def->kind);
+  _desc_layout_uint(layout, (uint32_t)def->schema->edition);
+  if (def->kind == BEBOP_DEF_ENUM) {
+    _desc_layout_byte(layout, (uint8_t)def->enum_def.base_type);
+    return true;
+  }
+  if (def->kind == BEBOP_DEF_UNION) {
+    _desc_layout_uint(layout, def->union_def.branch_count);
+    const bebop_union_branch_t* by_tag[UINT8_MAX + 1] = {0};
+    for (uint32_t i = 0; i < def->union_def.branch_count; ++i) {
+      const bebop_union_branch_t* branch = &def->union_def.branches[i];
+      if (branch->discriminator == 0 || by_tag[branch->discriminator]) {
+        return false;
+      }
+      by_tag[branch->discriminator] = branch;
+    }
+    for (unsigned tag = 1; tag <= UINT8_MAX; ++tag) {
+      const bebop_union_branch_t* branch = by_tag[tag];
+      if (!branch) {
+        continue;
+      }
+      _desc_layout_byte(layout, branch->discriminator);
+      if (branch->def) {
+        if (!_desc_layout_reference(layout, branch->def)) {
+          return false;
+        }
+      } else if (!branch->type_ref || !_desc_layout_reference(layout, branch->type_ref->defined.resolved)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (def->kind != BEBOP_DEF_STRUCT && def->kind != BEBOP_DEF_MESSAGE) {
+    return false;
+  }
+  uint32_t field_count;
+  const bebop_field_t* fields;
+  const bebop_field_t* by_tag[UINT8_MAX + 1];
+  uint32_t slot_count;
+  if (def->kind == BEBOP_DEF_MESSAGE) {
+    fields = def->message_def.fields;
+    field_count = def->message_def.field_count;
+    slot_count = UINT8_MAX + 1;
+    memset(by_tag, 0, sizeof(by_tag));
+    for (uint32_t i = 0; i < field_count; ++i) {
+      const uint32_t tag = fields[i].index;
+      if (tag == 0 || tag > UINT8_MAX || by_tag[tag]) {
+        return false;
+      }
+      by_tag[tag] = &fields[i];
+    }
+  } else {
+    fields = def->struct_def.fields;
+    field_count = def->struct_def.field_count;
+    slot_count = field_count;
+  }
+  _desc_layout_uint(layout, field_count);
+  for (uint32_t i = 0; i < slot_count; ++i) {
+    const bebop_field_t* field;
+    if (def->kind == BEBOP_DEF_MESSAGE) {
+      field = by_tag[i];
+      if (!field) {
+        continue;
+      }
+    } else {
+      field = &fields[i];
+    }
+    _desc_layout_name(layout, field->name);
+    _desc_layout_uint(layout, field->index);
+    bool deprecated = false;
+    for (const bebop_decorator_t* usage = field->decorators; usage; usage = usage->next) {
+      const char* name = BEBOP_STR(layout->ctx, usage->name);
+      if (usage->resolved) {
+        name = BEBOP_STR(layout->ctx, usage->resolved->fqn);
+      }
+      if (name && (strcmp(name, "bebop.deprecated") == 0 || strcmp(name, "deprecated") == 0)) {
+        deprecated = true;
+        break;
+      }
+    }
+    _desc_layout_byte(layout, deprecated);
+    if (!_desc_layout_type(layout, field->type)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool _desc_layout_id(bebop_context_t* ctx, const bebop_def_t* def, Bebop_UInt128* id)
+{
+  const bebop_def_t* inline_defs[DESC_LAYOUT_INLINE_DEFINITIONS];
+  desc_layout_t layout = {
+      .ctx = ctx, .definitions = inline_defs, .capacity = sizeof(inline_defs) / sizeof(*inline_defs),
+      .low = UINT64_C(0x62b821756295c58d), .high = UINT64_C(0x6c62272e07bb0142),
+  };
+  bool ok = _desc_layout_reference(&layout, def);
+  for (size_t i = 0; ok && i < layout.count; ++i) {
+    ok = _desc_layout_definition(&layout, layout.definitions[i]);
+  }
+  if (layout.definitions != inline_defs) {
+    const bebop_host_allocator_t allocator = ctx->host.allocator;
+    allocator.alloc(layout.definitions, layout.capacity * sizeof(*layout.definitions), 0, allocator.ctx);
+  }
+  if (ok) {
+#if BEBOP_WIRE_HAS_I128
+    *id = ((Bebop_UInt128)layout.high << 64) | layout.low;
+#else
+    *id = BEBOP_U128(layout.high, layout.low);
+#endif
+  }
+  return ok;
+}
+
 static Bebop_TypeDescriptor* _desc_build_type(
     Bebop_Context* wctx, bebop_context_t* bctx, const bebop_type_t* src
 );
@@ -745,6 +959,12 @@ static void _desc_build_def(
   memset(dst, 0, sizeof(*dst));
 
   BEBOP_SET(dst->kind, (Bebop_DefinitionKind)src->kind);
+  const char* fqn = BEBOP_STR(bctx, src->fqn);
+  const bool record = src->kind == BEBOP_DEF_STRUCT || src->kind == BEBOP_DEF_MESSAGE
+      || src->kind == BEBOP_DEF_UNION;
+  if (record && fqn && strcmp(fqn, "bebop.Any") != 0) {
+    dst->view_index_id.has_value = _desc_layout_id(bctx, src, &dst->view_index_id.value);
+  }
   BEBOP_SET(dst->visibility, (Bebop_Visibility)src->visibility);
   DESC_SET_OPT_STR(dst->name, BEBOP_STR(bctx, src->name));
   DESC_SET_OPT_STR(dst->fqn, BEBOP_STR(bctx, src->fqn));
@@ -1355,6 +1575,22 @@ uint32_t bebop_descriptor_def_fixed_size(const bebop_descriptor_def_t* d)
           && BEBOP_HAS_VALUE(d->struct_def.value->fixed_size)
       ? d->struct_def.value->fixed_size.value
       : 0;
+}
+
+bool bebop_descriptor_def_view_index_id(const bebop_descriptor_def_t* d, uint64_t words[2])
+{
+  if (!d || !d->view_index_id.has_value || !words) {
+    return false;
+  }
+  const Bebop_UInt128 id = d->view_index_id.value;
+#if BEBOP_WIRE_HAS_I128
+  words[0] = (uint64_t)id;
+  words[1] = (uint64_t)(id >> 64);
+#else
+  words[0] = id.low;
+  words[1] = id.high;
+#endif
+  return true;
 }
 
 uint32_t bebop_descriptor_def_member_count(const bebop_descriptor_def_t* d)

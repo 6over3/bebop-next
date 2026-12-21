@@ -1,0 +1,12 @@
+package empty_collections;
+
+struct Marker {}
+
+struct EmptyPair {
+    values: Marker[2];
+}
+
+mut struct Batch {
+    markers: Marker[];
+    pairs: EmptyPair[];
+}

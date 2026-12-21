@@ -144,6 +144,8 @@ de ad be ef    // 4 bytes, no prefix
 - Key-value pairs in sequence: key followed immediately by value
 - No padding between entries
 
+Every declared entry is present and every map key is unique. Decoders may rely on key uniqueness.
+
 Example: `map[uint8, int32] = {1: 100, 2: 200}` encodes as:
 
 ```
@@ -444,8 +446,23 @@ Messages are designed for schema evolution:
 Union branches are identified by discriminator:
 
 - Adding new branches is backward compatible
-- Removing branches may cause decode failures for old data
+- Decoders preserve unrecognized discriminators and their payload bytes for re-encoding
 - Changing a branch's type breaks compatibility
+
+## Optional view index
+
+An encoder can emit a separate [`ViewIndex`](../bebop/schemas/bebop/view_index.bop) alongside a payload. The payload uses the released wire format, including the message field directory. Indexed maps write entries in ascending key order. Strings use UTF-8 byte order and UUIDs use RFC byte order.
+
+| Block | Contents |
+|-------|----------|
+| `Offsets` | Payload starts followed by the end. Used for variable-width arrays and maps whose values need no child block. |
+| `Records` | Payload starts and child links, followed by the end. Struct fields use declaration order, message fields use tag order, and a union has one branch row. |
+| `MapEntries` | Key starts, value starts, and child links, followed by the end. |
+| `Fences` | The first key of each group of eight entries in a fixed-stride map with 32-bit integer keys. Signed keys have their sign bit flipped. |
+
+Payload offsets start at the beginning of the payload. The root block offset starts at the beginning of the index. A child link is the forward byte distance from the link itself to the child block. All use 32-bit integers, with `0xffffffff` reserved for an absent field or child. Blocks appear in depth-first order with parents before their children. A fixed-width root needs only the header. The schema ID identifies the resolved layout, including referenced types, and the index belongs to the exact payload emitted alongside it.
+
+An indexed collection supports direct array access and binary-search map lookup. Both buffers must stay immutable while in use. RPC uses its existing payload and framing, and receivers can build local indexes with the existing view APIs.
 
 ## Size limits
 

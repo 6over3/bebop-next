@@ -1,3 +1,4 @@
+import type { BebopInput } from "../codec.js";
 import type { FutureOutcome, FutureResult } from "../rpc.bb.js";
 import type { BebopUUID } from "../uuid.js";
 import type { RpcContext } from "./context.js";
@@ -10,7 +11,7 @@ export type FutureRegistration = {
   readonly idempotencyKey?: BebopUUID;
   readonly owner: string;
   readonly discardResult?: boolean;
-  readonly execute: (id: BebopUUID) => Promise<FutureResult>;
+  readonly execute: (id: BebopUUID) => Promise<BebopInput<FutureResult>>;
 };
 
 export interface FutureStorage {
@@ -19,8 +20,8 @@ export interface FutureStorage {
   /** Returns false for an unknown ID; rejects cancellation by another owner. */
   cancel(id: BebopUUID, owner: string): Promise<boolean>;
   subscribe(ids: readonly BebopUUID[] | undefined, owner: string): Promise<{
-    readonly immediate: readonly FutureResult[];
-    readonly stream: ReadableStream<FutureResult>;
+    readonly immediate: readonly BebopInput<FutureResult>[];
+    readonly stream: ReadableStream<BebopInput<FutureResult>>;
   }>;
   contains(id: BebopUUID): Promise<boolean>;
 }
@@ -29,13 +30,13 @@ type FutureEntry = {
   readonly owner: string;
   readonly context: RpcContext;
   readonly idempotencyKey?: BebopUUID;
-  state: { readonly kind: "pending" } | { readonly kind: "completed"; readonly result: FutureResult };
+  state: { readonly kind: "pending" } | { readonly kind: "completed"; readonly result: BebopInput<FutureResult> };
 };
 
 type Subscriber = {
   readonly owner: string;
   readonly ids: Set<BebopUUID> | undefined;
-  readonly controller: ReadableStreamDefaultController<FutureResult>;
+  readonly controller: ReadableStreamDefaultController<BebopInput<FutureResult>>;
 };
 
 export type InMemoryFutureStorageOptions = {
@@ -122,11 +123,11 @@ export class InMemoryFutureStorage implements FutureStorage {
   }
 
   async subscribe(ids: readonly BebopUUID[] | undefined, owner: string): Promise<{
-    readonly immediate: readonly FutureResult[];
-    readonly stream: ReadableStream<FutureResult>;
+    readonly immediate: readonly BebopInput<FutureResult>[];
+    readonly stream: ReadableStream<BebopInput<FutureResult>>;
   }> {
     const remainingIds = ids === undefined || ids.length === 0 ? undefined : new Set(ids);
-    const immediate: FutureResult[] = [];
+    const immediate: BebopInput<FutureResult>[] = [];
     for (const [id, entry] of this.entries) {
       if (
         entry.owner === owner
@@ -144,7 +145,7 @@ export class InMemoryFutureStorage implements FutureStorage {
       };
     }
     let subscriber: Subscriber | undefined;
-    const stream = new ReadableStream<FutureResult>({
+    const stream = new ReadableStream<BebopInput<FutureResult>>({
       start: (controller) => {
         subscriber = { owner, ids: remainingIds, controller };
         this.subscribers.add(subscriber);
@@ -169,7 +170,7 @@ export class InMemoryFutureStorage implements FutureStorage {
     }
   }
 
-  private complete(id: BebopUUID, result: FutureResult, discard: boolean): void {
+  private complete(id: BebopUUID, result: BebopInput<FutureResult>, discard: boolean): void {
     const entry = this.entries.get(id);
     if (entry === undefined || entry.state.kind !== "pending") return;
     entry.context[Symbol.dispose]();
@@ -210,7 +211,7 @@ export class InMemoryFutureStorage implements FutureStorage {
   }
 }
 
-function errorOutcome(error: unknown): FutureOutcome {
+function errorOutcome(error: unknown): BebopInput<FutureOutcome> {
   return { kind: "error", value: BebopRpcError.from(error).toWire() };
 }
 

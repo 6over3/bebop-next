@@ -11,12 +11,10 @@ private enum MessageDirectoryKind: UInt8 {
 
 @usableFromInline
 struct ParsedMessageIndex: Sendable {
-    @usableFromInline let encodedCount: Int
-    @usableFromInline let payloadEnd: Int
     @usableFromInline let boundariesOffset: Int
     @usableFromInline let directoryOffset: Int
-    @usableFromInline let fieldCount: Int
-    @usableFromInline let offsetWidth: Int
+    @usableFromInline let fieldCount: UInt8
+    @usableFromInline let offsetWidth: UInt8
     @usableFromInline let directoryKind: UInt8
 }
 
@@ -35,8 +33,11 @@ private func loadLittleEndian(_ bytes: UnsafeRawBufferPointer, at offset: Int, w
 @usableFromInline
 func parseMessageIndex(_ bytes: UnsafeRawBufferPointer) throws -> ParsedMessageIndex {
     guard bytes.count >= 5 else { throw BebopDecodingError.malformedMessage }
-    let bodyLength = Int(loadLittleEndian(bytes, at: 0, width: 4))
-    guard bodyLength == bytes.count - 4, bodyLength > 0 else {
+    let rawBodyLength = loadLittleEndian(bytes, at: 0, width: 4)
+    guard rawBodyLength > 0,
+          let bodyLength = Int(exactly: rawBodyLength),
+          bodyLength == bytes.count - 4
+    else {
         throw BebopDecodingError.malformedMessage
     }
 
@@ -107,25 +108,22 @@ func parseMessageIndex(_ bytes: UnsafeRawBufferPointer) throws -> ParsedMessageI
         throw BebopDecodingError.malformedMessage
     }
     let boundariesOffset = directoryOffset - boundarySize
-    let payloadEnd = boundariesOffset
     var previous: UInt32 = 0
     for rank in 0..<boundaryCount {
         let boundary = loadLittleEndian(bytes, at: boundariesOffset + rank * width, width: width)
-        guard boundary >= previous, boundary <= payloadEnd - 4 else {
+        guard boundary >= previous, UInt64(boundary) <= UInt64(boundariesOffset - 4) else {
             throw BebopDecodingError.malformedMessage
         }
         previous = boundary
     }
-    guard fieldCount != 0 || payloadEnd == 4 else {
+    guard fieldCount != 0 || boundariesOffset == 4 else {
         throw BebopDecodingError.malformedMessage
     }
     return ParsedMessageIndex(
-        encodedCount: bytes.count,
-        payloadEnd: payloadEnd,
         boundariesOffset: boundariesOffset,
         directoryOffset: directoryOffset,
-        fieldCount: fieldCount,
-        offsetWidth: width,
+        fieldCount: UInt8(fieldCount),
+        offsetWidth: UInt8(width),
         directoryKind: kind.rawValue
     )
 }
@@ -140,7 +138,7 @@ func messageFieldRank(
 
     switch kind {
     case .tiny1, .tiny2, .tiny3:
-        for rank in 0..<index.fieldCount {
+        for rank in 0..<Int(index.fieldCount) {
             let candidate = bytes[index.directoryOffset + rank]
             if candidate == tag { return rank }
             if candidate > tag { return nil }
@@ -156,7 +154,7 @@ func messageFieldRank(
     case .blocks:
         let block = Int((tag - 1) >> 5)
         let blockBit = UInt8(1) << UInt8(block)
-        let topMask = bytes[index.encodedCount - 2]
+        let topMask = bytes[bytes.count - 2]
         guard topMask & blockBit != 0 else { return nil }
         let preceding = (topMask & (blockBit - 1)).nonzeroBitCount
         let entry = index.directoryOffset + 5 * preceding
@@ -173,16 +171,15 @@ func messageFieldRank(
 func messageFieldRange(
     rank: Int, index: ParsedMessageIndex, bytes: UnsafeRawBufferPointer
 ) -> Range<Int> {
+    let width = Int(index.offsetWidth)
     let start = rank == 0
         ? 0
         : Int(loadLittleEndian(
-            bytes, at: index.boundariesOffset + (rank - 1) * index.offsetWidth,
-            width: index.offsetWidth))
-    let end = rank + 1 == index.fieldCount
-        ? index.payloadEnd - 4
+            bytes, at: index.boundariesOffset + (rank - 1) * width, width: width))
+    let end = rank + 1 == Int(index.fieldCount)
+        ? index.boundariesOffset - 4
         : Int(loadLittleEndian(
-            bytes, at: index.boundariesOffset + rank * index.offsetWidth,
-            width: index.offsetWidth))
+            bytes, at: index.boundariesOffset + rank * width, width: width))
     return (4 + start)..<(4 + end)
 }
 
@@ -192,6 +189,8 @@ public struct BebopMessageView: Sendable {
     private let index: ParsedMessageIndex
     private let decodeLimits: BebopDecodeLimits
     private let depth: UInt16
+    private var viewIndex: BebopIndexCursor?
+    private let plainMapLookups: BebopMapLookups?
 
     public init(
         _ encoded: BebopView,
@@ -201,11 +200,19 @@ public struct BebopMessageView: Sendable {
     }
 
     @usableFromInline
-    init(_ encoded: BebopView, limits: BebopDecodeLimits, depth: UInt16) throws {
+    init(
+        _ encoded: BebopView,
+        limits: BebopDecodeLimits,
+        depth: UInt16,
+        viewIndex: BebopIndexCursor? = nil,
+        plainMapLookups: BebopMapLookups? = nil
+    ) throws {
         self.index = try encoded.withUnsafeBytes(parseMessageIndex)
         self.encoded = encoded
         decodeLimits = limits
         self.depth = depth
+        self.viewIndex = viewIndex
+        self.plainMapLookups = plainMapLookups
     }
 
     public init(
@@ -215,7 +222,121 @@ public struct BebopMessageView: Sendable {
         try self.init(BebopView(bytes), limits: limits)
     }
 
+    /// Opens a complete message with its optional sidecar and lookup storage.
+    public static func _open(
+        _ encoded: BebopView, index: BebopViewIndexInput?, schemaID: UInt128,
+        mapLookup: BebopMapLookup?, limits: BebopDecodeLimits
+    ) throws -> (message: Self, checker: _BebopIndexChecker?) {
+        var lookups: BebopMapLookups?
+        if mapLookup == .hash {
+            lookups = BebopMapLookups()
+        }
+        if let index {
+            guard let opened = try BebopIndexCursor.open(
+                index, payload: encoded, id: schemaID, mapLookups: lookups, expectsRoot: true)
+            else { throw BebopIndexError.malformedIndex }
+            return (try Self(encoded, limits: limits, depth: 0, viewIndex: opened.cursor), opened.checker)
+        }
+        return (try Self(encoded, limits: limits, depth: 0, plainMapLookups: lookups), nil)
+    }
+
+    /// Publishes the lookup tables after the generated reader has visited the message.
+    public func _finishMapLookups() {
+        viewIndex?.mapLookups?.finish()
+        plainMapLookups?.finish()
+    }
+
     public var limits: BebopDecodeLimits { decodeLimits }
+
+    public var _needsViewIndexValidation: Bool {
+        if let viewIndex {
+            return viewIndex.validation == .checked || viewIndex.mapLookups?.preparing == true
+        }
+        return plainMapLookups?.preparing == true
+    }
+
+    public func _withValidatedViewIndex() -> Self {
+        var copy = self
+        copy.viewIndex = viewIndex?.validated()
+        return copy
+    }
+
+    /// Opens the message's index table once for `.checked` or `.hash` validation.
+    public func _beginValidation(
+        fields: Int, checker: _BebopIndexChecker? = nil
+    ) throws -> BebopIndexTable? {
+        try viewIndex?.table(count: fields + 1, kind: .records, checker: checker)
+    }
+
+    /// Validates a deprecated field slot in `.checked` mode (both words must be `0xffffffff`).
+    public func _validateAbsentField(slot: Int, table: BebopIndexTable?) throws {
+        guard let table, table.cursor.validation == .checked else { return }
+        let row = table.recordRow(slot)
+        guard row.offset == BebopIndexEncoding.none, row.childDelta == BebopIndexEncoding.none else {
+            throw BebopIndexError.malformedIndex
+        }
+    }
+
+    /// Validates one active message field against the pre-opened message index table.
+    public func _validateField<Value>(
+        _ tag: UInt8, slot: Int, table: BebopIndexTable?,
+        checker: _BebopIndexChecker? = nil,
+        hasChildIndex: Bool,
+        _ decode: (inout BebopViewReader) throws -> Value
+    ) throws {
+        guard let table else {
+            guard hasChildIndex, let fieldBytes = field(tag) else { return }
+            var reader = BebopViewReader(fieldBytes, limits: decodeLimits, depth: depth)
+            if let plainMapLookups {
+                reader.context = .plain(plainMapLookups)
+            }
+            let _: Value = try decode(&reader)
+            try reader.finish()
+            return
+        }
+        let fieldBytes = field(tag)
+        let checked = table.cursor.validation == .checked
+        let row = table.recordRow(slot)
+        guard let fieldBytes else {
+            if checked {
+                guard row.offset == BebopIndexEncoding.none,
+                      row.childDelta == BebopIndexEncoding.none
+                else {
+                    throw BebopIndexError.malformedIndex
+                }
+            }
+            return
+        }
+        guard UInt64(table.offset(fieldBytes)) == UInt64(row.offset) else {
+            throw BebopIndexError.malformedIndex
+        }
+        let child = try table.cursor.resolveChild(at: row.linkPosition, delta: row.childDelta)
+        if checked {
+            guard hasChildIndex ? (child != nil) : (child == nil) else {
+                throw BebopIndexError.malformedIndex
+            }
+        } else if !hasChildIndex {
+            // `.trusted` + `.hash`: leaf fields cannot contain maps.
+            return
+        }
+        let effectiveLimits = checked ? decodeLimits : .unlimited
+        let _: Value = try BebopViewReader.decodeIndexed(
+            fieldBytes, cursor: child, checker: checker, limits: effectiveLimits, depth: depth,
+            validateStrings: checked, decode
+        )
+    }
+
+    /// Validates the sentinel end row of a message's index table in `.checked` mode.
+    public func _validateEndRow(fields: Int, table: BebopIndexTable?) throws {
+        guard let table, table.cursor.validation == .checked else { return }
+        let row = table.recordRow(fields)
+        let expectedEnd = table.offset(encoded) + index.boundariesOffset
+        guard UInt64(row.offset) == UInt64(expectedEnd),
+              row.childDelta == BebopIndexEncoding.none
+        else {
+            throw BebopIndexError.malformedIndex
+        }
+    }
 
     /// Returns the encoded value for `tag`, or `nil` when that field is absent.
     public func field(_ tag: UInt8) -> BebopView? {
@@ -232,9 +353,40 @@ public struct BebopMessageView: Sendable {
     ) throws -> Value? {
         guard let field = field(tag) else { return nil }
         var reader = BebopViewReader(field, limits: decodeLimits, depth: depth)
+        if let plainMapLookups {
+            reader.context = .plain(plainMapLookups)
+        }
         let value = try decode(&reader)
         try reader.finish()
         return value
+    }
+
+    /// Decodes a field and attaches the index of its value in at most one index `withUnsafeBytes`.
+    public func _decodeIndexedField<Value>(
+        _ tag: UInt8, slot: Int, fields: Int,
+        hasChildIndex: Bool = true,
+        _ decode: (inout BebopViewReader) throws -> Value
+    ) throws -> Value? {
+        guard let viewIndex else { return try decodeField(tag, decode) }
+        guard let fieldBytes = field(tag) else { return nil }
+        let trusted = viewIndex.validation == .trusted
+        let effectiveLimits = trusted ? .unlimited : decodeLimits
+        if !hasChildIndex {
+            return try BebopViewReader.decodeIndexed(
+                fieldBytes, cursor: nil, limits: effectiveLimits, depth: depth,
+                validateStrings: !trusted, decode
+            )
+        }
+        let fieldOffset = fieldBytes.bounds.lowerBound - viewIndex.payloadBase
+        guard let child = try viewIndex.messageFieldChild(
+            slot: slot, fields: fields, expectedOffset: fieldOffset
+        ) else {
+            throw BebopIndexError.malformedIndex
+        }
+        return try BebopViewReader.decodeIndexed(
+            fieldBytes, cursor: child, limits: effectiveLimits, depth: depth,
+            validateStrings: !trusted, decode
+        )
     }
 }
 
@@ -243,7 +395,7 @@ public enum BebopMessageLayout {
     public static func encodedSize<let N: Int>(
         payloadSize: Int, tags: borrowing InlineArray<N, UInt8>, count: Int
     ) -> Int {
-        precondition(payloadSize >= 0 && payloadSize <= Int(UInt32.max))
+        precondition(payloadSize >= 0 && UInt64(payloadSize) <= UInt64(UInt32.max))
         precondition(count >= 0 && count <= N)
         let width = payloadSize <= 255 ? 1 : payloadSize <= 65_535 ? 2 : 4
         let directory = directoryLayout(tags: tags.span, count: count)

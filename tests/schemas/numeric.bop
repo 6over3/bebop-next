@@ -21,6 +21,19 @@ const float64 NEGATIVE_INFINITY = -inf;
 const float64 NOT_A_NUMBER = nan;
 const float64 PRECISE = 1.0000000000000002;
 const float64 NEGATIVE_ZERO = -0.0;
+const float32 F32_VALUE = 0.1;
+const float16 F16_VALUE = 1.5;
+const float16 F16_NAN = nan;
+const float16 F16_INFINITY = inf;
+const float16 F16_TIE = 1.00048828125;
+const float16 F16_ABOVE_TIE = 1.0004882812500002;
+const float16 F16_SUBNORMAL = 5.960464477539063e-8;
+const bfloat16 BF16_VALUE = 1.5;
+const bfloat16 BF16_NAN = nan;
+const bfloat16 BF16_INFINITY = inf;
+const bfloat16 BF16_TIE = 1.00390625;
+const bfloat16 BF16_ABOVE_TIE = 1.0039062500000002;
+const string BINARY_STRING = "left\0\r\t\nright\\\"";
 
 @flags
 enum BitExpressions : uint32 {

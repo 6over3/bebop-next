@@ -15,11 +15,11 @@ func decodeRequest(_ input: Data) throws -> PluginRequest {
     }
 }
 
-func parseOptions(_ hostOptions: [String: String]?) throws -> GeneratorOptions {
+func parseOptions(_ hostOptions: [BebopStringKey: String]?) throws -> GeneratorOptions {
     var opts = GeneratorOptions()
     guard let hostOptions else { return opts }
     for (key, value) in hostOptions {
-        switch key.lowercased() {
+        switch key.string.lowercased() {
         case "visibility":
             switch value.lowercased() {
             case "internal": opts.visibility = "internal "
@@ -66,7 +66,7 @@ func run() throws {
     let response = ResponseBuilder()
 
     try NamingPolicy.$fqnMap.withValue(fqnMap) {
-        try GenerateService.$definitionMap.withValue(definitionMap) {
+        try SwiftGenerator.$definitionMap.withValue(definitionMap) {
             for schema in schemas {
                 guard let path = schema.path, fileSet.contains(path) else {
                     continue

@@ -38,9 +38,32 @@ export type ResolvedBebopReaderOptions = {
   readonly maxDepth: number;
 };
 
+const defaultReaderOptions: ResolvedBebopReaderOptions = Object.freeze({
+  copyArrays: true,
+  maxCollectionLength: defaultMaxCollectionLength,
+  maxDepth: 128,
+});
+/** @internal */
+export const defaultViewReaderOptions: ResolvedBebopReaderOptions = Object.freeze({
+  copyArrays: false,
+  maxCollectionLength: defaultMaxCollectionLength,
+  maxDepth: 128,
+});
+const resolvedOptionsCache = new WeakSet<object>([defaultReaderOptions, defaultViewReaderOptions]);
+
+/** @internal */
+export function markResolvedReaderOptions(options: ResolvedBebopReaderOptions): ResolvedBebopReaderOptions {
+  resolvedOptionsCache.add(options);
+  return options;
+}
+
 export function resolveBebopReaderOptions(
-  options: BebopReaderOptions = {},
+  options?: BebopReaderOptions,
 ): ResolvedBebopReaderOptions {
+  if (options === undefined) return defaultReaderOptions;
+  if (options === defaultViewReaderOptions || options === defaultReaderOptions || resolvedOptionsCache.has(options)) {
+    return options as ResolvedBebopReaderOptions;
+  }
   const maxCollectionLength = options.maxCollectionLength ?? defaultMaxCollectionLength;
   if (
     maxCollectionLength !== Number.POSITIVE_INFINITY
@@ -55,19 +78,16 @@ export function resolveBebopReaderOptions(
     throw new RangeError(`maxDepth must be a non-negative safe integer: ${maxDepth}`);
   }
   const copyArrays = options.copyArrays !== false;
-  if (
-    Object.isFrozen(options)
-    && options.copyArrays === copyArrays
-    && options.maxCollectionLength === maxCollectionLength
-    && options.maxDepth === maxDepth
-  ) {
-    return options as ResolvedBebopReaderOptions;
+  if (maxCollectionLength === defaultMaxCollectionLength && maxDepth === 128) {
+    return copyArrays ? defaultReaderOptions : defaultViewReaderOptions;
   }
-  return Object.freeze({
+  const resolved = Object.freeze({
     copyArrays,
     maxCollectionLength,
     maxDepth,
   });
+  resolvedOptionsCache.add(resolved);
+  return resolved;
 }
 
 type NestedCodec<Value> = {
@@ -94,10 +114,6 @@ function requireBigInt(value: bigint, minimum: bigint, maximum: bigint, type: st
   if (value < minimum || value > maximum) {
     throw new BebopRuntimeError(`${type} value is out of range: ${value}`);
   }
-}
-
-function fatalTextDecoder(): TextDecoder {
-  return (sharedFatalTextDecoder ??= new TextDecoder("utf-8", { fatal: true }));
 }
 
 /** Validates UTF-8 without allocating a JavaScript string. */
@@ -129,10 +145,19 @@ export function validateUtf8(bytes: Uint8Array): void {
 
 /** Decodes validated UTF-8 with the optimized small-string path used by Bebop. */
 export function decodeUtf8(bytes: Uint8Array): string {
-  if (bytes.length === 0) return emptyString;
-  if (bytes.length >= textDecoderThreshold) {
+  return decodeUtf8Range(bytes, 0, bytes.length);
+}
+
+/** @internal */
+export function decodeUtf8Range(bytes: Uint8Array, start: number, end: number): string {
+  const length = end - start;
+  if (length === 0) return emptyString;
+  if (length >= textDecoderThreshold) {
     try {
-      return fatalTextDecoder().decode(bytes);
+      sharedFatalTextDecoder ??= new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+      return sharedFatalTextDecoder.decode(
+        start === 0 && end === bytes.length ? bytes : bytes.subarray(start, end),
+      );
     } catch (error) {
       if (error instanceof TypeError) invalidUtf8(error);
       throw error;
@@ -140,24 +165,24 @@ export function decodeUtf8(bytes: Uint8Array): string {
   }
 
   let result = "";
-  let index = 0;
-  while (index < bytes.length) {
+  let index = start;
+  while (index < end) {
     const a = bytes[index++]!;
     let codePoint: number;
     if (a < 0x80) {
       codePoint = a;
     } else if (a >= 0xc2 && a < 0xe0) {
-      const b = continuation(bytes, index++);
+      const b = continuationRange(bytes, index++, end);
       codePoint = ((a & 0x1f) << 6) | (b & 0x3f);
     } else if (a >= 0xe0 && a < 0xf0) {
-      const b = continuation(bytes, index++);
-      const c = continuation(bytes, index++);
+      const b = continuationRange(bytes, index++, end);
+      const c = continuationRange(bytes, index++, end);
       if ((a === 0xe0 && b < 0xa0) || (a === 0xed && b >= 0xa0)) invalidUtf8();
       codePoint = ((a & 0x0f) << 12) | ((b & 0x3f) << 6) | (c & 0x3f);
     } else if (a >= 0xf0 && a < 0xf5) {
-      const b = continuation(bytes, index++);
-      const c = continuation(bytes, index++);
-      const d = continuation(bytes, index++);
+      const b = continuationRange(bytes, index++, end);
+      const c = continuationRange(bytes, index++, end);
+      const d = continuationRange(bytes, index++, end);
       if ((a === 0xf0 && b < 0x90) || (a === 0xf4 && b >= 0x90)) invalidUtf8();
       codePoint = ((a & 0x07) << 18) | ((b & 0x3f) << 12) | ((c & 0x3f) << 6) | (d & 0x3f);
     } else {
@@ -178,6 +203,13 @@ export function decodeUtf8(bytes: Uint8Array): string {
 
 function continuation(bytes: Uint8Array, index: number): number {
   if (index >= bytes.length) invalidUtf8();
+  const byte = bytes[index]!;
+  if ((byte & 0xc0) !== 0x80) invalidUtf8();
+  return byte;
+}
+
+function continuationRange(bytes: Uint8Array, index: number, end: number): number {
+  if (index >= end) invalidUtf8();
   const byte = bytes[index]!;
   if ((byte & 0xc0) !== 0x80) invalidUtf8();
   return byte;
@@ -209,7 +241,8 @@ export function utf8ByteLength(value: string): number {
 
 export class BebopReader {
   readonly buffer: Uint8Array;
-  readonly view: DataView;
+  private readonly dataView: DataView;
+  private readonly dataOffset: number;
   readonly copyArrays: boolean;
   readonly maxCollectionLength: number;
   readonly maxDepth: number;
@@ -217,15 +250,37 @@ export class BebopReader {
   protected nestingDepth: number;
   index = 0;
 
-  constructor(buffer: Uint8Array, options?: BebopReaderOptions, depth = 0) {
+  constructor(buffer: Uint8Array, options?: BebopReaderOptions, depth = 0, parentView?: DataView) {
     const resolved = resolveBebopReaderOptions(options);
     this.buffer = buffer;
-    this.view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    if (
+      parentView !== undefined
+      && parentView.buffer === buffer.buffer
+      && buffer.byteOffset >= parentView.byteOffset
+      && buffer.byteOffset + buffer.byteLength <= parentView.byteOffset + parentView.byteLength
+    ) {
+      this.dataView = parentView;
+      this.dataOffset = buffer.byteOffset - parentView.byteOffset;
+    } else {
+      this.dataView = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+      this.dataOffset = 0;
+    }
     this.copyArrays = resolved.copyArrays;
     this.maxCollectionLength = resolved.maxCollectionLength;
     this.maxDepth = resolved.maxDepth;
     this.options = resolved;
     this.nestingDepth = depth;
+  }
+
+  get view(): DataView {
+    return this.dataOffset === 0 && this.dataView.byteLength === this.buffer.byteLength
+      ? this.dataView
+      : new DataView(this.buffer.buffer, this.buffer.byteOffset, this.buffer.byteLength);
+  }
+
+  /** @internal */
+  get sharedDataView(): DataView {
+    return this.dataView;
   }
 
   get length(): number {
@@ -273,47 +328,47 @@ export class BebopReader {
 
   readInt8(): number {
     this.require(1);
-    return this.view.getInt8(this.index++);
+    return this.dataView.getInt8(this.dataOffset + this.index++);
   }
 
   readUint16(): number {
     this.require(2);
-    const v = this.view.getUint16(this.index, true);
+    const v = this.dataView.getUint16(this.dataOffset + this.index, true);
     this.index += 2;
     return v;
   }
 
   readInt16(): number {
     this.require(2);
-    const v = this.view.getInt16(this.index, true);
+    const v = this.dataView.getInt16(this.dataOffset + this.index, true);
     this.index += 2;
     return v;
   }
 
   readUint32(): number {
     this.require(4);
-    const v = this.view.getUint32(this.index, true);
+    const v = this.dataView.getUint32(this.dataOffset + this.index, true);
     this.index += 4;
     return v;
   }
 
   readInt32(): number {
     this.require(4);
-    const v = this.view.getInt32(this.index, true);
+    const v = this.dataView.getInt32(this.dataOffset + this.index, true);
     this.index += 4;
     return v;
   }
 
   readUint64(): bigint {
     this.require(8);
-    const v = this.view.getBigUint64(this.index, true);
+    const v = this.dataView.getBigUint64(this.dataOffset + this.index, true);
     this.index += 8;
     return v;
   }
 
   readInt64(): bigint {
     this.require(8);
-    const v = this.view.getBigInt64(this.index, true);
+    const v = this.dataView.getBigInt64(this.dataOffset + this.index, true);
     this.index += 8;
     return v;
   }
@@ -330,24 +385,24 @@ export class BebopReader {
 
   readFloat16(): number {
     this.require(2);
-    if (typeof this.view.getFloat16 !== "function") {
+    if (typeof this.dataView.getFloat16 !== "function") {
       throw new BebopRuntimeError("DataView.getFloat16 is not available in this JavaScript runtime");
     }
-    const v = this.view.getFloat16(this.index, true);
+    const v = this.dataView.getFloat16(this.dataOffset + this.index, true);
     this.index += 2;
     return v;
   }
 
   readFloat32(): number {
     this.require(4);
-    const v = this.view.getFloat32(this.index, true);
+    const v = this.dataView.getFloat32(this.dataOffset + this.index, true);
     this.index += 4;
     return v;
   }
 
   readFloat64(): number {
     this.require(8);
-    const v = this.view.getFloat64(this.index, true);
+    const v = this.dataView.getFloat64(this.dataOffset + this.index, true);
     this.index += 8;
     return v;
   }
@@ -449,15 +504,7 @@ export class BebopReader {
   }
 
   readString(): string {
-    const lengthBytes = this.readUint32();
-    this.require(lengthBytes + 1);
-    const start = this.index;
-    const end = start + lengthBytes;
-    if (this.buffer[end] !== 0) {
-      throw new BebopRuntimeError("string missing NUL terminator");
-    }
-    this.index = end + 1;
-    return decodeUtf8(this.buffer.subarray(start, end));
+    return decodeUtf8(this.readStringBytes());
   }
 
   /** Reads a string's bytes without copying. Aggregate view readers validate them. */
@@ -480,7 +527,7 @@ export class BebopReader {
   }
 
   readLengthPrefixed<Value>(decode: (reader: BebopReader) => Value): Value {
-    const reader = new BebopReader(this.readLengthPrefixedView(), this.options, this.nestingDepth);
+    const reader = new BebopReader(this.readLengthPrefixedView(), this.options, this.nestingDepth, this.dataView);
     const value = decode(reader);
     if (reader.index !== reader.length) {
       throw new BebopRuntimeError("length-prefixed value contains trailing data");
@@ -496,7 +543,7 @@ export class BebopReader {
       throw new BebopRuntimeError("message length exceeds input size");
     }
     this.index = end;
-    return new BebopMessageView(this.buffer.subarray(start, end), this.options, this.nestingDepth);
+    return new BebopMessageView(this.buffer.subarray(start, end), this.options, this.nestingDepth, this.dataView);
   }
 
   readNested<Value>(codec: NestedCodec<Value>): Value {
@@ -660,9 +707,57 @@ export class BebopWriter {
     this.length = 0;
   }
 
+  /** @internal */
+  transaction<T>(write: () => T): T {
+    const length = this.length;
+    const fields = this.messageTags.length;
+    const messages = this.messageTagStarts.length;
+    try {
+      return write();
+    } catch (error) {
+      this.length = length;
+      this.messageTags.length = fields;
+      this.messageOffsets.length = fields;
+      this.messageTagStarts.length = messages;
+      this.messagePayloadStarts.length = messages;
+      throw error;
+    }
+  }
+
+  /** @internal */
+  overlaps(other: BebopWriter): boolean {
+    const a = this.buffer;
+    const b = other.buffer;
+    return a.buffer === b.buffer &&
+      a.byteOffset < b.byteOffset + b.byteLength &&
+      b.byteOffset < a.byteOffset + a.byteLength;
+  }
+
+  /** @internal */
+  writeIndexBlock(kind: number, count: number, width: number): number {
+    requireInteger(count, 0, 0xffff_ffff, "index entry count");
+    const entryBytes = width * count;
+    const bodySize = 5 + entryBytes;
+    requireInteger(bodySize, 0, 0xffff_ffff, "index block size");
+    const start = this.reserve(4 + bodySize);
+    this.view.setUint32(start, bodySize, true);
+    this.buffer[start + 4] = kind;
+    this.view.setUint32(start + 5, count, true);
+    if (kind !== 1 && kind !== 4) {
+      this.buffer.fill(0xff, start + 9, start + 9 + entryBytes);
+    }
+    return start;
+  }
+
+  /** @internal */
+  patchIndexWord(position: number, value: number): void {
+    this.view.setUint32(position, value, true);
+  }
+
   writeByte(value: number): void {
     requireInteger(value, 0, 0xff, "byte");
-    this.buffer[this.reserve(1)] = value;
+    const index = this.reserve(1);
+    this.buffer[index] = value;
   }
 
   writeTag(value: number): void {
@@ -675,43 +770,51 @@ export class BebopWriter {
 
   writeInt8(value: number): void {
     requireInteger(value, -0x80, 0x7f, "int8");
-    this.view.setInt8(this.reserve(1), value);
+    const index = this.reserve(1);
+    this.view.setInt8(index, value);
   }
 
   writeUint16(value: number): void {
     requireInteger(value, 0, 0xffff, "uint16");
-    this.view.setUint16(this.reserve(2), value, true);
+    const index = this.reserve(2);
+    this.view.setUint16(index, value, true);
   }
 
   writeInt16(value: number): void {
     requireInteger(value, -0x8000, 0x7fff, "int16");
-    this.view.setInt16(this.reserve(2), value, true);
+    const index = this.reserve(2);
+    this.view.setInt16(index, value, true);
   }
 
   writeUint32(value: number): void {
     requireInteger(value, 0, 0xffff_ffff, "uint32");
-    this.view.setUint32(this.reserve(4), value, true);
+    const index = this.reserve(4);
+    this.view.setUint32(index, value, true);
   }
 
   writeInt32(value: number): void {
     requireInteger(value, -0x8000_0000, 0x7fff_ffff, "int32");
-    this.view.setInt32(this.reserve(4), value, true);
+    const index = this.reserve(4);
+    this.view.setInt32(index, value, true);
   }
 
   writeUint64(value: bigint): void {
     requireBigInt(value, 0n, 0xffff_ffff_ffff_ffffn, "uint64");
-    this.view.setBigUint64(this.reserve(8), value, true);
+    const index = this.reserve(8);
+    this.view.setBigUint64(index, value, true);
   }
 
   writeInt64(value: bigint): void {
     requireBigInt(value, -0x8000_0000_0000_0000n, 0x7fff_ffff_ffff_ffffn, "int64");
-    this.view.setBigInt64(this.reserve(8), value, true);
+    const index = this.reserve(8);
+    this.view.setBigInt64(index, value, true);
   }
 
   writeUint128(value: bigint): void {
     requireBigInt(value, 0n, 0xffff_ffff_ffff_ffff_ffff_ffff_ffff_ffffn, "uint128");
-    this.writeUint64(value & 0xffff_ffff_ffff_ffffn);
-    this.writeUint64(value >> 64n);
+    const index = this.reserve(16);
+    this.view.setBigUint64(index, value & 0xffff_ffff_ffff_ffffn, true);
+    this.view.setBigUint64(index + 8, value >> 64n, true);
   }
 
   writeInt128(value: bigint): void {
@@ -722,23 +825,27 @@ export class BebopWriter {
       "int128",
     );
     const encoded = value < 0n ? value + (1n << 128n) : value;
-    this.writeUint64(encoded & 0xffff_ffff_ffff_ffffn);
-    this.writeUint64(encoded >> 64n);
+    const index = this.reserve(16);
+    this.view.setBigUint64(index, encoded & 0xffff_ffff_ffff_ffffn, true);
+    this.view.setBigUint64(index + 8, encoded >> 64n, true);
   }
 
   writeFloat16(value: number): void {
     if (typeof this.view.setFloat16 !== "function") {
       throw new BebopRuntimeError("DataView.setFloat16 is not available in this JavaScript runtime");
     }
-    this.view.setFloat16(this.reserve(2), value, true);
+    const index = this.reserve(2);
+    this.view.setFloat16(index, value, true);
   }
 
   writeFloat32(value: number): void {
-    this.view.setFloat32(this.reserve(4), value, true);
+    const index = this.reserve(4);
+    this.view.setFloat32(index, value, true);
   }
 
   writeFloat64(value: number): void {
-    this.view.setFloat64(this.reserve(8), value, true);
+    const index = this.reserve(8);
+    this.view.setFloat64(index, value, true);
   }
 
   writeBFloat16(value: BFloat16): void {
@@ -747,15 +854,22 @@ export class BebopWriter {
 
   writeTimestamp(value: BebopTimestamp): void {
     const wire = BebopTimestamp.toWire(value);
-    this.writeInt64(wire.seconds);
-    this.writeInt32(wire.nanoseconds);
-    this.writeInt32(wire.offsetMs);
+    requireBigInt(wire.seconds, -0x8000_0000_0000_0000n, 0x7fff_ffff_ffff_ffffn, "int64");
+    requireInteger(wire.nanoseconds, -0x8000_0000, 0x7fff_ffff, "int32");
+    requireInteger(wire.offsetMs, -0x8000_0000, 0x7fff_ffff, "int32");
+    const index = this.reserve(16);
+    this.view.setBigInt64(index, wire.seconds, true);
+    this.view.setInt32(index + 8, wire.nanoseconds, true);
+    this.view.setInt32(index + 12, wire.offsetMs, true);
   }
 
   writeDuration(value: BebopDuration): void {
     const wire = BebopDuration.toWire(value);
-    this.writeInt64(wire.seconds);
-    this.writeInt32(wire.nanoseconds);
+    requireBigInt(wire.seconds, -0x8000_0000_0000_0000n, 0x7fff_ffff_ffff_ffffn, "int64");
+    requireInteger(wire.nanoseconds, -0x8000_0000, 0x7fff_ffff, "int32");
+    const index = this.reserve(12);
+    this.view.setBigInt64(index, wire.seconds, true);
+    this.view.setInt32(index + 8, wire.nanoseconds, true);
   }
 
   writeBytes(value: Uint8Array): void {
@@ -767,12 +881,15 @@ export class BebopWriter {
   /** Writes a length-prefixed byte array, or exactly `length` bytes for fixed arrays. */
   writeUint8Array(value: Uint8Array, length?: number): void {
     if (length === undefined) {
-      this.writeUint32(value.length);
-    } else {
-      requireLength(length);
-      if (value.length !== length) {
-        throw new BebopRuntimeError(`expected fixed length ${length}, got ${value.length}`);
-      }
+      requireInteger(value.length, 0, 0xffff_ffff, "uint32");
+      const index = this.reserve(4 + value.length);
+      this.view.setUint32(index, value.length, true);
+      if (value.length !== 0) this.buffer.set(value, index + 4);
+      return;
+    }
+    requireLength(length);
+    if (value.length !== length) {
+      throw new BebopRuntimeError(`expected fixed length ${length}, got ${value.length}`);
     }
     this.writeBytes(value);
   }
@@ -794,11 +911,23 @@ export class BebopWriter {
 
   writeString(value: string): void {
     const stringLength = value.length;
-    const start = this.reserve(4);
+    const start = this.length;
     const writeStart = start + 4;
     let writeIndex = writeStart;
+    const initialEnd = writeStart + stringLength + 1;
+    if (!Number.isSafeInteger(initialEnd)) throw new BebopRuntimeError("writer length overflow");
+    if (initialEnd > this.buffer.length) {
+      this.guaranteeBufferLength(initialEnd);
+    }
+    const buffer = this.buffer;
+    let i = 0;
+    for (; i < stringLength; i++) {
+      const byte = value.charCodeAt(i);
+      if (byte >= 0x80) break;
+      buffer[writeIndex++] = byte;
+    }
 
-    for (let i = 0; i < stringLength; i++) {
+    for (; i < stringLength; i++) {
       const a = value.charCodeAt(i);
       let codePoint = a;
       if (a >= 0xd800 && a <= 0xdbff) {
@@ -897,13 +1026,14 @@ export class BebopWriter {
       blockMask |= 1 << ((this.messageTags[index]! - 1) >>> 5);
     }
     const directory = messageDirectoryLayout(fieldCount, maxTag, blockMask);
-    const bodySize = payloadSize
-      + Math.max(0, fieldCount - 1) * offsetWidth
-      + directory.size
-      + 1;
+    const trailerSize = Math.max(0, fieldCount - 1) * offsetWidth + directory.size + 1;
+    const bodySize = payloadSize + trailerSize;
     if (bodySize > 0xffff_ffff) {
       throw new BebopRuntimeError("message body exceeds uint32 length");
     }
+    const endLength = this.length + trailerSize;
+    if (!Number.isSafeInteger(endLength)) throw new BebopRuntimeError("writer length overflow");
+    this.guaranteeBufferLength(endLength);
 
     for (let index = 1; index < fieldCount; index++) {
       this.writeOffset(this.messageOffsets[tagStart + index]!, offsetWidth);
@@ -989,14 +1119,18 @@ export class BebopWriter {
   }
 
   private writeTypedArray(value: BebopTypedArray, length?: number): void {
+    const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
     if (length === undefined) {
-      this.writeUint32(value.length);
-    } else {
-      requireLength(length);
-      if (value.length !== length) {
-        throw new BebopRuntimeError(`expected fixed length ${length}, got ${value.length}`);
-      }
+      requireInteger(value.length, 0, 0xffff_ffff, "uint32");
+      const index = this.reserve(4 + bytes.length);
+      this.view.setUint32(index, value.length, true);
+      if (bytes.length !== 0) this.buffer.set(bytes, index + 4);
+      return;
     }
-    this.writeBytes(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+    requireLength(length);
+    if (value.length !== length) {
+      throw new BebopRuntimeError(`expected fixed length ${length}, got ${value.length}`);
+    }
+    this.writeBytes(bytes);
   }
 }

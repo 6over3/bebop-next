@@ -46,6 +46,11 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     /// The number of bytes written so far.
     public var count: Int { _count }
 
+    /// Reset the writer for reuse, retaining its allocated capacity.
+    public mutating func reset() {
+        _count = 0
+    }
+
     @usableFromInline
     mutating func grow(to minCapacity: Int) {
         precondition(minCapacity >= 0, "BebopWriter capacity overflow")
@@ -209,23 +214,36 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     @inlinable
     public mutating func writeString(_ value: String) {
         var value = value
-        value.withUTF8 { utf8 in
-            let length = utf8.count
-            precondition(length <= Int(UInt32.max), "string exceeds uint32 length")
-            ensureCapacity(for: 4 + length + 1)
-            storage.storeBytes(
-                of: UInt32(length).littleEndian, toByteOffset: _count, as: UInt32.self
-            )
-            _count &+= 4
-            if length > 0 {
-                (storage + _count).copyMemory(
-                    from: UnsafeRawPointer(utf8.baseAddress!), byteCount: length
-                )
-            }
-            _count &+= length
-            storage.storeBytes(of: 0 as UInt8, toByteOffset: _count, as: UInt8.self)
-            _count &+= 1
+        value.withUTF8 { writeUTF8(UnsafeRawBufferPointer($0)) }
+    }
+
+    /// Writes a map key using its original UTF-8 spelling.
+    @inlinable @inline(__always)
+    public mutating func writeStringKey(_ key: BebopStringKey) {
+        switch key.storage {
+        case .string(let value):
+            writeString(value)
+        case .encoded(let view):
+            view.rawBytes.withUnsafeBytes { writeUTF8($0) }
         }
+    }
+
+    @inlinable
+    @inline(__always)
+    mutating func writeUTF8(_ utf8: UnsafeRawBufferPointer) {
+        let length = utf8.count
+        precondition(UInt64(length) <= UInt64(UInt32.max), "string exceeds uint32 length")
+        ensureCapacity(for: 4 + length + 1)
+        storage.storeBytes(
+            of: UInt32(length).littleEndian, toByteOffset: _count, as: UInt32.self
+        )
+        _count &+= 4
+        if length > 0 {
+            (storage + _count).copyMemory(from: utf8.baseAddress!, byteCount: length)
+        }
+        _count &+= length
+        storage.storeBytes(of: 0 as UInt8, toByteOffset: _count, as: UInt8.self)
+        _count &+= 1
     }
 
     // MARK: - UUID
@@ -356,7 +374,7 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     public mutating func writeDynamicArray<C: Collection>(
         _ values: C, _ body: (inout BebopWriter, C.Element) -> Void
     ) {
-        precondition(values.count <= Int(UInt32.max), "array exceeds uint32 element count")
+        precondition(UInt64(values.count) <= UInt64(UInt32.max), "array exceeds uint32 element count")
         writeUInt32(UInt32(values.count))
         for value in values {
             body(&self, value)
@@ -368,7 +386,7 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     public mutating func writeDynamicMap<K, V>(
         _ map: [K: V], _ body: (inout BebopWriter, K, V) -> Void
     ) {
-        precondition(map.count <= Int(UInt32.max), "map exceeds uint32 entry count")
+        precondition(UInt64(map.count) <= UInt64(UInt32.max), "map exceeds uint32 entry count")
         writeUInt32(UInt32(map.count))
         for (k, v) in map {
             body(&self, k, v)
@@ -377,7 +395,7 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
 
     @inlinable
     public mutating func writeLengthPrefixedArray(_ values: [some BebopScalar]) {
-        precondition(values.count <= Int(UInt32.max), "array exceeds uint32 element count")
+        precondition(UInt64(values.count) <= UInt64(UInt32.max), "array exceeds uint32 element count")
         writeUInt32(UInt32(values.count))
         writeArray(values)
     }
@@ -425,7 +443,7 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
         precondition(count >= 0 && count <= N)
         precondition(payloadStart >= 4 && payloadStart <= _count)
         let payloadSize = _count - payloadStart
-        precondition(payloadSize <= Int(UInt32.max))
+        precondition(UInt64(payloadSize) <= UInt64(UInt32.max))
         let tagValues = tags.span
         let offsetValues = offsets.span
         if count == 0 {
@@ -434,7 +452,7 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
             precondition(offsetValues[0] == 0)
         }
         for index in 0..<count {
-            precondition(Int(offsetValues[index]) <= payloadSize)
+            precondition(UInt64(offsetValues[index]) <= UInt64(payloadSize))
             if index > 0 {
                 precondition(tagValues[index] > tagValues[index - 1])
                 precondition(offsetValues[index] >= offsetValues[index - 1])
@@ -502,10 +520,10 @@ public struct BebopWriter: ~Copyable, @unchecked Sendable {
     /// Finishes the value begun at `position` and writes its body length.
     @inlinable
     public mutating func endLengthPrefixedValue(at position: Int) {
-        precondition(_count - position - 4 <= Int(UInt32.max), "message exceeds uint32 length")
-        let length = UInt32(_count - position - 4)
+        let length = _count - position - 4
+        precondition(length >= 0 && UInt64(length) <= UInt64(UInt32.max), "message exceeds uint32 length")
         storage.storeBytes(
-            of: length.littleEndian, toByteOffset: position, as: UInt32.self
+            of: UInt32(length).littleEndian, toByteOffset: position, as: UInt32.self
         )
     }
 

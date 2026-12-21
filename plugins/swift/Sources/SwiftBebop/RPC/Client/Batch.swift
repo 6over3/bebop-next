@@ -2,7 +2,7 @@ import Synchronization
 
 public final class Batch<Channel: BebopChannel>: Sendable {
     @usableFromInline let channel: Channel
-    private let metadata: [String: String]
+    private let metadata: [BebopStringKey: String]
 
     private struct State: Sendable {
         var calls: [BatchCall] = []
@@ -12,7 +12,7 @@ public final class Batch<Channel: BebopChannel>: Sendable {
 
     private let _state = Mutex(State())
 
-    init(channel: Channel, metadata: [String: String] = [:]) {
+    init(channel: Channel, metadata: [BebopStringKey: String] = [:]) {
         self.channel = channel
         self.metadata = metadata
     }
@@ -160,7 +160,7 @@ public final class Batch<Channel: BebopChannel>: Sendable {
 }
 
 public extension BebopChannel {
-    func makeBatch(metadata: [String: String] = [:]) -> Batch<Self> {
+    func makeBatch(metadata: [BebopStringKey: String] = [:]) -> Batch<Self> {
         Batch(channel: self, metadata: metadata)
     }
 }

@@ -1,4 +1,4 @@
-import { decode, encode } from "../codec.js";
+import { decode, encode, type BebopInput } from "../codec.js";
 import { BebopEmpty } from "../empty.js";
 import { resolveBebopReaderOptions, type BebopReaderOptions } from "../wire.js";
 import {
@@ -178,7 +178,7 @@ export class BebopRouterBuilder {
 
   registerUnary<Request, Response, RequestView>(
     method: BebopServiceMethod<Request, Response, RequestView>,
-    handler: (request: RequestView, context: RpcContext) => Awaitable<Response>,
+    handler: (request: RequestView, context: RpcContext) => Awaitable<BebopInput<Response>>,
   ): this {
     const viewOptions = this.viewOptions;
     return this.register(method.id, {
@@ -195,7 +195,7 @@ export class BebopRouterBuilder {
     handler: (
       request: RequestView,
       context: RpcContext,
-    ) => Awaitable<StreamSource<Response>>,
+    ) => Awaitable<StreamSource<BebopInput<Response>>>,
   ): this {
     const viewOptions = this.viewOptions;
     const registration: ServerStreamRegistration = {
@@ -216,7 +216,7 @@ export class BebopRouterBuilder {
 
   registerClientStream<Request, Response, RequestView>(
     method: BebopServiceMethod<Request, Response, RequestView>,
-    handler: (requests: ReadableStream<RequestView>, context: RpcContext) => Awaitable<Response>,
+    handler: (requests: ReadableStream<RequestView>, context: RpcContext) => Awaitable<BebopInput<Response>>,
   ): this {
     const bufferSize = this.requestStreamBufferSize;
     const viewOptions = this.viewOptions;
@@ -241,7 +241,7 @@ export class BebopRouterBuilder {
     handler: (
       requests: ReadableStream<RequestView>,
       context: RpcContext,
-    ) => Awaitable<StreamSource<Response>>,
+    ) => Awaitable<StreamSource<BebopInput<Response>>>,
   ): this {
     const bufferSize = this.requestStreamBufferSize;
     const viewOptions = this.viewOptions;
@@ -335,10 +335,7 @@ class DefaultBebopRouter implements BebopRouter {
       ),
       allowUnauthenticatedFutureOwners: config.allowUnauthenticatedFutureOwners ?? false,
     };
-    this.readerOptions = {
-      maxCollectionLength: readerOptions.maxCollectionLength,
-      maxDepth: readerOptions.maxDepth,
-    };
+    this.readerOptions = readerOptions;
   }
 
   async unary(methodId: number, payload: Uint8Array, context = new RpcContext()): Promise<Uint8Array> {
@@ -434,13 +431,13 @@ class DefaultBebopRouter implements BebopRouter {
       throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "batch call IDs must be unique");
     }
     const executionOrder = orderBatchDependencies(calls);
-    const results = new Map<number, Promise<BatchResult>>();
+    const results = new Map<number, Promise<BebopInput<BatchResult>>>();
     for (const callId of executionOrder) {
       const call = calls.get(callId);
       if (call === undefined) {
         throw new BebopRpcError(StatusCode.INTERNAL, `batch call ${callId} was not found`);
       }
-      const pending = (async (): Promise<BatchResult> => {
+      const pending = (async (): Promise<BebopInput<BatchResult>> => {
         try {
           let callPayload = call.payload;
           let upstreamMetadata: ReadonlyMap<string, string> | undefined;
@@ -495,7 +492,7 @@ class DefaultBebopRouter implements BebopRouter {
       })();
       results.set(callId, pending);
     }
-    const pendingResults: Promise<BatchResult>[] = [];
+    const pendingResults: Promise<BebopInput<BatchResult>>[] = [];
     for (const call of request.calls) {
       const result = results.get(call.callId);
       if (result === undefined) {

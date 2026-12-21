@@ -24,16 +24,27 @@ option(BENCH_PROTOBUF "Benchmark Protobuf-C" OFF)
 option(BENCH_MSGPACK  "Benchmark MessagePack" OFF)
 option(BENCH_SIMDJSON "Benchmark simdjson" OFF)
 
+set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(BENCH_BEBOP)
   set(BEBOP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
+  find_program(BEBOPC_EXECUTABLE NAMES bebopc
+    HINTS "${BEBOP_ROOT}/build/cmake/bin" REQUIRED)
+  set(BEBOP_SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/schemas/benchmark.bop")
+  add_custom_command(
+    OUTPUT "${GENERATED_DIR}/benchmark.bb.c" "${GENERATED_DIR}/benchmark.bb.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${GENERATED_DIR}"
+    COMMAND "${BEBOPC_EXECUTABLE}" build "${BEBOP_SCHEMA}" "--c_out=${GENERATED_DIR}"
+    DEPENDS "${BEBOPC_EXECUTABLE}" "${BEBOP_SCHEMA}"
+    VERBATIM
+  )
   add_library(bebop_runtime STATIC
     ${BEBOP_ROOT}/bebop/src/bebop_wire.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/generated/benchmark.bb.c
+    "${GENERATED_DIR}/benchmark.bb.c"
   )
   target_include_directories(bebop_runtime PUBLIC
     ${BEBOP_ROOT}/bebop/include
     ${BEBOP_ROOT}/vendor/cwisstable
-    ${CMAKE_CURRENT_SOURCE_DIR}/generated
+    "${GENERATED_DIR}"
   )
   target_compile_definitions(bebop_runtime PRIVATE BEBOP_RUNTIME_ONLY=1 BEBOP_WIRE_SINGLE_THREADED=1)
   target_compile_options(bebop_runtime PRIVATE
@@ -45,26 +56,35 @@ if(BENCH_PROTOBUF)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(PROTOBUF_C REQUIRED libprotobuf-c)
 
-  set(PROTO_GENERATED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated")
+  find_program(PROTOC_EXECUTABLE NAMES protoc REQUIRED)
+  find_program(PROTOC_C_PLUGIN NAMES protoc-gen-c REQUIRED)
+  find_path(PROTO_INCLUDE_DIR NAMES google/protobuf/duration.proto REQUIRED)
   set(PROTO_SCHEMA "${CMAKE_CURRENT_SOURCE_DIR}/schemas/benchmark.proto")
-  set(PROTO_GENERATED_C "${PROTO_GENERATED_DIR}/benchmark.pb-c.c")
-  set(PROTO_GENERATED_H "${PROTO_GENERATED_DIR}/benchmark.pb-c.h")
+  set(PROTO_DURATION "${PROTO_INCLUDE_DIR}/google/protobuf/duration.proto")
+  set(PROTO_TIMESTAMP "${PROTO_INCLUDE_DIR}/google/protobuf/timestamp.proto")
+  set(PROTO_GENERATED_C
+    "${GENERATED_DIR}/benchmark.pb-c.c"
+    "${GENERATED_DIR}/google/protobuf/duration.pb-c.c"
+    "${GENERATED_DIR}/google/protobuf/timestamp.pb-c.c"
+  )
 
   add_custom_command(
-    OUTPUT ${PROTO_GENERATED_C} ${PROTO_GENERATED_H}
-    COMMAND protoc --c_out=${PROTO_GENERATED_DIR} --proto_path=${CMAKE_CURRENT_SOURCE_DIR}/schemas benchmark.proto
-    DEPENDS ${PROTO_SCHEMA}
-    COMMENT "Generating protobuf-c code from benchmark.proto"
+    OUTPUT ${PROTO_GENERATED_C}
+      "${GENERATED_DIR}/benchmark.pb-c.h"
+      "${GENERATED_DIR}/google/protobuf/duration.pb-c.h"
+      "${GENERATED_DIR}/google/protobuf/timestamp.pb-c.h"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${GENERATED_DIR}"
+    COMMAND "${PROTOC_EXECUTABLE}" "--plugin=protoc-gen-c=${PROTOC_C_PLUGIN}"
+      "--c_out=${GENERATED_DIR}" "--proto_path=${CMAKE_CURRENT_SOURCE_DIR}/schemas"
+      "--proto_path=${PROTO_INCLUDE_DIR}" "${PROTO_SCHEMA}" "${PROTO_DURATION}" "${PROTO_TIMESTAMP}"
+    DEPENDS "${PROTOC_EXECUTABLE}" "${PROTOC_C_PLUGIN}" "${PROTO_SCHEMA}" "${PROTO_DURATION}" "${PROTO_TIMESTAMP}"
+    VERBATIM
   )
 
-  add_library(protobuf_generated STATIC
-    ${PROTO_GENERATED_C}
-    ${PROTO_GENERATED_DIR}/google/protobuf/duration.pb-c.c
-    ${PROTO_GENERATED_DIR}/google/protobuf/timestamp.pb-c.c
-  )
+  add_library(protobuf_generated STATIC ${PROTO_GENERATED_C})
   target_include_directories(protobuf_generated PUBLIC
     ${PROTOBUF_C_INCLUDE_DIRS}
-    ${PROTO_GENERATED_DIR}
+    "${GENERATED_DIR}"
   )
   target_link_directories(protobuf_generated PUBLIC ${PROTOBUF_C_LIBRARY_DIRS})
   target_link_libraries(protobuf_generated PUBLIC ${PROTOBUF_C_LIBRARIES})
@@ -96,6 +116,8 @@ add_library(bench_harness STATIC
 )
 target_include_directories(bench_harness PUBLIC include)
 target_link_libraries(bench_harness PUBLIC benchmark::benchmark)
+target_compile_definitions(bench_harness PRIVATE
+  "BENCHMARK_FIXTURES_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../fixtures\"")
 
 set(BENCH_SOURCES "")
 set(BENCH_LIBS "")
@@ -158,7 +180,7 @@ add_custom_target(bench
 )
 
 add_custom_target(bench-json
-  COMMAND run_benchmarks --benchmark_format=json --benchmark_out=${CMAKE_CURRENT_SOURCE_DIR}/results/benchmark.json
+  COMMAND run_benchmarks --benchmark_format=json --benchmark_out=benchmark.json
   DEPENDS run_benchmarks
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )

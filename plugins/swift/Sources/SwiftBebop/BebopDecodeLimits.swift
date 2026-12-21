@@ -16,4 +16,10 @@ public struct BebopDecodeLimits: Sendable, Hashable {
 
     /// Production-safe default decoding limits.
     public static let `default` = BebopDecodeLimits()
+
+    /// Unbounded decoding limits for already-validated or trusted views.
+    public static let unlimited = BebopDecodeLimits(
+        maxCollectionElements: .max,
+        maxDepth: .max
+    )
 }

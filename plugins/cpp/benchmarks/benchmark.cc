@@ -108,7 +108,7 @@ void Run(std::size_t entity_count) {
 
   bench::Snapshot source;
   source.tick = 0;
-  source.entities = std::move(entities);
+  source.entities = entities;
   source.scene = scene;
   bench::SnapshotRef reference{
       .tick = 0, .entities = *source.entities, .scene = scene};
@@ -148,9 +148,7 @@ void Run(std::size_t entity_count) {
   const Bebop_View c_input{
       reinterpret_cast<const std::uint8_t*>(encoded->data()), encoded->size()};
   std::vector<std::byte> arena_storage(arena_size);
-  std::pmr::monotonic_buffer_resource arena(arena_storage.data(),
-      arena_storage.size(),
-      std::pmr::null_memory_resource());
+  bebop::Arena arena(arena_storage);
   auto view = bench::SnapshotView::Parse(*encoded);
   Check(view.has_value());
 
@@ -183,15 +181,9 @@ void Run(std::size_t entity_count) {
     KeepAlive(bytes.data);
     return bytes.length;
   });
-  Measure("cpp owning decode", encoded->size(), iterations, [&](std::size_t) {
-    auto decoded = bebop::Decode<bench::Snapshot>(*encoded);
-    Check(decoded.has_value());
-    KeepAlive(decoded->entities->data());
-    return decoded->entities->size();
-  });
-  Measure("cpp pmr decode", encoded->size(), iterations, [&](std::size_t) {
-    arena.release();
-    auto decoded = bebop::Decode<bench::pmr::Snapshot>(*encoded, arena);
+  Measure("cpp decode", encoded->size(), iterations, [&](std::size_t) {
+    arena.Reset();
+    auto decoded = bebop::Decode<bench::Snapshot>(*encoded, arena);
     Check(decoded.has_value());
     KeepAlive(decoded->entities->data());
     return decoded->entities->size();
@@ -212,10 +204,11 @@ void Run(std::size_t entity_count) {
     KeepAlive(decoded.entities.value.data);
     return decoded.entities.value.length;
   });
-  Measure("c view verify", encoded->size(), iterations, [&](std::size_t) {
-    Check(Bench_Snapshot_verify(c_input) == BEBOP_RESULT_OK);
-    KeepAlive(c_input.data);
-    return c_input.length;
+  Measure("c view parse", encoded->size(), iterations, [&](std::size_t) {
+    Bench_Snapshot_View parsed{};
+    Check(Bench_Snapshot_view(c_input, &parsed) == BEBOP_RESULT_OK);
+    KeepAlive(parsed.data);
+    return parsed.length;
   });
   Measure("cpp view parse", encoded->size(), iterations, [&](std::size_t) {
     auto parsed = bench::SnapshotView::Parse(*encoded);
@@ -237,8 +230,8 @@ void Run(std::size_t entity_count) {
 }
 
 void RunBytes() {
-  bench::BytePayload source;
-  source.values.resize(1024 * 1024, 0x2a);
+  const std::vector<std::uint8_t> bytes(1024 * 1024, 0x2a);
+  const bench::BytePayload source{.values = bytes};
   auto encoded = bebop::Encode(source);
   Check(encoded.has_value());
   std::vector<std::byte> output(encoded->size());
@@ -262,10 +255,12 @@ void RunBytes() {
     KeepAlive(output.data());
     return writer.position();
   });
-  Measure("cpp byte decode", encoded->size(), iterations, [&](std::size_t) {
-    auto decoded = bebop::Decode<bench::BytePayload>(*encoded);
+  bebop::Arena arena({});
+  Measure("cpp byte decode", 0, 262'144, [&](std::size_t) {
+    KeepAlive(encoded->data());
+    auto decoded = bebop::Decode<bench::BytePayload>(*encoded, arena);
     Check(decoded.has_value());
-    KeepAlive(decoded->values.data());
+    KeepAlive(&decoded);
     return decoded->values.size();
   });
   Measure(
@@ -332,22 +327,20 @@ void RunMapLookup() {
     Check(writer.Write(static_cast<std::uint32_t>(count) - index).has_value());
     Check(writer.WriteString("entity name").has_value());
   }
-  std::vector<std::size_t> scratch(count);
-  auto view = bebop::ParseView<std::map<std::uint32_t, std::string>>(
-      writer.written(), {}, scratch);
+  auto view = bench::MapPayloadView::Parse(writer.written());
   Check(view.has_value());
-  std::vector<std::size_t> words(count * 2 + 4);
-  bebop::IndexBuffer buffer(words);
+  bebop::MapLookupStorage lookups;
   std::printf("\n%zu variable-length map entries\n", count);
-  Measure("cpp map index build", 0, 256, [&](std::size_t) {
-    buffer.Reset();
-    auto cached = view->Index(buffer);
+  Measure("cpp map hash build", 0, 256, [&](std::size_t) {
+    lookups.Reset();
+    auto cached = bench::MapPayloadView::Parse(
+        writer.written(), bebop::IndexInput(lookups));
     Check(cached.has_value());
-    KeepAlive(words.data());
-    return cached->size();
+    return cached->values().size();
   });
-  buffer.Reset();
-  auto cached = view->Index(buffer);
+  lookups.Reset();
+  auto cached = bench::MapPayloadView::Parse(
+      writer.written(), bebop::IndexInput(lookups));
   Check(cached.has_value());
   std::size_t position = 0;
   auto measure = [&](const char* name, const auto& map) {
@@ -361,13 +354,14 @@ void RunMapLookup() {
       return value->size();
     });
   };
-  measure("cpp map scan lookup", *view);
-  measure("cpp map index lookup", *cached);
+  measure("cpp map scan lookup", view->values());
+  measure("cpp map hash lookup", cached->values());
 }
 
 void RunStructLookup() {
   bench::StringTable table;
-  table.names.assign(4096, "entity name");
+  const std::vector<std::string_view> names(4096, "entity name");
+  table.names = names;
   table.revision = 71;
   auto encoded = bebop::Encode(table);
   Check(encoded.has_value());

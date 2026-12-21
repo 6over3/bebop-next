@@ -139,16 +139,16 @@ void test_reflection_enum_descriptor(void)
 
   // Check enum members
   TEST_ASSERT_EQUAL_STRING("Unknown", desc->enum_def.members[0].name);
-  TEST_ASSERT_EQUAL(0, desc->enum_def.members[0].value);
+  TEST_ASSERT_EQUAL(0, desc->enum_def.members[0].value_bits);
 
   TEST_ASSERT_EQUAL_STRING("Active", desc->enum_def.members[1].name);
-  TEST_ASSERT_EQUAL(1, desc->enum_def.members[1].value);
+  TEST_ASSERT_EQUAL(1, desc->enum_def.members[1].value_bits);
 
   TEST_ASSERT_EQUAL_STRING("Inactive", desc->enum_def.members[2].name);
-  TEST_ASSERT_EQUAL(2, desc->enum_def.members[2].value);
+  TEST_ASSERT_EQUAL(2, desc->enum_def.members[2].value_bits);
 
   TEST_ASSERT_EQUAL_STRING("Pending", desc->enum_def.members[3].name);
-  TEST_ASSERT_EQUAL(3, desc->enum_def.members[3].value);
+  TEST_ASSERT_EQUAL(3, desc->enum_def.members[3].value_bits);
 }
 
 void test_reflection_message_descriptor(void)

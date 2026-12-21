@@ -22,7 +22,7 @@ type ParsedMessageIndex = {
 };
 
 type MessageViewContext = {
-  readonly options: BebopReaderOptions;
+  readonly options: BebopReaderOptions | undefined;
   readonly depth: number;
 };
 
@@ -220,14 +220,26 @@ export class BebopMessageView {
   readonly encoded: Uint8Array;
   private readonly index: ParsedMessageIndex;
   private readonly context: MessageViewContext;
+  private readonly dataView: DataView | undefined;
 
-  constructor(encoded: Uint8Array, options: BebopReaderOptions = {}, depth = 0) {
+  constructor(encoded: Uint8Array, options?: BebopReaderOptions, depth = 0, dataView?: DataView) {
     this.encoded = encoded;
     this.index = parseMessageIndex(encoded);
     this.context = { options, depth };
+    this.dataView = dataView;
   }
 
-  get readerOptions(): BebopReaderOptions {
+  /** @internal */
+  get payloadEnd(): number {
+    return this.index.payloadEnd;
+  }
+
+  /** @internal */
+  get sharedDataView(): DataView | undefined {
+    return this.dataView;
+  }
+
+  get readerOptions(): BebopReaderOptions | undefined {
     return this.context.options;
   }
 
@@ -245,7 +257,7 @@ export class BebopMessageView {
   read<Value>(tag: number, decode: (reader: BebopReader) => Value): Value | undefined {
     const encoded = this.field(tag);
     if (encoded === undefined) return undefined;
-    const reader = new BebopReader(encoded, this.context.options, this.context.depth);
+    const reader = new BebopReader(encoded, this.context.options, this.context.depth, this.dataView);
     const value = decode(reader);
     if (reader.index !== reader.length) {
       throw new BebopRuntimeError(`field ${tag} contains trailing data`);

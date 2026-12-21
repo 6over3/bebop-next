@@ -26,6 +26,13 @@ struct Metadata {
 struct Empty {}
 message EmptyMessage {}
 
+mut struct BlobBatch {
+    kind: byte;
+    chunks: byte[][];
+    marker: byte[2];
+    samples: uint32[];
+}
+
 /// A network snapshot.
 message WorldSnapshot {
     tick(1): uint32;

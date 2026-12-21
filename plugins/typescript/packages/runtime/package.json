@@ -35,6 +35,7 @@
     "./temporal": { "types": "./dist/temporal.d.ts", "import": "./dist/temporal.js" },
     "./uuid": { "types": "./dist/uuid.d.ts", "import": "./dist/uuid.js" },
     "./view": { "types": "./dist/view.d.ts", "import": "./dist/view.js" },
+    "./view-index": { "types": "./dist/view_index.bb.d.ts", "import": "./dist/view_index.bb.js" },
     "./wire": { "types": "./dist/wire.d.ts", "import": "./dist/wire.js" },
     "./package.json": "./package.json"
   },

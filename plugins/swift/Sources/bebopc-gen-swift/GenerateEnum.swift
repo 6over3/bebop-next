@@ -104,23 +104,10 @@ enum GenerateEnum {
 
         body.append("\(vis)var encodedSize: Int { \(String(encodedSize)) }")
 
-        try body.append(
-            """
-            \(vis)static let bebopReflection = BebopTypeReflection(
-                name: \(quoted(defName)),
-                fqn: \(quoted(defFqn)),
-                kind: .enum,
-                detail: .enum(
-                    EnumReflection(
-                        members: [
-            \(indent(reflectionMembers(members, enumName: defName), 4))
-                        ],
-                        isFlags: false
-                    )
-                )
-            )
-            """
-        )
+        body.append(try ReflectionGenerator.definition(
+            def, name: defName, fqn: defFqn, kind: "enum",
+            detail: try ReflectionGenerator.enumeration(members, base: baseKind, flags: false), visibility: vis
+        ))
 
         body.append("// @@bebop_insertion_point(enum_scope:\(defName))")
 
@@ -217,23 +204,10 @@ enum GenerateEnum {
             }
             """)
 
-        try body.append(
-            """
-            \(vis)static let bebopReflection = BebopTypeReflection(
-                name: \(quoted(defName)),
-                fqn: \(quoted(defFqn)),
-                kind: .enum,
-                detail: .enum(
-                    EnumReflection(
-                        members: [
-            \(indent(reflectionMembers(members, enumName: defName), 4))
-                        ],
-                        isFlags: true
-                    )
-                )
-            )
-            """
-        )
+        body.append(try ReflectionGenerator.definition(
+            def, name: defName, fqn: defFqn, kind: "enum",
+            detail: try ReflectionGenerator.enumeration(members, base: baseKind, flags: true), visibility: vis
+        ))
 
         body.append("// @@bebop_insertion_point(enum_scope:\(defName))")
 
@@ -243,7 +217,7 @@ enum GenerateEnum {
         ]
     }
 
-    private static func enumMemberLiteral(_ value: UInt64, baseKind: TypeKind) -> String {
+    static func enumMemberLiteral(_ value: UInt64, baseKind: TypeKind) -> String {
         switch baseKind {
         case .int8: String(Int8(bitPattern: UInt8(truncatingIfNeeded: value)))
         case .int16: String(Int16(bitPattern: UInt16(truncatingIfNeeded: value)))
@@ -253,17 +227,4 @@ enum GenerateEnum {
         }
     }
 
-    private static func reflectionMembers(_ members: [EnumMemberDescriptor], enumName: String) throws
-        -> String
-    {
-        try members.map { m in
-            guard let mName = m.name else {
-                throw CodegenError.malformedDefinition("enum '\(enumName)' member missing name")
-            }
-            guard let mValue = m.value else {
-                throw CodegenError.malformedDefinition("enum '\(enumName)' member '\(mName)' missing value")
-            }
-            return "(name: \(quoted(mName)), value: \(mValue))"
-        }.joined(separator: ",\n")
-    }
 }

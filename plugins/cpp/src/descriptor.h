@@ -28,15 +28,16 @@ const T* Pointer(const std::optional<T>& value) {
   return nullptr;
 }
 
-template <typename T>
-std::span<const T> Items(const std::optional<std::vector<T>>& values) {
+template <typename Range>
+std::span<const typename Range::value_type> Items(
+    const std::optional<Range>& values) {
   if (values) {
     return *values;
   }
   return {};
 }
 
-inline std::string_view TextValue(const std::optional<std::string>& value) {
+inline std::string_view TextValue(const std::optional<std::string_view>& value) {
   if (value) {
     return *value;
   }
@@ -130,9 +131,9 @@ inline Type Element(Type type) {
     return nullptr;
   }
   if (type->array_element) {
-    return type->array_element.get();
+    return type->array_element;
   }
-  return type->fixed_array_element.get();
+  return type->fixed_array_element;
 }
 
 inline std::optional<IntegerValue> Integer(Literal literal) {
@@ -155,14 +156,14 @@ inline std::optional<IntegerValue> Integer(Literal literal) {
 }
 
 inline std::span<const std::uint8_t> Bytes(Literal literal) {
-  return Items(literal->bytes_value);
+  return literal->bytes_value.value_or(bebop::Bytes{});
 }
 
 inline Literal ExportValue(Usage usage, std::string_view name) {
   if (!usage->export_data) {
     return nullptr;
   }
-  const auto found = usage->export_data->find(std::string(name));
+  const auto found = usage->export_data->find(name);
   if (found == usage->export_data->end()) {
     return nullptr;
   }

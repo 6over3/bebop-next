@@ -362,7 +362,7 @@ private struct MetadataHandler: WidgetServiceHandler {
             request: EchoRequest(value: "meta")
         )
 
-        let resp: Response<EchoResponse, [String: String]> = try await future.response
+        let resp: Response<EchoResponse, [BebopStringKey: String]> = try await future.response
         #expect(resp.value == "meta")
         #expect(resp.metadata["x-trace"] == "abc-123")
     }
