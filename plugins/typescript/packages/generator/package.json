@@ -1,6 +1,6 @@
 {
   "name": "@bebop/generator-typescript",
-  "version": "2026.0.0-alpha.8",
+  "version": "2026.0.0-alpha.9",
   "description": "Bebop TypeScript code generator plugin.",
   "type": "module",
   "sideEffects": false,
@@ -24,8 +24,8 @@
     "test": "bun test test"
   },
   "dependencies": {
-    "@bebop/plugin": "^2026.0.0-alpha.8",
-    "@bebop/runtime": "^2026.0.0-alpha.8"
+    "@bebop/plugin": "^2026.0.0-alpha.9",
+    "@bebop/runtime": "^2026.0.0-alpha.9"
   },
   "engines": {
     "node": ">=26"

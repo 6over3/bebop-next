@@ -1,6 +1,6 @@
 {
   "name": "@bebop/runtime",
-  "version": "2026.0.0-alpha.8",
+  "version": "2026.0.0-alpha.9",
   "description": "Tree-shakeable runtime primitives for Bebop-generated TypeScript.",
   "type": "module",
   "sideEffects": false,
