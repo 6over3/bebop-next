@@ -1432,16 +1432,27 @@ function generateService(
   const service = required(def.serviceDef, `service ${name} missing body`);
   const methods = (service.methods ?? []).map((method) => serviceMethodInfo(method, name, state, imports));
   requireUniqueNames(methods.map((method) => method.name), `service ${name} method`);
+  const hasUnary = methods.some(({ methodType }) => methodType === DescriptorMethodType.UNARY);
+  const hasServerStream = methods.some(({ methodType }) => methodType === DescriptorMethodType.SERVER_STREAM);
+  const hasClientStream = methods.some(({ methodType }) => methodType === DescriptorMethodType.CLIENT_STREAM);
+  const hasDuplexStream = methods.some(({ methodType }) => methodType === DescriptorMethodType.DUPLEX_STREAM);
+  const hasStreaming = hasServerStream || hasClientStream || hasDuplexStream;
+
   imports.runtimeValues.add("defineService");
-  imports.runtimeValues.add("MethodType");
-  imports.runtimeValues.add("RpcContext");
-  imports.runtimeTypes.add("Awaitable");
+  if (methods.length > 0) {
+    imports.runtimeValues.add("MethodType");
+    imports.runtimeValues.add("RpcContext");
+    imports.runtimeTypes.add("BebopInput");
+  }
   imports.runtimeTypes.add("BebopChannel");
-  if (methods.length > 0) imports.runtimeTypes.add("BebopInput");
+  imports.runtimeTypes.add("BebopHandlerContract");
+  imports.runtimeTypes.add("DefaultHandlerContract");
+  if (hasUnary) imports.runtimeTypes.add("Awaitable");
+  if (hasStreaming) imports.runtimeTypes.add("StreamHandlerOf");
   imports.runtimeTypes.add("RpcMetadata");
-  imports.runtimeTypes.add("RpcResponse");
-  imports.runtimeTypes.add("StreamResponse");
-  imports.runtimeTypes.add("StreamSource");
+  if (hasUnary || hasClientStream) imports.runtimeTypes.add("RpcResponse");
+  if (hasServerStream || hasDuplexStream) imports.runtimeTypes.add("StreamResponse");
+  if (hasClientStream || hasDuplexStream) imports.runtimeTypes.add("StreamSource");
   for (const method of methods) imports.runtimeValues.add(clientHelper(method.methodType));
   const batchMethods = methods.filter(({ methodType }) =>
     methodType === DescriptorMethodType.UNARY || methodType === DescriptorMethodType.SERVER_STREAM);
@@ -1450,17 +1461,18 @@ function generateService(
     imports.runtimeValues.add("Batch");
     imports.runtimeTypes.add("BatchResults");
     imports.runtimeTypes.add("CallRef");
-    imports.runtimeTypes.add("StreamRef");
+    if (hasServerStream) imports.runtimeTypes.add("StreamRef");
   }
   if (futureMethods.length > 0) {
     imports.runtimeValues.add("FutureDispatcher");
     imports.runtimeTypes.add("BebopFuture");
     imports.runtimeTypes.add("DispatchOptions");
   }
+  const contractParam = methods.length > 0 ? "$Contract" : "_$Contract";
   const out = new IndentedStringBuilder();
-  out.block(`export interface ${name}Handler`, (handler) => {
+  out.block(`export interface ${name}Handler<${contractParam} extends BebopHandlerContract = DefaultHandlerContract>`, (handler) => {
     for (const method of methods) {
-      handler.line(`${method.name}${handlerSignature(method)};`);
+      handler.line(`${method.name}${handlerSignature(method, contractParam)};`);
     }
   });
   out.line();
@@ -1638,16 +1650,16 @@ function registrationMethod(methodType: DescriptorMethodType): string {
   }
 }
 
-function handlerSignature(method: ServiceMethodInfo): string {
+function handlerSignature(method: ServiceMethodInfo, contractParam: string): string {
   switch (method.methodType) {
     case DescriptorMethodType.UNARY:
-      return `(request: ${method.requestView}, context: RpcContext): Awaitable<BebopInput<${method.responseType}>>`;
+      return `: (request: ${method.requestView}, context: ${contractParam}["context"]) => Awaitable<BebopInput<${method.responseType}>>`;
     case DescriptorMethodType.SERVER_STREAM:
-      return `(request: ${method.requestView}, context: RpcContext): Awaitable<StreamSource<BebopInput<${method.responseType}>>>`;
+      return `: StreamHandlerOf<${contractParam}, "server", ${method.requestView}, ${method.responseType}>`;
     case DescriptorMethodType.CLIENT_STREAM:
-      return `(requests: ReadableStream<${method.requestView}>, context: RpcContext): Awaitable<BebopInput<${method.responseType}>>`;
+      return `: StreamHandlerOf<${contractParam}, "client", ${method.requestView}, ${method.responseType}>`;
     case DescriptorMethodType.DUPLEX_STREAM:
-      return `(requests: ReadableStream<${method.requestView}>, context: RpcContext): Awaitable<StreamSource<BebopInput<${method.responseType}>>>`;
+      return `: StreamHandlerOf<${contractParam}, "duplex", ${method.requestView}, ${method.responseType}>`;
     case DescriptorMethodType.UNKNOWN: throw new CodegenError("service method type must not be unknown");
     default: return assertNever(method.methodType);
   }
@@ -2637,7 +2649,14 @@ const runtimeModuleSymbols = {
   "rpc/error": ["RpcMetadata"],
   "rpc/future": ["BebopFuture", "DispatchOptions", "FutureDispatcher"],
   "rpc/protocol": ["MethodType"],
-  "rpc/service": ["Awaitable", "StreamSource", "defineService"],
+  "rpc/service": [
+    "Awaitable",
+    "BebopHandlerContract",
+    "DefaultHandlerContract",
+    "StreamHandlerOf",
+    "StreamSource",
+    "defineService",
+  ],
   temporal: ["BebopDuration", "BebopTimestamp"],
   uuid: ["BebopUUID", "requireUniqueUUIDKeys"],
   view: [

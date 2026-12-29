@@ -78,7 +78,9 @@ describe("bebopc-gen-typescript bootstrap", () => {
     expect(response.files?.[1]?.content).not.toContain("ShapeKind");
     expect(response.files?.[1]?.content).toContain(`readonly kind: "circle"`);
     expect(response.files?.[1]?.content).toContain(`case "circle":`);
-    expect(response.files?.[1]?.content).toContain("export interface CanvasServiceHandler");
+    expect(response.files?.[1]?.content).toContain(
+      "export interface CanvasServiceHandler<$Contract extends BebopHandlerContract = DefaultHandlerContract>",
+    );
     expect(response.files?.[1]?.content).toContain("export const CanvasService = defineService(");
     expect(response.files?.[1]?.content).toContain(
       "export class CanvasServiceClient<Payload = Uint8Array, Metadata = RpcMetadata>",
@@ -96,11 +98,196 @@ describe("bebopc-gen-typescript bootstrap", () => {
       "sync(requests: StreamSource<BebopInput<Paint>>, context = new RpcContext()): Promise<StreamResponse<Canvas, Metadata>>",
     );
     expect(response.files?.[1]?.content).toContain(
-      "sync(requests: ReadableStream<PaintView>, context: RpcContext): Awaitable<StreamSource<BebopInput<Canvas>>>",
+      `sync: StreamHandlerOf<$Contract, "duplex", PaintView, Canvas>;`,
     );
     expect(response.files?.[1]?.content).toContain(
       "return duplexStreamCall(this.channel, CanvasService.methods.sync, requests, context);",
     );
+
+    await writeFile(new URL("contracts.ts", tempDir), `
+      import type { RpcContext } from "@bebop/runtime/rpc/context";
+      import type {
+        BebopHandlerContract,
+        BebopServiceDefinition,
+        BebopServiceHandler,
+        DefaultHandlerContract,
+      } from "@bebop/runtime/rpc/service";
+      import { CanvasService, type Canvas, type CanvasServiceHandler } from "./main.bb.js";
+      import type { PaintView } from "./base.bb.js";
+
+      @CanvasService.handler
+      export class PlainHandler implements CanvasServiceHandler {
+        get_(_req: PaintView): Canvas { return { shapes: [] }; }
+        async *watch(_req: PaintView, _ctx: RpcContext): AsyncGenerator<Canvas> { yield { shapes: [] }; }
+        async upload(reqs: ReadableStream<PaintView>): Promise<Canvas> {
+          for await (const _ of reqs) break;
+          return { shapes: [] };
+        }
+        async *sync(reqs: ReadableStream<PaintView>, _ctx: RpcContext): AsyncGenerator<Canvas> {
+          for await (const _ of reqs) yield { shapes: [] };
+        }
+      }
+
+      interface CustomContext extends RpcContext { readonly tenant: string; }
+      interface ExtendedDefault extends DefaultHandlerContract { readonly context: CustomContext; }
+
+      export const extendedHandler: CanvasServiceHandler<ExtendedDefault> = {
+        get_(_req, ctx) { return { shapes: [], paints: new Map([[ctx.tenant, {}]]) }; },
+        async *watch(_req, ctx) { yield { shapes: [], paints: new Map([[ctx.tenant, {}]]) }; },
+        async upload(reqs, ctx) {
+          for await (const _ of reqs) break;
+          return { shapes: [], paints: new Map([[ctx.tenant, {}]]) };
+        },
+        async *sync(reqs, ctx) {
+          for await (const _ of reqs) yield { shapes: [], paints: new Map([[ctx.tenant, {}]]) };
+        },
+      };
+
+      export const fromMethods: BebopServiceHandler<typeof CanvasService.methods, ExtendedDefault> = extendedHandler;
+      export const toGenerated: CanvasServiceHandler<ExtendedDefault> = fromMethods;
+
+      interface PushServer<Req, Ctx> { readonly onSubscribe: (req: Req, ctx: Ctx) => void; }
+      interface PushClient<Req, Res> { readonly onChunk: (req: Req) => void; readonly onEnd: () => Res; }
+      interface PushDuplex<Req, Ctx> { readonly onMessage: (req: Req, ctx: Ctx) => void; }
+
+      interface PushContract extends BebopHandlerContract {
+        readonly context: CustomContext;
+        readonly server: PushServer<this["req"], CustomContext>;
+        readonly client: PushClient<this["req"], this["res"]>;
+        readonly duplex: PushDuplex<this["req"], CustomContext>;
+      }
+
+      export const pushHandler: BebopServiceHandler<typeof CanvasService.methods, PushContract> = {
+        get_(_req, ctx) { return { shapes: [], paints: new Map([[ctx.tenant, {}]]) }; },
+        watch: { onSubscribe(_req, ctx) { void ctx.tenant; } },
+        upload: { onChunk(_req) {}, onEnd() { return { shapes: [] }; } },
+        sync: { onMessage(_req, ctx) { void ctx.tenant; } },
+      };
+
+      export const sameAsGenerated: CanvasServiceHandler<PushContract> = pushHandler;
+      export const backToMethods: BebopServiceHandler<typeof CanvasService.methods, PushContract> = sameAsGenerated;
+
+      // Non-literal MethodType union must not collapse to never
+      type GenericHandler = BebopServiceHandler<BebopServiceDefinition["methods"]>;
+      type AssertNotNever<T> = [T] extends [never] ? never : true;
+      export const notNever: AssertNotNever<GenericHandler[string]> = true;
+
+      // Narrowed request type must be rejected under strictFunctionTypes
+      export const badNarrowReq: CanvasServiceHandler = {
+        get_(_req) { return { shapes: [] }; },
+        // @ts-expect-error cannot narrow PaintView to subtype
+        watch(_req: PaintView & { readonly extra: string }) { return []; },
+        async upload() { return { shapes: [] }; },
+        sync() { return []; },
+      };
+
+      // Narrowed CustomContext must not register on plain @CanvasService.handler
+      // @ts-expect-error CustomContext is narrower than RpcContext
+      @CanvasService.handler
+      export class BadCustomContextHandler implements CanvasServiceHandler<ExtendedDefault> {
+        get_(_req: PaintView, ctx: CustomContext): Canvas { return { shapes: [], paints: new Map([[ctx.tenant, {}]]) }; }
+        async *watch(_req: PaintView, ctx: CustomContext): AsyncGenerator<Canvas> { yield { shapes: [], paints: new Map([[ctx.tenant, {}]]) }; }
+        async upload(_reqs: ReadableStream<PaintView>, ctx: CustomContext): Promise<Canvas> { return { shapes: [], paints: new Map([[ctx.tenant, {}]]) }; }
+        async *sync(_reqs: ReadableStream<PaintView>, ctx: CustomContext): AsyncGenerator<Canvas> { yield { shapes: [], paints: new Map([[ctx.tenant, {}]]) }; }
+      }
+    `);
+    const contractCheck = spawnSync(
+      process.execPath,
+      [new URL("../../../node_modules/typescript/bin/tsc", import.meta.url).pathname, "-p", new URL("tsconfig.json", tempDir).pathname],
+      {
+        cwd: new URL("../../..", import.meta.url),
+        encoding: "utf8",
+      },
+    );
+    expect(contractCheck.status, `${contractCheck.stdout}\n${contractCheck.stderr}`).toBe(0);
+  });
+
+  test("handles schema type named C, unary-only services, and empty services under noUnusedLocals", async () => {
+    const response = generate({
+      filesToGenerate: ["edge_services.bop"],
+      schemas: [{
+        path: "edge_services.bop",
+        definitions: [
+          {
+            kind: DefinitionKind.STRUCT,
+            name: "C",
+            fqn: "C",
+            structDef: { fields: [{ name: "v", type: { kind: TypeKind.UINT32 } }] },
+          },
+          {
+            kind: DefinitionKind.SERVICE,
+            name: "CollisionService",
+            fqn: "CollisionService",
+            serviceDef: {
+              methods: [
+                {
+                  name: "Echo",
+                  id: 0x1001,
+                  methodType: MethodType.UNARY,
+                  requestType: { kind: TypeKind.DEFINED, definedFqn: "C" },
+                  responseType: { kind: TypeKind.DEFINED, definedFqn: "C" },
+                },
+                {
+                  name: "Stream",
+                  id: 0x1002,
+                  methodType: MethodType.SERVER_STREAM,
+                  requestType: { kind: TypeKind.DEFINED, definedFqn: "C" },
+                  responseType: { kind: TypeKind.DEFINED, definedFqn: "C" },
+                },
+              ],
+            },
+          },
+          {
+            kind: DefinitionKind.SERVICE,
+            name: "UnaryOnlyService",
+            fqn: "UnaryOnlyService",
+            serviceDef: {
+              methods: [
+                {
+                  name: "Ping",
+                  id: 0x1003,
+                  methodType: MethodType.UNARY,
+                  requestType: { kind: TypeKind.DEFINED, definedFqn: "C" },
+                  responseType: { kind: TypeKind.DEFINED, definedFqn: "C" },
+                },
+              ],
+            },
+          },
+          {
+            kind: DefinitionKind.SERVICE,
+            name: "EmptyService",
+            fqn: "EmptyService",
+            serviceDef: { methods: [] },
+          },
+        ],
+      }],
+    });
+    expect(response.error).toBeUndefined();
+    const code = response.files?.[0]?.content ?? "";
+    expect(code).toContain("export interface CollisionServiceHandler<$Contract extends BebopHandlerContract = DefaultHandlerContract>");
+    expect(code).toContain("export interface EmptyServiceHandler<_$Contract extends BebopHandlerContract = DefaultHandlerContract>");
+    await mkdir(tempDir, { recursive: true });
+    await writeFile(new URL("edge_services.bb.ts", tempDir), code);
+    await writeFile(new URL("tsconfig.json", tempDir), JSON.stringify({
+      compilerOptions: {
+        target: "ESNext",
+        module: "Preserve",
+        moduleResolution: "bundler",
+        strict: true,
+        noUnusedLocals: true,
+        noUncheckedIndexedAccess: true,
+        exactOptionalPropertyTypes: true,
+        skipLibCheck: true,
+        noEmit: true,
+      },
+      include: ["edge_services.bb.ts"],
+    }, null, 2));
+    const check = spawnSync(
+      process.execPath,
+      [new URL("../../../node_modules/typescript/bin/tsc", import.meta.url).pathname, "-p", new URL("tsconfig.json", tempDir).pathname],
+      { cwd: new URL("../../..", import.meta.url), encoding: "utf8" },
+    );
+    expect(check.status, `${check.stdout}\n${check.stderr}`).toBe(0);
   });
 
   test("reads and writes encoded plugin protocol messages", () => {

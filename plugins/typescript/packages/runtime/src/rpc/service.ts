@@ -1,6 +1,7 @@
-import type { BebopCodec } from "../codec.js";
+import type { BebopCodec, BebopInput } from "../codec.js";
 import type { BebopViewCodec } from "../reflection.js";
 import type { MethodInfo, MethodType, ServiceInfo } from "../rpc.bb.js";
+import type { RpcContext } from "./context.js";
 import type { BebopRouterBuilder } from "./router.js";
 
 export type BebopServiceMethod<Request, Response, RequestView = Request> = {
@@ -21,6 +22,68 @@ export type StreamSource<Value> =
   | Iterable<Value>
   | AsyncIterable<Value>
   | ReadableStream<Value>;
+
+export interface BebopHandlerContract {
+  readonly context: RpcContext;
+  readonly req: unknown;
+  readonly res: unknown;
+  readonly server: unknown;
+  readonly client: unknown;
+  readonly duplex: unknown;
+}
+
+export type StreamHandlerOf<
+  Contract extends BebopHandlerContract,
+  Kind extends "server" | "client" | "duplex",
+  RequestView,
+  Response,
+> = (Contract & { readonly req: RequestView; readonly res: Response })[Kind];
+
+export interface DefaultHandlerContract<Context extends RpcContext = RpcContext> extends BebopHandlerContract {
+  readonly context: Context;
+  readonly server: (
+    request: this["req"],
+    context: this["context"],
+  ) => Awaitable<StreamSource<BebopInput<this["res"]>>>;
+  readonly client: (
+    requests: ReadableStream<this["req"]>,
+    context: this["context"],
+  ) => Awaitable<BebopInput<this["res"]>>;
+  readonly duplex: (
+    requests: ReadableStream<this["req"]>,
+    context: this["context"],
+  ) => Awaitable<StreamSource<BebopInput<this["res"]>>>;
+}
+
+type MethodRequestView<M> = M extends { readonly request: { readView(reader: never): infer V } } ? V : never;
+type MethodResponse<M> = M extends { readonly response: { readFrom(reader: never): infer R } } ? R : never;
+
+type MethodHandler<
+  MT extends MethodType,
+  ReqView,
+  Res,
+  Contract extends BebopHandlerContract,
+> = MT extends typeof MethodType.UNARY
+  ? (request: ReqView, context: Contract["context"]) => Awaitable<BebopInput<Res>>
+  : MT extends typeof MethodType.SERVER_STREAM
+    ? StreamHandlerOf<Contract, "server", ReqView, Res>
+    : MT extends typeof MethodType.CLIENT_STREAM
+      ? StreamHandlerOf<Contract, "client", ReqView, Res>
+      : MT extends typeof MethodType.DUPLEX_STREAM
+        ? StreamHandlerOf<Contract, "duplex", ReqView, Res>
+        : never;
+
+export type BebopServiceHandler<
+  Methods extends Readonly<Record<string, AnyBebopServiceMethod>>,
+  Contract extends BebopHandlerContract = DefaultHandlerContract,
+> = {
+  [K in keyof Methods]: MethodHandler<
+    Methods[K]["methodType"],
+    MethodRequestView<Methods[K]>,
+    MethodResponse<Methods[K]>,
+    Contract
+  >;
+};
 
 export interface BebopServiceDecorator<Handler extends object> {
   <Class extends abstract new (...args: never[]) => Handler>(
