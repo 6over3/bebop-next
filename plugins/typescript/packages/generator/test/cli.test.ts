@@ -673,6 +673,156 @@ assert.equal(UuidHolder.view(holderEnc.payload, { index: holderEnc.index }).ids.
     })));
     expect(response.error).toContain("unknown type missing.Type");
   });
+
+  test("resolves imported well-known bebop/json.bop, bebop/empty.bop, and bebop/any.bop to @bebop/runtime/*", async () => {
+    const response = generate({
+      filesToGenerate: ["doc.bop"],
+      compilerVersion: { major: 2026, minor: 0, patch: 0, suffix: "" },
+      schemas: [
+        {
+          path: "bebop/json.bop",
+          package: "bebop",
+          definitions: [
+            { kind: DefinitionKind.STRUCT, name: "Null", fqn: "bebop.Null", structDef: { fields: [] } },
+            { kind: DefinitionKind.UNION, name: "Value", fqn: "bebop.Value", viewIndexId: 1n, unionDef: { branches: [] } },
+            { kind: DefinitionKind.MESSAGE, name: "Object", fqn: "bebop.Object", viewIndexId: 2n, messageDef: { fields: [] } },
+            { kind: DefinitionKind.MESSAGE, name: "List", fqn: "bebop.List", viewIndexId: 3n, messageDef: { fields: [] } },
+          ],
+        },
+        {
+          path: "bebop/empty.bop",
+          package: "bebop",
+          definitions: [
+            { kind: DefinitionKind.STRUCT, name: "Empty", fqn: "bebop.Empty", structDef: { fields: [] } },
+          ],
+        },
+        {
+          path: "bebop/any.bop",
+          package: "bebop",
+          definitions: [
+            {
+              kind: DefinitionKind.STRUCT,
+              name: "Any",
+              fqn: "bebop.Any",
+              viewIndexId: 4n,
+              structDef: {
+                fields: [
+                  { name: "type_url", type: { kind: TypeKind.STRING } },
+                  { name: "value", type: { kind: TypeKind.ARRAY, arrayElement: { kind: TypeKind.BYTE } } },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          path: "doc.bop",
+          package: "app",
+          imports: ["bebop/json.bop", "bebop/empty.bop", "bebop/any.bop"],
+          definitions: [
+            {
+              kind: DefinitionKind.STRUCT,
+              name: "Envelope",
+              fqn: "app.Envelope",
+              viewIndexId: 10n,
+              structDef: {
+                fields: [
+                  { name: "meta", type: { kind: TypeKind.DEFINED, definedFqn: "bebop.Object" } },
+                  { name: "items", type: { kind: TypeKind.DEFINED, definedFqn: "bebop.List" } },
+                  { name: "val", type: { kind: TypeKind.DEFINED, definedFqn: "bebop.Value" } },
+                  { name: "nil", type: { kind: TypeKind.DEFINED, definedFqn: "bebop.Null" } },
+                  { name: "empty", type: { kind: TypeKind.DEFINED, definedFqn: "bebop.Empty" } },
+                  { name: "payload", type: { kind: TypeKind.DEFINED, definedFqn: "bebop.Any" } },
+                ],
+              },
+            },
+            {
+              kind: DefinitionKind.SERVICE,
+              name: "DocService",
+              fqn: "app.DocService",
+              serviceDef: {
+                methods: [
+                  {
+                    name: "Ping",
+                    id: 0x5001,
+                    methodType: MethodType.UNARY,
+                    requestType: { kind: TypeKind.DEFINED, definedFqn: "bebop.Empty" },
+                    responseType: { kind: TypeKind.DEFINED, definedFqn: "bebop.Empty" },
+                  },
+                  {
+                    name: "Patch",
+                    id: 0x5002,
+                    methodType: MethodType.UNARY,
+                    requestType: { kind: TypeKind.DEFINED, definedFqn: "bebop.Object" },
+                    responseType: { kind: TypeKind.DEFINED, definedFqn: "bebop.Any" },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(response.error).toBeUndefined();
+    const content = response.files?.[0]?.content ?? "";
+    expect(content).toContain(`from "@bebop/runtime/json"`);
+    expect(content).toContain(`from "@bebop/runtime/empty"`);
+    expect(content).toContain(`from "@bebop/runtime/any"`);
+    expect(content).not.toContain("./json.bb.js");
+    expect(content).not.toContain("./empty.bb.js");
+    expect(content).not.toContain("./any.bb.js");
+    expect(content).toContain("BebopObject.writeIndexed(");
+    expect(content).not.toContain("BebopAny.writeIndexed(");
+
+    await mkdir(tempDir, { recursive: true });
+    await writeFile(new URL("doc.bb.ts", tempDir), content);
+    await writeFile(new URL("tsconfig.json", tempDir), JSON.stringify({
+      compilerOptions: {
+        target: "ESNext",
+        module: "Preserve",
+        moduleResolution: "bundler",
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        exactOptionalPropertyTypes: true,
+        noUnusedLocals: true,
+        skipLibCheck: true,
+        noEmit: true,
+      },
+      include: ["*.ts"],
+    }, null, 2));
+
+    const result = spawnSync(
+      process.execPath,
+      [new URL("../../../node_modules/typescript/bin/tsc", import.meta.url).pathname, "-p", new URL("tsconfig.json", tempDir).pathname],
+      { cwd: new URL("../../..", import.meta.url), encoding: "utf8" },
+    );
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+    // Regenerating bebop/json.bop itself must NOT self-import @bebop/runtime/json
+    const selfJson = generate({
+      filesToGenerate: ["bebop/json.bop"],
+      compilerVersion: { major: 2026, minor: 0, patch: 0, suffix: "" },
+      schemas: [
+        {
+          path: "bebop/json.bop",
+          package: "bebop",
+          definitions: [
+            { kind: DefinitionKind.STRUCT, name: "Null", fqn: "bebop.Null", structDef: { fields: [] } },
+            {
+              kind: DefinitionKind.MESSAGE,
+              name: "Object",
+              fqn: "bebop.Object",
+              messageDef: {
+                fields: [{ name: "nil", index: 1, type: { kind: TypeKind.DEFINED, definedFqn: "bebop.Null" } }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(selfJson.error).toBeUndefined();
+    expect(selfJson.files?.[0]?.content).not.toContain("@bebop/runtime/json");
+  });
 });
 
 function bootstrapRequest(): CodeGeneratorRequestValue {

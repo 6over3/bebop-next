@@ -72,6 +72,7 @@ type BuiltInInfo = {
   readonly typeName: string;
   readonly viewName: string;
   readonly fixedSize?: number | undefined;
+  readonly indexed?: boolean | undefined;
 };
 
 type GeneratorState = {
@@ -226,8 +227,47 @@ function parseGeneratorOptions(hostOptions: ReadonlyMap<string, string> | undefi
 }
 
 function builtInInfo(fqn: string): BuiltInInfo | undefined {
-  if (fqn === "bebop.Any") return { typeName: "BebopAny", viewName: "BebopAnyView" };
-  if (fqn === "bebop.Empty") return { typeName: "BebopEmpty", viewName: "BebopEmptyView", fixedSize: 0 };
+  switch (fqn) {
+    case "bebop.Any":
+      return { typeName: "BebopAny", viewName: "BebopAnyView" };
+    case "bebop.Empty":
+      return { typeName: "BebopEmpty", viewName: "BebopEmptyView", fixedSize: 0 };
+    case "bebop.Null":
+      return { typeName: "BebopNull", viewName: "BebopNullView", fixedSize: 0 };
+    case "bebop.Value":
+      return { typeName: "BebopValue", viewName: "BebopValueView", indexed: true };
+    case "bebop.Object":
+      return { typeName: "BebopObject", viewName: "BebopObjectView", indexed: true };
+    case "bebop.List":
+      return { typeName: "BebopList", viewName: "BebopListView", indexed: true };
+    default:
+      return undefined;
+  }
+}
+
+function resolveBuiltIn(fqn: string, imports: ImportState): BuiltInInfo | undefined {
+  const builtIn = builtInInfo(fqn);
+  if (builtIn === undefined) return undefined;
+  const info = imports.state.definitions.get(fqn);
+  if (info !== undefined && info.schema.path === imports.schema.path) {
+    return undefined;
+  }
+  return builtIn;
+}
+
+function wellKnownRuntimeModule(schema: SchemaDescriptor): string | undefined {
+  const pkg = schema.package;
+  if (pkg !== "bebop" && pkg !== "bebop.rpc") return undefined;
+  const base = baseNameWithoutExtension(required(schema.path, "schema missing path"));
+  if (pkg === "bebop.rpc" && base === "rpc") return "rpc/protocol";
+  if (pkg === "bebop") {
+    switch (base) {
+      case "json": return "json";
+      case "view_index": return "view-index";
+      case "any": return "any";
+      case "empty": return "empty";
+    }
+  }
   return undefined;
 }
 
@@ -251,7 +291,7 @@ function buildState(schemas: readonly SchemaDescriptor[]): GeneratorState {
 }
 
 function computeMapContainingDefinitions(definitions: readonly DefinitionDescriptor[]): Set<string> {
-  const containsMap = new Set<string>();
+  const containsMap = new Set<string>(["bebop.Value", "bebop.Value.Map", "bebop.Object", "bebop.List"]);
   let changed = true;
   while (changed) {
     changed = false;
@@ -787,6 +827,8 @@ function indexedChild(type: TypeDescriptor, imports: ImportState): boolean {
   switch (type.kind) {
     case TypeKind.DEFINED: {
       const fqn = required(type.definedFqn, "defined type missing fqn");
+      const builtIn = resolveBuiltIn(fqn, imports);
+      if (builtIn !== undefined) return builtIn.indexed === true;
       const info = imports.state.definitions.get(fqn);
       return info?.viewIndexId !== undefined && info.fixedSize === undefined;
     }
@@ -826,6 +868,11 @@ function writeIndexedValue(
   }
   if (type.kind === TypeKind.DEFINED) {
     const fqn = required(type.definedFqn, "defined type missing fqn");
+    const builtIn = resolveBuiltIn(fqn, imports);
+    if (builtIn !== undefined) {
+      imports.runtimeValues.add(builtIn.typeName);
+      return `${builtIn.typeName}.writeIndexed(writer, index, ${value})`;
+    }
     const info = required(imports.state.definitions.get(fqn), `unknown type ${fqn}`);
     importLocalSymbol(info, info.typeName, imports);
     return `${info.typeName}.writeIndexed(writer, index, ${value})`;
@@ -1822,13 +1869,13 @@ function viewTypeName(type: TypeDescriptor, imports: ImportState): string {
       return `BebopMapView<${viewTypeName(required(type.mapKey, "map missing key"), imports)}, ${viewTypeName(required(type.mapValue, "map missing value"), imports)}>`;
     case TypeKind.DEFINED: {
       const fqn = required(type.definedFqn, "defined type missing fqn");
-      const info = imports.state.definitions.get(fqn);
-      if (info === undefined) {
-        const builtIn = builtInInfo(fqn);
-        if (builtIn === undefined) throw new CodegenError(`unknown type ${fqn}`);
+      const builtIn = resolveBuiltIn(fqn, imports);
+      if (builtIn !== undefined) {
         imports.runtimeValues.add(builtIn.viewName);
         return builtIn.viewName;
       }
+      const info = imports.state.definitions.get(fqn);
+      if (info === undefined) throw new CodegenError(`unknown type ${fqn}`);
       if (info.kind === DefinitionKind.ENUM) {
         importLocalSymbol(info, info.typeName, imports);
         return info.typeName;
@@ -1989,16 +2036,16 @@ function viewSkipExpression(type: TypeDescriptor, reader: string, imports: Impor
       return `${reader}.skipMap((_r) => ${viewSkipExpression(required(type.mapKey, "map missing key"), "_r", imports)}, (_r) => ${viewSkipExpression(required(type.mapValue, "map missing value"), "_r", imports)})`;
     case TypeKind.DEFINED: {
       const fqn = required(type.definedFqn, "defined type missing fqn");
+      const builtIn = resolveBuiltIn(fqn, imports);
+      if (builtIn !== undefined) {
+        imports.runtimeValues.add(builtIn.viewName);
+        return `${reader}.skipNestedView(${builtIn.viewName})`;
+      }
       const info = imports.state.definitions.get(fqn);
       if (info?.kind === DefinitionKind.ENUM) {
         return viewSkipExpression({ kind: required(info.enumBaseType, `enum ${info.typeName} missing base type`) }, reader, imports);
       }
-      if (info === undefined) {
-        const builtIn = builtInInfo(fqn);
-        if (builtIn === undefined) throw new CodegenError(`unknown type ${fqn}`);
-        imports.runtimeValues.add(builtIn.viewName);
-        return `${reader}.skipNestedView(${builtIn.viewName})`;
-      }
+      if (info === undefined) throw new CodegenError(`unknown type ${fqn}`);
       const viewName = `${info.typeName}View`;
       importLocalSymbol(info, viewName, imports);
       return `${reader}.skipNestedView(${viewName})`;
@@ -2017,8 +2064,10 @@ function viewElementSize(type: TypeDescriptor, imports: ImportState): number | u
     case TypeKind.DURATION: return 12;
     case TypeKind.DEFINED: {
       const fqn = required(type.definedFqn, "defined type missing fqn");
+      const builtIn = resolveBuiltIn(fqn, imports);
+      if (builtIn !== undefined) return builtIn.fixedSize;
       const info = imports.state.definitions.get(fqn);
-      if (info === undefined) return builtInInfo(fqn)?.fixedSize;
+      if (info === undefined) return undefined;
       if (info.kind === DefinitionKind.ENUM) {
         return fixedScalarSize(required(info.enumBaseType, `enum ${info.typeName} missing base type`));
       }
@@ -2034,13 +2083,13 @@ function viewElementSize(type: TypeDescriptor, imports: ImportState): number | u
 }
 
 function viewDefinedReadExpression(fqn: string, reader: string, imports: ImportState): string {
-  const info = imports.state.definitions.get(fqn);
-  if (info === undefined) {
-    const builtIn = builtInInfo(fqn);
-    if (builtIn === undefined) throw new CodegenError(`unknown type ${fqn}`);
+  const builtIn = resolveBuiltIn(fqn, imports);
+  if (builtIn !== undefined) {
     imports.runtimeValues.add(builtIn.viewName);
     return `${reader}.readNestedView(${builtIn.viewName})`;
   }
+  const info = imports.state.definitions.get(fqn);
+  if (info === undefined) throw new CodegenError(`unknown type ${fqn}`);
   if (info.kind === DefinitionKind.ENUM) {
     importLocalSymbol(info, info.typeName, imports);
     return `${viewReadExpression({ kind: required(info.enumBaseType, `enum ${info.typeName} missing base type`) }, reader, imports)} as ${info.typeName}`;
@@ -2083,6 +2132,20 @@ function arrayType(
 
 function importLocalSymbol(info: DefinitionInfo, symbol: string, imports: ImportState): void {
   if (info.schema.path !== imports.schema.path) {
+    const wellKnown = wellKnownRuntimeModule(info.schema);
+    if (wellKnown !== undefined) {
+      const module = imports.runtimeImport.kind === "source"
+        ? (wellKnown === "rpc/protocol"
+          ? "./rpc.bb.js"
+          : wellKnown === "view-index"
+            ? "./view_index.bb.js"
+            : `./${wellKnown}.js`)
+        : imports.runtimeImport.module !== "@bebop/runtime"
+          ? imports.runtimeImport.module
+          : `@bebop/runtime/${wellKnown}`;
+      addSymbolImport(imports.localValues, module, symbol);
+      return;
+    }
     addSymbolImport(
       imports.localValues,
       `./${baseNameWithoutExtension(required(info.schema.path, "schema missing path"))}.bb.js`,
@@ -2092,13 +2155,13 @@ function importLocalSymbol(info: DefinitionInfo, symbol: string, imports: Import
 }
 
 function definedTypeName(fqn: string, state: GeneratorState, imports: ImportState): string {
-  const info = state.definitions.get(fqn);
-  if (info === undefined) {
-    const builtIn = builtInInfo(fqn);
-    if (builtIn === undefined) throw new CodegenError(`unknown type ${fqn}`);
+  const builtIn = resolveBuiltIn(fqn, imports);
+  if (builtIn !== undefined) {
     imports.runtimeValues.add(builtIn.typeName);
     return builtIn.typeName;
   }
+  const info = state.definitions.get(fqn);
+  if (info === undefined) throw new CodegenError(`unknown type ${fqn}`);
   importLocalSymbol(info, info.typeName, imports);
   return info.typeName;
 }
@@ -2145,13 +2208,13 @@ function readExpression(type: TypeDescriptor, reader: string, imports: ImportSta
 }
 
 function readDefinedExpression(fqn: string, reader: string, imports: ImportState): string {
-  const info = imports.state.definitions.get(fqn);
-  if (info === undefined) {
-    const builtIn = builtInInfo(fqn);
-    if (builtIn === undefined) throw new CodegenError(`unknown type ${fqn}`);
+  const builtIn = resolveBuiltIn(fqn, imports);
+  if (builtIn !== undefined) {
     imports.runtimeValues.add(builtIn.typeName);
     return `${reader}.readNested(${builtIn.typeName})`;
   }
+  const info = imports.state.definitions.get(fqn);
+  if (info === undefined) throw new CodegenError(`unknown type ${fqn}`);
   importLocalSymbol(info, info.typeName, imports);
   if (info.kind === DefinitionKind.ENUM) {
     return `${readExpression({ kind: required(info.enumBaseType, `enum ${info.typeName} missing base type`) }, reader, imports)} as ${info.typeName}`;
@@ -2272,14 +2335,14 @@ function writeDefinedStatement(
   value: string,
   imports: ImportState,
 ): void {
-  const info = imports.state.definitions.get(fqn);
-  if (info === undefined) {
-    const builtIn = builtInInfo(fqn);
-    if (builtIn === undefined) throw new CodegenError(`unknown type ${fqn}`);
+  const builtIn = resolveBuiltIn(fqn, imports);
+  if (builtIn !== undefined) {
     imports.runtimeValues.add(builtIn.typeName);
     out.line(`${builtIn.typeName}.writeInto(${writer}, ${value});`);
     return;
   }
+  const info = imports.state.definitions.get(fqn);
+  if (info === undefined) throw new CodegenError(`unknown type ${fqn}`);
   if (info.kind === DefinitionKind.ENUM) {
     writeStatement(out, { kind: required(info.enumBaseType, `enum ${info.typeName} missing base type`) }, writer, value, imports);
     return;
@@ -2407,14 +2470,14 @@ function writeAddDefinedSizeStatement(
   value: string,
   imports: ImportState,
 ): void {
-  const info = imports.state.definitions.get(fqn);
-  if (info === undefined) {
-    const builtIn = builtInInfo(fqn);
-    if (builtIn === undefined) throw new CodegenError(`unknown type ${fqn}`);
+  const builtIn = resolveBuiltIn(fqn, imports);
+  if (builtIn !== undefined) {
     imports.runtimeValues.add(builtIn.typeName);
     out.line(`size += ${builtIn.typeName}.encodedSize(${value});`);
     return;
   }
+  const info = imports.state.definitions.get(fqn);
+  if (info === undefined) throw new CodegenError(`unknown type ${fqn}`);
   if (info.kind === DefinitionKind.ENUM) {
     out.line(`size += ${fixedScalarSize(required(info.enumBaseType, `enum ${info.typeName} missing base type`))};`);
     return;
@@ -2602,6 +2665,14 @@ function integerLiteral(value: bigint, kind: TypeKind | undefined): string {
 function writeImports(out: IndentedStringBuilder, imports: ImportState): void {
   const runtimeValueImports = groupRuntimeImports(imports.runtimeValues, imports.runtimeImport);
   const runtimeTypeImports = groupRuntimeImports(imports.runtimeTypes, imports.runtimeImport);
+  const remainingLocal = new Map<string, Set<string>>();
+  for (const [module, symbols] of imports.localValues) {
+    if (runtimeValueImports.has(module) || runtimeTypeImports.has(module)) {
+      for (const symbol of symbols) addSymbolImport(runtimeValueImports, module, symbol);
+    } else {
+      remainingLocal.set(module, symbols);
+    }
+  }
   const runtimeModules = new Set([...runtimeValueImports.keys(), ...runtimeTypeImports.keys()]);
   for (const module of [...runtimeModules].sort(compareString)) {
     const values = [...(runtimeValueImports.get(module) ?? [])].sort(compareString);
@@ -2616,10 +2687,10 @@ function writeImports(out: IndentedStringBuilder, imports: ImportState): void {
       out.line(`import { ${specifiers.join(", ")} } from ${stringLiteral(module)};`);
     }
   }
-  for (const [module, symbols] of [...imports.localValues.entries()].sort(([a], [b]) => compareString(a, b))) {
+  for (const [module, symbols] of [...remainingLocal.entries()].sort(([a], [b]) => compareString(a, b))) {
     out.line(`import { ${[...symbols].sort().join(", ")} } from ${stringLiteral(module)};`);
   }
-  if (runtimeValueImports.size > 0 || runtimeTypeImports.size > 0 || imports.localValues.size > 0) {
+  if (runtimeValueImports.size > 0 || runtimeTypeImports.size > 0 || remainingLocal.size > 0) {
     out.line();
   }
 }
@@ -2638,6 +2709,16 @@ const runtimeModuleSymbols = {
   codec: ["BebopEncodeOptions", "BebopEncoding", "BebopIndexWriter", "BebopInput", "BebopRecordEncoder", "decode", "encode", "encodeRecord", "viewIndexNone"],
   empty: ["BebopEmpty", "BebopEmptyView"],
   error: ["BebopRuntimeError"],
+  json: [
+    "BebopNull",
+    "BebopNullView",
+    "BebopValue",
+    "BebopValueView",
+    "BebopObject",
+    "BebopObjectView",
+    "BebopList",
+    "BebopListView",
+  ],
   message: ["BebopMessageView", "messageEncodedSize"],
   reflection: ["BebopDefinitionKind", "BebopFieldVisitor", "BebopGeneratedCodec", "BebopPresentFieldVisitor", "BebopRecordCodec", "BebopReflectableCodec", "BebopTypeReflection"],
   "rpc/batch": ["Batch", "BatchResults", "CallRef", "StreamRef"],

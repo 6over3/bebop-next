@@ -1,12 +1,13 @@
 import { decode, encode, type BebopInput } from "./codec.js";
 import { BebopRuntimeError } from "./error.js";
-import type { BebopReflectableCodec } from "./reflection.js";
-import { utf8ByteLength, type BebopReader, type BebopWriter } from "./wire.js";
+import type { BebopGeneratedCodec, BebopReflectableCodec } from "./reflection.js";
+import { utf8ByteLength, type BebopReader, type BebopReaderOptions, type BebopWriter } from "./wire.js";
 import {
   BebopStringView,
   BebopViewReader,
   readByteAt,
   type BebopArrayView,
+  type BebopViewOptions,
 } from "./view.js";
 
 export const BEBOP_TYPE_URL_PREFIX = "type.bebop.sh/";
@@ -42,6 +43,25 @@ export class BebopAnyView {
 
 export const BebopAny = {
   typeUrlPrefix: BEBOP_TYPE_URL_PREFIX,
+
+  encode(value: BebopInput<BebopAny>): Uint8Array {
+    return encode(BebopAny, value);
+  },
+
+  decode(bytes: Uint8Array, options?: BebopReaderOptions): BebopAny {
+    return decode(BebopAny, bytes, options);
+  },
+
+  view(bytes: Uint8Array, options?: BebopViewOptions): BebopAnyView {
+    const reader = new BebopViewReader(bytes, options);
+    const view = BebopAnyView.readFrom(reader);
+    reader.finish();
+    return view;
+  },
+
+  readView(reader: BebopViewReader): BebopAnyView {
+    return BebopAnyView.readFrom(reader);
+  },
 
   readFrom(reader: BebopReader): BebopAny {
     return {
@@ -100,7 +120,7 @@ export const BebopAny = {
       ],
     },
   },
-} satisfies BebopReflectableCodec<BebopAny> & {
+} satisfies BebopGeneratedCodec<BebopAny, BebopAnyView> & {
   readonly typeUrlPrefix: string;
   pack<T, Input = BebopInput<T>>(value: Input, codec: BebopReflectableCodec<T, Input>, prefix?: string): BebopAny;
   unpack<T, Input = BebopInput<T>>(value: BebopAny, codec: BebopReflectableCodec<T, Input>): T;

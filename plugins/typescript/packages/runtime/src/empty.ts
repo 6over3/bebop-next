@@ -1,7 +1,7 @@
-import type { BebopInput } from "./codec.js";
-import type { BebopReflectableCodec } from "./reflection.js";
-import type { BebopViewReader } from "./view.js";
-import type { BebopReader, BebopWriter } from "./wire.js";
+import { decode, encode, type BebopInput } from "./codec.js";
+import type { BebopGeneratedCodec } from "./reflection.js";
+import { BebopViewReader, type BebopViewOptions } from "./view.js";
+import type { BebopReader, BebopReaderOptions, BebopWriter } from "./wire.js";
 
 export type BebopEmpty = Record<string, never>;
 const emptyBytes = new Uint8Array();
@@ -22,6 +22,25 @@ export class BebopEmptyView {
 }
 
 export const BebopEmpty = {
+  encode(value: BebopInput<BebopEmpty> = {}): Uint8Array {
+    return encode(BebopEmpty, value);
+  },
+
+  decode(bytes: Uint8Array, options?: BebopReaderOptions): BebopEmpty {
+    return decode(BebopEmpty, bytes, options);
+  },
+
+  view(bytes: Uint8Array, options?: BebopViewOptions): BebopEmptyView {
+    const reader = new BebopViewReader(bytes, options);
+    const view = BebopEmptyView.readFrom(reader);
+    reader.finish();
+    return view;
+  },
+
+  readView(reader: BebopViewReader): BebopEmptyView {
+    return BebopEmptyView.readFrom(reader);
+  },
+
   readFrom(_reader: BebopReader): BebopEmpty {
     return {};
   },
@@ -38,4 +57,4 @@ export const BebopEmpty = {
     kind: "struct",
     detail: { fields: [], isMutable: false },
   },
-} satisfies BebopReflectableCodec<BebopEmpty>;
+} satisfies BebopGeneratedCodec<BebopEmpty, BebopEmptyView>;

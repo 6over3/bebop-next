@@ -7,7 +7,10 @@ import {
   BebopTimestamp,
   BebopAny,
   BebopEmpty,
+  BebopList,
+  BebopObject,
   BebopUUID,
+  BebopValue,
   BebopViewReader,
   BebopWriter,
   BFloat16,
@@ -747,5 +750,49 @@ describe("Bebop runtime records", () => {
     const packedSet = BebopAny.pack(new Set([4, 5, 6]), iterableCodec);
     expect(BebopAny.is(packedSet, iterableCodec)).toBe(true);
     expect(BebopAny.unpack(packedSet, iterableCodec)).toEqual([4, 5, 6]);
+    expect(BebopAny.view(BebopAny.encode(packed)).decoded()).toEqual(packed);
+    expect(BebopEmpty.view(BebopEmpty.encode({})).decoded()).toEqual({});
+  });
+
+  test("round-trips BebopObject, BebopValue, and BebopList JSON helpers and rejects missing fields", () => {
+    const source = {
+      id: "shape:1",
+      x: 42.5,
+      locked: false,
+      note: null,
+      tags: ["a", 1, true, null, { nested: "ok" }],
+      omitted: undefined,
+      nonFinite: Number.NaN,
+    };
+    const encoded = BebopObject.encode(BebopObject.fromJSON(source));
+    const decoded = BebopObject.decode(encoded);
+    expect(BebopObject.toJSON(decoded)).toEqual({
+      id: "shape:1",
+      x: 42.5,
+      locked: false,
+      note: null,
+      tags: ["a", 1, true, null, { nested: "ok" }],
+      nonFinite: null,
+    });
+
+    // __proto__ wire key must become an own data property without mutating prototype
+    const protoObj = BebopObject.toJSON({
+      fields: new Map([["__proto__", BebopValue.fromJSON({ polluted: true })]]),
+    });
+    expect(Object.prototype.hasOwnProperty.call(protoObj, "__proto__")).toBe(true);
+    expect((protoObj as { polluted?: boolean }).polluted).toBeUndefined();
+
+    // Missing optional message fields must throw rather than fabricating defaults
+    expect(() => BebopObject.toJSON({})).toThrow(BebopRuntimeError);
+    expect(() => BebopList.toJSON({})).toThrow(BebopRuntimeError);
+    expect(() => BebopValue.toJSON({ kind: "bool", value: {} })).toThrow(BebopRuntimeError);
+    expect(() => BebopValue.toJSON({ kind: "number", value: {} })).toThrow(BebopRuntimeError);
+    expect(() => BebopValue.toJSON({ kind: "string", value: {} })).toThrow(BebopRuntimeError);
+    expect(() => BebopValue.toJSON({ kind: "list", value: {} })).toThrow(BebopRuntimeError);
+    expect(() => BebopValue.toJSON({ kind: "map", value: {} })).toThrow(BebopRuntimeError);
+
+    const cyclic: Record<string, unknown> = {};
+    cyclic["self"] = cyclic;
+    expect(() => BebopObject.fromJSON(cyclic as never)).toThrow(BebopRuntimeError);
   });
 });

@@ -16,7 +16,7 @@
     "./codec": { "types": "./dist/codec.d.ts", "import": "./dist/codec.js" },
     "./empty": { "types": "./dist/empty.d.ts", "import": "./dist/empty.js" },
     "./error": { "types": "./dist/error.d.ts", "import": "./dist/error.js" },
-    "./json": { "types": "./dist/json.bb.d.ts", "import": "./dist/json.bb.js" },
+    "./json": { "types": "./dist/json.d.ts", "import": "./dist/json.js" },
     "./message": { "types": "./dist/message.d.ts", "import": "./dist/message.js" },
     "./reflection": { "types": "./dist/reflection.d.ts", "import": "./dist/reflection.js" },
     "./rpc": { "types": "./dist/rpc/index.d.ts", "import": "./dist/rpc/index.js" },

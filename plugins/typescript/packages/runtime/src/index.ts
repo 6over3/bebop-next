@@ -14,6 +14,19 @@ export type { BFloat16ArrayFromOptions } from "./bfloat16.js";
 export { BFloat16, BFloat16Array } from "./bfloat16.js";
 export { decode, encode, encodeInto } from "./codec.js";
 export { BebopEmpty, BebopEmptyView } from "./empty.js";
+export {
+  BebopList,
+  BebopListView,
+  BebopNull,
+  BebopNullView,
+  BebopObject,
+  BebopObjectView,
+  BebopValue,
+  BebopValueView,
+  type BebopJsonObject,
+  type BebopJsonPrimitive,
+  type BebopJsonValue,
+} from "./json.js";
 export { BebopRuntimeError } from "./error.js";
 export { BebopMessageView, messageEncodedSize, popcount32 } from "./message.js";
 export { BebopDuration, BebopTimestamp } from "./temporal.js";
