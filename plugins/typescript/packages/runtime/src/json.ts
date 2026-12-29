@@ -87,27 +87,20 @@ function convertFieldsToJsonObject(fields: ReadonlyMap<string, Value>): Record<s
   return out;
 }
 
-function requireJsonField<T>(value: T | undefined, kind: string, field: string): T {
-  if (value === undefined) {
-    throw new BebopRuntimeError(`Bebop JSON ${kind} is missing required '${field}' field`);
-  }
-  return value;
-}
-
 function convertFromBebopValue(input: Value): BebopJsonValue {
   switch (input.kind) {
     case "null":
       return null;
     case "bool":
-      return requireJsonField(input.value.value, "bool", "value");
+      return input.value.value ?? null;
     case "number":
-      return requireJsonField(input.value.value, "number", "value");
+      return input.value.value ?? null;
     case "string":
-      return requireJsonField(input.value.value, "string", "value");
+      return input.value.value ?? null;
     case "list":
-      return requireJsonField(input.value.values, "list", "values").map(convertFromBebopValue);
+      return input.value.values === undefined ? null : input.value.values.map(convertFromBebopValue);
     case "map":
-      return convertFieldsToJsonObject(requireJsonField(input.value.fields, "map", "fields"));
+      return input.value.fields === undefined ? null : convertFieldsToJsonObject(input.value.fields);
     case "unknown":
       throw new BebopRuntimeError(`unknown Bebop JSON value discriminator ${input.discriminator}`);
   }
@@ -140,12 +133,12 @@ export const BebopObject = {
     }
     return { fields };
   },
-  toJSON(object: BebopObject): Record<string, BebopJsonValue> {
-    return convertFieldsToJsonObject(requireJsonField(object.fields, "object", "fields"));
+  toJSON(object: BebopObject): Record<string, BebopJsonValue> | null {
+    return object.fields === undefined ? null : convertFieldsToJsonObject(object.fields);
   },
 } satisfies BebopRecordCodec<BebopObject, ObjectView> & {
   fromJSON(object: BebopJsonObject): BebopObject;
-  toJSON(object: BebopObject): Record<string, BebopJsonValue>;
+  toJSON(object: BebopObject): Record<string, BebopJsonValue> | null;
 };
 
 export const BebopList = {
@@ -154,10 +147,10 @@ export const BebopList = {
     const seen = new Set<object>([values]);
     return { values: values.map((item) => convertToBebopValue(item, seen)) };
   },
-  toJSON(list: BebopList): BebopJsonValue[] {
-    return requireJsonField(list.values, "list", "values").map(convertFromBebopValue);
+  toJSON(list: BebopList): BebopJsonValue[] | null {
+    return list.values === undefined ? null : list.values.map(convertFromBebopValue);
   },
 } satisfies BebopRecordCodec<BebopList, ListView> & {
   fromJSON(values: readonly BebopJsonValue[]): BebopList;
-  toJSON(list: BebopList): BebopJsonValue[];
+  toJSON(list: BebopList): BebopJsonValue[] | null;
 };

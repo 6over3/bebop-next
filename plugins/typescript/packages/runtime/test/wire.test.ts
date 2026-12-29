@@ -782,14 +782,14 @@ describe("Bebop runtime records", () => {
     expect(Object.prototype.hasOwnProperty.call(protoObj, "__proto__")).toBe(true);
     expect((protoObj as { polluted?: boolean }).polluted).toBeUndefined();
 
-    // Missing optional message fields must throw rather than fabricating defaults
-    expect(() => BebopObject.toJSON({})).toThrow(BebopRuntimeError);
-    expect(() => BebopList.toJSON({})).toThrow(BebopRuntimeError);
-    expect(() => BebopValue.toJSON({ kind: "bool", value: {} })).toThrow(BebopRuntimeError);
-    expect(() => BebopValue.toJSON({ kind: "number", value: {} })).toThrow(BebopRuntimeError);
-    expect(() => BebopValue.toJSON({ kind: "string", value: {} })).toThrow(BebopRuntimeError);
-    expect(() => BebopValue.toJSON({ kind: "list", value: {} })).toThrow(BebopRuntimeError);
-    expect(() => BebopValue.toJSON({ kind: "map", value: {} })).toThrow(BebopRuntimeError);
+    // Absent optional message fields map to null in JSON rather than fabricating defaults
+    expect(BebopObject.toJSON({})).toBeNull();
+    expect(BebopList.toJSON({})).toBeNull();
+    expect(BebopValue.toJSON({ kind: "bool", value: {} })).toBeNull();
+    expect(BebopValue.toJSON({ kind: "number", value: {} })).toBeNull();
+    expect(BebopValue.toJSON({ kind: "string", value: {} })).toBeNull();
+    expect(BebopValue.toJSON({ kind: "list", value: {} })).toBeNull();
+    expect(BebopValue.toJSON({ kind: "map", value: {} })).toBeNull();
 
     const cyclic: Record<string, unknown> = {};
     cyclic["self"] = cyclic;
