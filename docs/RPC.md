@@ -1,6 +1,6 @@
 # Bebop RPC
 
-Wire protocol for Bebop service methods. RPC control records and application payloads use Bebop encoding. The call header, frame header, errors, batches, futures, and discovery records are defined in `bebop/rpc.bop`. Connection envelopes and I/O belong to the transport binding. No separate IDL or schema negotiation is required.
+Wire protocol for Bebop service methods. RPC control records and application payloads use Bebop encoding. The call header, frame header, errors, batches, futures, and discovery records are defined in `bebop/rpc.bop`. No separate IDL or schema negotiation is required.
 
 The key words "MUST", "MUST NOT", "SHOULD", "SHOULD NOT", and "MAY" in this document are to be interpreted as described in RFC 2119.
 
@@ -38,6 +38,8 @@ enum FrameFlags : byte {
     COMPRESSED = 4;
     TRAILER = 8;
     CURSOR = 16;
+    CALL = 32;
+    CANCEL = 64;
 }
 
 enum MethodType : byte {
@@ -163,7 +165,7 @@ struct FutureCancelRequest {
 | **frame** | A `FrameHeader` followed by a Bebop-encoded payload. The atomic unit on the wire. |
 | **stream** | Ordered sequence of frames in one direction within a call. |
 | **method ID** | 32-bit routing key computed from `/ServiceName/MethodName` at compile time. 4 bytes instead of a variable-length string, integer comparison instead of string comparison. On HTTP, the URL path provides human-readable routing and the server hashes it to get the method ID. See section 21 for the hash algorithm. |
-| **call header** | `CallHeader` message sent once at the start of a binary call. Carries the method ID, optional deadline, metadata, and cursor. |
+| **call header** | `CallHeader` message sent in a `CALL` frame at the start of a binary call. Carries the method ID, optional deadline, metadata, and cursor. |
 | **deadline** | Absolute point in time after which the caller abandons the call. |
 | **metadata** | String key-value pairs carried alongside a call. |
 | **cursor** | Opaque resume position for server-stream calls. Lets a client pick up where it left off after a disconnect. |
@@ -201,7 +203,7 @@ Every completed call has a status. Code 0 is success. All others are errors. Cod
 
 ## 5. Frames
 
-A frame is a 9-byte `FrameHeader` followed by a payload. Binary transports use frames even for unary calls. The cost is 18 bytes per round trip (9 each direction). The benefit: the ERROR flag handles error signaling uniformly, so success and failure share the same framing. Without this, a binary transport would need a separate mechanism to tell a response apart from an error.
+A frame is a 9-byte `FrameHeader` followed by a payload. Binary transports use frames even for unary calls. The cost is 27 bytes per binary unary round trip (`CALL`, request, and response frame headers). The benefit: a single uniform frame format carries call initiation, data, trailing metadata, errors, and cancellation without a separate envelope layer.
 
 HTTP unary calls skip framing entirely because HTTP already provides request/response boundaries and status codes.
 
@@ -229,14 +231,19 @@ HTTP unary calls skip framing entirely because HTTP already provides request/res
 | 0x04 | COMPRESSED | Payload is compressed. Algorithm negotiated via metadata. |
 | 0x08 | TRAILER | Payload is a `TrailingMetadata`. MUST combine with END_STREAM. |
 | 0x10 | CURSOR | 8 bytes of little-endian uint64 follow the payload. `length` counts payload bytes only. See section 11. |
+| 0x20 | CALL | Payload is a `CallHeader` initiating a call on `stream_id`. |
+| 0x40 | CANCEL | Empty payload cancelling the call on `stream_id`. |
 
-Remaining bits (0x20 and above) are reserved. Senders MUST set them to 0. Receivers MUST ignore them. Decoders discard unknown bits from the exposed flags. Reserved bits never change the header size, payload length, or cursor layout.
+Bit `0x80` is reserved. Senders MUST set it to 0. Receivers MUST ignore it. Decoders discard unknown bits from the exposed flags. The reserved bit never changes the header size, payload length, or cursor layout.
 
 Invalid combinations:
 
 - ERROR without END_STREAM
 - TRAILER without END_STREAM
 - ERROR and TRAILER both set (error metadata goes inside `RpcError.metadata`)
+- CALL combined with any other known flag (`END_STREAM`, `ERROR`, `COMPRESSED`, `TRAILER`, `CURSOR`, `CANCEL`)
+- CANCEL combined with any other known flag (`END_STREAM`, `ERROR`, `COMPRESSED`, `TRAILER`, `CURSOR`, `CALL`)
+- CANCEL with a non-empty payload (`length != 0`)
 
 Receivers SHOULD treat these as protocol errors and close the connection.
 
@@ -246,13 +253,13 @@ Flags combine with bitwise OR. A frame ending a stream with an error: `END_STREA
 
 In a streaming direction, a data frame with an empty payload is one application message. An empty END_STREAM frame is only a completion marker. To send an empty record as the final stream element, send an empty data frame followed by END_STREAM or TRAILER. ERROR and TRAILER frames never count as application messages.
 
-Unary directions have fixed cardinality: an empty END_STREAM payload represents the one empty request or response.
+Unary directions have fixed cardinality: an empty END_STREAM payload represents the one empty request or response. `CALL`, `CANCEL`, `ERROR`, and `TRAILER` frames never count as application messages.
 
 ### 5.3. Stream identifiers
 
-Stream IDs exist for transports that multiplex calls over one connection. Most transports provide their own multiplexing (HTTP/2 streams, separate WebSocket connections) and should use stream ID 0.
+Stream IDs exist for transports that multiplex calls over one connection. Transports that provide native per-call stream isolation (HTTP/2 streams, HTTP/3 streams, WebTransport streams, call-isolated TCP/IPC connections) use stream ID 0.
 
-Non-zero values identify a call within a multiplexed connection. Each call gets a unique stream ID for its lifetime. Assignment rules depend on the transport binding.
+Non-zero values identify a call within a multiplexed connection (WebSocket, multiplexed TCP, Unix sockets, IPC). Stream IDs MUST be strictly monotonically increasing per initiator and MUST NOT be reused on the same connection: client-initiated streams use odd IDs (`1, 3, 5, ...`) and server-initiated streams use even IDs (`2, 4, 6, ...`). Before exhausting the 32-bit space, the initiator MUST open a new connection.
 
 ### 5.4. Error frames
 
@@ -279,7 +286,7 @@ payload (34 bytes, RpcError message encoding):
 
 ## 6. Call header
 
-The `CallHeader` message initiates a call on binary transports. The client sends it as the first bytes on the connection (or the first binary message on WebSocket). On HTTP, call header fields map to HTTP mechanisms (URL path, headers) and no `CallHeader` is sent.
+The `CallHeader` message initiates a call on binary transports. The client sends it as the payload of a `Frame` with `flags = CALL` (`0x20`) and the call's `stream_id` (`0` on call-isolated streams, or a new non-zero stream ID on multiplexed connections). On HTTP, call header fields map to HTTP mechanisms (URL path, headers) and no `CallHeader` is sent.
 
 | Field | Description |
 |-------|-------------|
@@ -288,7 +295,7 @@ The `CallHeader` message initiates a call on binary transports. The client sends
 | `metadata` | Key-value pairs. Keys and values are UTF-8 strings. |
 | `cursor` | Stream resume position. 0 or omitted means start from the beginning. See section 11. |
 
-The call header is a Bebop message with a uint32 length prefix. After the call header, everything is frames.
+Every binary transport message — from call initiation to completion or cancellation — is a `Frame`.
 
 ## 7. Call lifecycle
 
@@ -298,7 +305,7 @@ The call header is a Bebop message with a uint32 length prefix. After the call h
 sequenceDiagram
     participant C as Client
     participant S as Server
-    C->>S: CallHeader
+    C->>S: Frame [CALL] CallHeader
     C->>S: Frame [END_STREAM] Request
     S->>C: Frame [] Response
     S->>C: Frame [END_STREAM | TRAILER] TrailingMetadata
@@ -314,9 +321,12 @@ struct HelloResponse { greeting: string; }
 A call to method ID `0x1a2b3c4d` with `HelloRequest { name: "Alice" }` returning `HelloResponse { greeting: "Hello, Alice!" }`:
 
 ```
-client -> CallHeader (message encoding):
-  06 00 00 00                            // message length = 6
-  4d 3c 2b 1a                           // uint32 0x1a2b3c4d
+client -> call frame (header 9 bytes + CallHeader 10 bytes):
+  0a 00 00 00                            // length = 10
+  20                                     // flags = CALL
+  00 00 00 00                            // stream_id = 0
+  06 00 00 00                            // CallHeader message length = 6
+  4d 3c 2b 1a                            // uint32 0x1a2b3c4d
   01                                     // Mask 8 directory: field 1
   10                                     // Mask 8 directory, 1-byte boundaries
 
@@ -332,10 +342,10 @@ server -> response frame:
   01                                     // flags = END_STREAM
   00 00 00 00                            // stream_id = 0
   0d 00 00 00                            // string length = 13
-  48 65 6c 6c 6f 2c 20 41 6c 69 63 65   // "Hello, Alice!"
+  48 65 6c 6c 6f 2c 20 41 6c 69 63 65    // "Hello, Alice!"
   21 00                                  // "!" + NUL
 
-total: 10 + 19 + 27 = 56 bytes
+total: 19 + 19 + 27 = 65 bytes
 ```
 
 The trailer frame is optional. If the server has no response metadata, the response frame carries END_STREAM directly (as shown above). On error, the server sends one frame with `END_STREAM | ERROR` containing an `RpcError` payload.
@@ -348,7 +358,7 @@ On HTTP, the call header is implicit (URL path + headers) and request/response b
 sequenceDiagram
     participant C as Client
     participant S as Server
-    C->>S: CallHeader
+    C->>S: Frame [CALL] CallHeader
     C->>S: Frame [END_STREAM] Request
     S->>C: Frame [] Response 0
     S->>C: Frame [] Response 1
@@ -357,7 +367,7 @@ sequenceDiagram
     S->>C: Frame [END_STREAM | TRAILER] TrailingMetadata
 ```
 
-Client sends the call header and one request frame with END_STREAM. Server sends zero or more response frames, then ends with a trailer frame or sets END_STREAM on the last response frame.
+Client sends a `CALL` frame and one request frame with END_STREAM. Server sends zero or more response frames, then ends with a trailer frame or sets END_STREAM on the last response frame.
 
 ### 7.3. Client streaming
 
@@ -365,7 +375,7 @@ Client sends the call header and one request frame with END_STREAM. Server sends
 sequenceDiagram
     participant C as Client
     participant S as Server
-    C->>S: CallHeader
+    C->>S: Frame [CALL] CallHeader
     C->>S: Frame [] Request 0
     C->>S: Frame [] Request 1
     C-->>S: ...
@@ -374,7 +384,7 @@ sequenceDiagram
     S->>C: Frame [END_STREAM | TRAILER] TrailingMetadata
 ```
 
-Client sends the call header and zero or more request frames, with END_STREAM on the last. Server waits for the client to finish, then sends one response frame and an optional trailer.
+Client sends a `CALL` frame and zero or more request frames, with END_STREAM on the last. Server waits for the client to finish, then sends one response frame and an optional trailer.
 
 The server MAY send its response before the client finishes. This signals early termination: the client SHOULD stop sending and the server SHOULD discard further request frames.
 
@@ -384,7 +394,7 @@ The server MAY send its response before the client finishes. This signals early 
 sequenceDiagram
     participant C as Client
     participant S as Server
-    C->>S: CallHeader
+    C->>S: Frame [CALL] CallHeader
     C->>S: Frame [] Request 0
     S->>C: Frame [] Response 0
     C->>S: Frame [] Request 1
@@ -439,11 +449,10 @@ To cancel an in-flight call, the client aborts the call through its transport bi
 
 | Transport | How to cancel |
 |-----------|---------------|
-| Binary (TCP, IPC) | Close the call-isolated connection, or use a reset defined by the transport binding. |
-| WebSocket | Send a close frame, or close the connection. |
+| Binary (WebSocket, TCP, Unix sockets, IPC) | Send a `Frame` with `flags = CANCEL` (`0x40`, empty payload) for that `stream_id`. Other calls on a multiplexed connection are unaffected. Closing a call-isolated connection also cancels. |
+| WebTransport | Reset the WebTransport stream (`RESET_STREAM` / `STOP_SENDING`), or send a `CANCEL` frame. Other streams on the connection are unaffected. |
 | HTTP/1.1 | Abort the request (close the TCP connection). |
-| HTTP/2 | Send RST_STREAM on the HTTP/2 stream. |
-| Multiplexed binary | Reset the call using the transport binding. Other calls on the same connection are unaffected. |
+| HTTP/2 / HTTP/3 | Send `RST_STREAM` on the HTTP stream. |
 
 END_STREAM is a normal request half-close and MUST NOT be interpreted as cancellation. Cancellation requires a transport close or an explicit reset mechanism. Clients SHOULD NOT expect a response after cancelling.
 
@@ -451,8 +460,8 @@ END_STREAM is a normal request half-close and MUST NOT be interpreted as cancell
 
 Servers MUST detect cancellation and propagate it to handlers. The mechanism depends on the transport:
 
-- **Connection closed**: the server's read or write fails. Treat as cancellation.
-- **HTTP/2 RST_STREAM**: the server receives a stream reset. Treat as cancellation.
+- **Connection closed**: the server's read or write fails. Treat all active calls on that connection as cancelled.
+- **Stream reset / cancel (`RST_STREAM`, WebTransport `RESET_STREAM`/`STOP_SENDING`, binary `CANCEL` frame)**: treat only that stream as cancelled; other streams on the connection continue normally.
 - **END_STREAM received early**: during client streaming or duplex streaming, the client may send END_STREAM before the server expects it. This is normal completion, not cancellation. Cancellation means the client does not want the response. END_STREAM means the client is done sending but still wants the response.
 
 When the server detects cancellation:
@@ -461,13 +470,13 @@ When the server detects cancellation:
 2. Stop reading from the request stream.
 3. Stop writing to the response stream.
 4. Clean up resources.
-5. Do not send an error frame. The client already disconnected.
+5. Do not send an error frame on the cancelled stream. The client has abandoned the call.
 
 Handlers SHOULD check `isCancelled` periodically during long operations.
 
 ### 10.3. Cancellation and deadlines
 
-When a deadline passes, the server SHOULD treat it like cancellation, with one difference: if the server can still send, it SHOULD send DEADLINE_EXCEEDED before closing. The client may still be connected and waiting.
+When a deadline passes, the server SHOULD treat it like cancellation, with one difference: if the server can still send, it SHOULD send DEADLINE_EXCEEDED before closing the stream (or call-isolated connection). The client may still be connected and waiting.
 
 Both cancellation and deadline expiry are surfaced through `RpcContext.isCancelled`. Handlers do not need to distinguish between them.
 
@@ -496,7 +505,7 @@ Not every response frame needs a cursor. Frames without the CURSOR flag carry no
 First call (no cursor, or cursor = 0):
 
 ```
-Client -> CallHeader { method_id: 0x1234, cursor: 0 }
+Client -> Frame [CALL] CallHeader { method_id: 0x1234, cursor: 0 }
 Client -> Frame [END_STREAM] Request
 Server -> Frame [CURSOR] Response 0    // cursor=100
 Server -> Frame [CURSOR] Response 1    // cursor=200
@@ -509,7 +518,7 @@ The client reads the cursor from each frame as it arrives. The last cursor fully
 Reconnection:
 
 ```
-Client -> CallHeader { method_id: 0x1234, cursor: 200 }
+Client -> Frame [CALL] CallHeader { method_id: 0x1234, cursor: 200 }
 Client -> Frame [END_STREAM] Request
 Server -> Frame [CURSOR] Response 2    // resumes from 200, cursor=300
 Server -> Frame [CURSOR] Response 3    // cursor=400
@@ -957,7 +966,7 @@ Status code mapping:
 
 HTTP response status is always `200`. The body is a sequence of frames. Errors are conveyed in ERROR frames, not via HTTP status.
 
-Request body for server streaming: bare Bebop payload (one message). Request body for client streaming and duplex: a sequence of frames.
+Request body for server streaming: bare Bebop payload (one message). Request body for client streaming and duplex: a sequence of frames. `CALL` and `CANCEL` frames MUST NOT be sent in `application/bebop+stream` request or response bodies (HTTP uses path/headers for call initiation and stream reset/connection abort for cancellation).
 
 Trailing metadata on HTTP/2 maps to HTTP trailers. On HTTP/1.1, trailing metadata is sent as a TRAILER frame in the response body.
 
@@ -990,55 +999,87 @@ Dispatch and cancel are unary. Resolve uses `application/bebop+stream` and follo
 
 ## 18. Transport: binary
 
-For raw byte streams: WebSocket, TCP, Unix domain sockets, IPC channels, shared memory.
+For binary transports: WebSocket, WebTransport, TCP, Unix domain sockets, IPC channels, shared memory.
+
+Every message in both directions — from call initiation through completion or cancellation — is a `Frame` (section 5).
 
 ### 18.1. Call initiation
 
-Client sends a Bebop-encoded `CallHeader` as the first bytes on the connection (or first binary message on WebSocket). The receiver reads 4 bytes for the length, then that many bytes, and decodes the `CallHeader`.
-
-After the call header, everything is frames.
+The client starts a call by sending a `Frame` with `flags = CALL` (`0x20`), `stream_id` (`0` on call-isolated streams, or a new non-zero ID on multiplexed connections), and the Bebop-encoded `CallHeader` as its payload.
 
 ### 18.2. Unary calls
 
 ```
-Client -> CallHeader
-Client -> Frame { payload: <request>,  flags: END_STREAM }
-Server -> Frame { payload: <response>, flags: END_STREAM }
+Client -> Frame { flags: CALL,       payload: <CallHeader> }
+Client -> Frame { flags: END_STREAM, payload: <request> }
+Server -> Frame { flags: END_STREAM, payload: <response> }
 ```
 
 With trailing metadata:
 
 ```
-Client -> CallHeader
-Client -> Frame { payload: <request>,  flags: END_STREAM }
-Server -> Frame { payload: <response>, flags: NONE }
-Server -> Frame { payload: <TrailingMetadata>, flags: END_STREAM | TRAILER }
+Client -> Frame { flags: CALL,                 payload: <CallHeader> }
+Client -> Frame { flags: END_STREAM,           payload: <request> }
+Server -> Frame { flags: NONE,                 payload: <response> }
+Server -> Frame { flags: END_STREAM | TRAILER, payload: <TrailingMetadata> }
 ```
 
 ### 18.3. Streaming calls
 
-Same frame protocol as section 7. Every message in both directions is a frame with a 9-byte header.
+Same frame protocol as section 7. Every message in both directions is a `Frame` with a 9-byte header.
 
-### 18.4. WebSocket
+### 18.4. Multiplexed binary connections
 
-Each WebSocket binary message carries exactly one protocol element:
+Transports without native sub-streams (WebSocket, multiplexed TCP, Unix domain sockets, IPC) keep a persistent connection open and multiplex concurrent calls using non-zero `stream_id` values in `FrameHeader`. Completing or cancelling a call closes only that `stream_id`; the connection remains open for other in-flight and future calls.
 
-1. First binary message: `CallHeader` bytes
-2. Subsequent binary messages: one frame each (header + payload)
+- Client-initiated calls use strictly increasing odd `stream_id` values (`1, 3, 5, ...`).
+- Server-initiated calls use strictly increasing even `stream_id` values (`2, 4, 6, ...`).
+- `stream_id = 0` is invalid on a multiplexed connection.
+- Stream IDs MUST NOT be reused on the same connection; open a new connection before 32-bit exhaustion. Reusing or decreasing a `stream_id` on a `CALL` frame, sending `stream_id = 0`, sending an invalid `Frame`, or sending a non-`CALL`/non-`CANCEL` frame for a never-opened `stream_id` (greater than the highest ID initiated by that peer) is a connection-level protocol error.
+- `Frame { flags: CANCEL, stream_id, payload: [] }` cancels only `stream_id`. Receivers MUST ignore `CANCEL` for unknown or already-completed streams.
+- Non-`CALL` frames arriving for an already-closed or cancelled `stream_id` (less than or equal to the highest ID initiated for that parity) MUST be discarded so cancel and early-termination races do not kill the connection.
+- Application and call-level errors — including a malformed `CallHeader` payload or missing `method_id` inside a valid `CALL` frame, `NOT_FOUND`, `UNAUTHENTICATED`, `DEADLINE_EXCEEDED`, `INVALID_ARGUMENT` on payload/metadata, and handler errors — MUST be reported with `Frame { flags: END_STREAM | ERROR, stream_id, payload: <RpcError> }`, leaving other streams on the connection intact.
 
-Stream IDs SHOULD be 0. Each WebSocket connection handles one call. Multiplex by opening multiple connections.
+Example — server-stream subscription on `stream_id = 1` with a concurrent unary call on `stream_id = 3`:
 
-### 18.5. TCP and Unix sockets
+```
+Client -> Frame { stream_id: 1, flags: CALL,       payload: <CallHeader (Subscribe)> }
+Client -> Frame { stream_id: 1, flags: END_STREAM, payload: <SubscribeRequest> }
+Server -> Frame { stream_id: 1, flags: NONE,       payload: <Snapshot> }
 
-Byte stream layout: `CallHeader`, then frames concatenated end-to-end. The receiver reads each frame by parsing the 9-byte header, then reading `length` bytes of payload.
+Client -> Frame { stream_id: 3, flags: CALL,       payload: <CallHeader (Kick)> }
+Client -> Frame { stream_id: 3, flags: END_STREAM, payload: <KickRequest> }
+Server -> Frame { stream_id: 3, flags: END_STREAM, payload: <KickResponse> }
+// Stream 3 is finished; stream 1 and the connection remain open.
+Server -> Frame { stream_id: 1, flags: NONE,       payload: <RosterUpdate> }
 
-A call-isolated byte stream uses stream ID 0. A multiplexed binding uses non-zero stream IDs: client-initiated streams use odd IDs and server-initiated streams use even IDs.
+Client -> Frame { stream_id: 1, flags: CANCEL,     payload: [] }
+// Stream 1 is cancelled; the connection remains open for future calls.
+```
 
-A multiplexed binding MUST define how a new `CallHeader` is associated with its stream ID, how calls are reset, and how it applies flow control. The 9-byte frame header alone does not define those operations. A binding MUST NOT interleave unframed call headers with frame bytes without an unambiguous envelope. These connection-control mechanisms belong to the transport binding.
+### 18.5. WebSocket
 
-### 18.6. IPC and shared memory
+WebSocket uses persistent multiplexed connections per section 18.4:
 
-Same byte layout as TCP. Each transport-level message SHOULD contain one complete `CallHeader` or one complete frame.
+- Upgrades MUST negotiate the `bebop-rpc` subprotocol (`Sec-WebSocket-Protocol: bebop-rpc`). Clients MUST offer `bebop-rpc` during the upgrade handshake; servers MUST reject upgrades that do not offer `bebop-rpc` and MUST echo `Sec-WebSocket-Protocol: bebop-rpc` in the `101 Switching Protocols` response.
+- All WebSocket messages MUST be binary messages, each containing one complete `Frame`.
+- Connection-level protocol violations (text messages, malformed frames, `stream_id = 0`, even `stream_id` on a client `CALL` frame, reused or decreasing `stream_id` on `CALL`, or connection queue overflow) SHOULD close the WebSocket with close code `1002` (Protocol Error) or `1008`/`1009` and cancel all active calls on that connection.
+
+### 18.6. WebTransport
+
+WebTransport provides native bidirectional streams over a single persistent connection. Each RPC call maps to one WebTransport bidirectional stream with `stream_id = 0`:
+
+1. Client opens a bidirectional stream, writes `Frame { flags: CALL, stream_id: 0, payload: <CallHeader> }`, then request frames ending with `END_STREAM`.
+2. Server writes response frames ending with `END_STREAM` (or `END_STREAM | ERROR`).
+3. Cancelling a call resets only that WebTransport stream (`RESET_STREAM` / `STOP_SENDING`) or sends a `CANCEL` frame; the WebTransport session remains open.
+
+### 18.7. TCP, Unix sockets, and IPC
+
+Byte stream layout: `Frame`s concatenated end-to-end. The receiver parses each 9-byte `FrameHeader`, reads `length` payload bytes (plus 8 cursor bytes if `CURSOR` is set), and dispatches by `stream_id` and `flags`.
+
+- A call-isolated connection uses `stream_id = 0` (sections 18.1–18.3).
+- A persistent multiplexed connection uses non-zero `stream_id` values per section 18.4.
+- On message-oriented IPC or shared memory channels, each transport message SHOULD contain one complete `Frame`.
 
 ## 19. Implementation requirements
 
@@ -1052,7 +1093,7 @@ The server MUST NOT block one call waiting for another to complete, unless they 
 
 When a call arrives:
 
-1. Parse the `CallHeader` (binary) or extract routing from HTTP path and headers.
+1. Read the `CALL` frame and decode its `CallHeader` payload (binary) or extract routing from HTTP path and headers.
 2. Check the deadline. If already passed, return DEADLINE_EXCEEDED without invoking the handler.
 3. Enter the interceptor chain, if any. Authentication and admission checks may reject the call before method lookup.
 4. Inside `proceed`, look up the method ID. If not found, return NOT_FOUND.
@@ -1127,7 +1168,7 @@ When a limit is exceeded, return RESOURCE_EXHAUSTED.
 
 The client MUST:
 
-1. Encode the `CallHeader` and send it as the first message (binary) or set HTTP path and headers.
+1. Encode the `CallHeader` and send it in a `CALL` frame (binary) or set HTTP path and headers.
 2. Encode the request and send it in one or more frames.
 3. Set END_STREAM on the last request frame.
 4. Read response frames until the server sends END_STREAM.
@@ -1140,7 +1181,7 @@ If the caller sets a deadline, the client MUST include it in the `CallHeader`. T
 
 ### 19.10. Client: cancellation
 
-The client MUST provide a way to cancel in-flight calls. Cancellation MUST immediately close or reset the transport-level connection for that call. The client MUST NOT wait for a server response after cancelling.
+The client MUST provide a way to cancel in-flight calls. Cancellation MUST immediately signal cancellation for that call without waiting for a server response: send a `CANCEL` frame on binary transports (leaving a shared multiplexed connection open), reset the stream on HTTP/2, HTTP/3, or WebTransport, or close the connection on HTTP/1.1 or call-isolated binary transports.
 
 ### 19.11. Client: error decoding
 

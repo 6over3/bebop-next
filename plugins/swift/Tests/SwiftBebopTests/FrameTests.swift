@@ -42,6 +42,43 @@ import Testing
         #expect(decoded.isEndStream)
     }
 
+    @Test func callFlag() throws {
+        let payload = CallHeader(methodId: 0x1234).encode()
+        let frame = Frame(payload: payload, flags: .call, streamId: 3)
+        let decoded = try Frame.decode(from: frame.encode())
+        #expect(decoded.isCall)
+        #expect(!decoded.isCancel)
+        #expect(!decoded.isEndStream)
+        #expect(decoded.header.streamId == 3)
+        let header = try CallHeader.decode(from: decoded.payload)
+        #expect(header.methodId == 0x1234)
+    }
+
+    @Test func cancelFlag() throws {
+        let frame = Frame(payload: [], flags: .cancel, streamId: 5)
+        let bytes = frame.encode()
+        #expect(bytes.count == Frame.headerSize)
+        let decoded = try Frame.decode(from: bytes)
+        #expect(decoded.isCancel)
+        #expect(!decoded.isCall)
+        #expect(decoded.header.streamId == 5)
+        #expect(decoded.payload.isEmpty)
+    }
+
+    @Test func invalidCallAndCancelCombinationsThrowOnDecode() throws {
+        let cases: [[UInt8]] = [
+            [0, 0, 0, 0, FrameFlags.call.rawValue | FrameFlags.endStream.rawValue, 1, 0, 0, 0],
+            [0, 0, 0, 0, FrameFlags.call.rawValue | FrameFlags.cancel.rawValue, 1, 0, 0, 0],
+            [0, 0, 0, 0, FrameFlags.cancel.rawValue | FrameFlags.endStream.rawValue, 1, 0, 0, 0],
+            [1, 0, 0, 0, FrameFlags.cancel.rawValue, 1, 0, 0, 0, 0xFF],
+        ]
+        for bytes in cases {
+            #expect(throws: BebopRpcError.self) {
+                _ = try Frame.decode(from: bytes)
+            }
+        }
+    }
+
     @Test func decodeTooShortThrows() throws {
         #expect(throws: BebopRpcError.self) {
             _ = try Frame.decode(from: [0, 1, 2])

@@ -106,4 +106,25 @@ private actor ReadCounter {
         #expect(frame != nil)
         #expect(frame!.payload == payload)
     }
+
+    @Test func readsCallAndCancelAndRejectsNonEmptyCancel() async throws {
+        let callBytes = Frame(payload: CallHeader(methodId: 7).encode(), flags: .call, streamId: 1).encode()
+        let cancelBytes = Frame(payload: [], flags: .cancel, streamId: 1).encode()
+        let stream = ByteStream(callBytes + cancelBytes)
+        let reader = FrameReader { count in await stream.read(count) }
+
+        let f1 = try await reader.nextFrame()
+        #expect(f1?.isCall == true)
+        #expect(f1?.header.streamId == 1)
+        let f2 = try await reader.nextFrame()
+        #expect(f2?.isCancel == true)
+        #expect(f2?.payload.isEmpty == true)
+
+        let badCancelHeader: [UInt8] = [1, 0, 0, 0, FrameFlags.cancel.rawValue, 1, 0, 0, 0]
+        let badStream = ByteStream(badCancelHeader)
+        let badReader = FrameReader { count in await badStream.read(count) }
+        await #expect(throws: BebopRpcError.self) {
+            _ = try await badReader.nextFrame()
+        }
+    }
 }

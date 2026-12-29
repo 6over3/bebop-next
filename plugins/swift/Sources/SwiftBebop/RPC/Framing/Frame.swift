@@ -1,6 +1,6 @@
 public struct Frame: Sendable {
     public static let headerSize = 9
-    static let knownFlags: FrameFlags = [.endStream, .error, .compressed, .trailer, .cursor]
+    static let knownFlags: FrameFlags = [.endStream, .error, .compressed, .trailer, .cursor, .call, .cancel]
 
     public let header: FrameHeader
     public let payload: [UInt8]
@@ -8,26 +8,33 @@ public struct Frame: Sendable {
 
     public init(header: FrameHeader, payload: [UInt8], cursor: UInt64? = nil) {
         precondition(
+            header.flags.subtracting(Self.knownFlags).isEmpty, "invalid frame flags")
+        precondition(
             header.flags.contains(.cursor) == (cursor != nil), "CURSOR flag requires a cursor")
         precondition(
-            Int(header.length) == payload.count, "frame header length does not match payload size")
-        self.header = FrameHeader(
-            length: header.length,
-            flags: header.flags.intersection(Self.knownFlags),
-            streamId: header.streamId
-        )
+            UInt64(header.length) == UInt64(payload.count),
+            "frame header length does not match payload size")
+        Self.assertValidFlags(header.flags)
+        precondition(
+            !header.flags.contains(.cancel) || payload.isEmpty,
+            "CANCEL frame must have an empty payload")
+        self.header = header
         self.payload = payload
         self.cursor = cursor
     }
 
     public init(payload: [UInt8], flags: FrameFlags, streamId: UInt32 = 0, cursor: UInt64? = nil) {
-        precondition(payload.count <= Int(UInt32.max), "frame payload exceeds uint32 length")
-        var resolvedFlags = flags.intersection(Self.knownFlags)
+        precondition(UInt64(payload.count) <= UInt64(UInt32.max), "frame payload exceeds uint32 length")
+        precondition(flags.subtracting(Self.knownFlags).isEmpty, "invalid frame flags")
+        precondition(cursor != nil || !flags.contains(.cursor), "CURSOR flag requires a cursor")
+        var resolvedFlags = flags
         if cursor != nil {
             resolvedFlags.insert(.cursor)
-        } else {
-            resolvedFlags.remove(.cursor)
         }
+        Self.assertValidFlags(resolvedFlags)
+        precondition(
+            !resolvedFlags.contains(.cancel) || payload.isEmpty,
+            "CANCEL frame must have an empty payload")
         header = FrameHeader(
             length: UInt32(payload.count),
             flags: resolvedFlags,
@@ -41,6 +48,8 @@ public struct Frame: Sendable {
     public var isError: Bool { header.flags.contains(.error) }
     public var isTrailer: Bool { header.flags.contains(.trailer) }
     public var isCursor: Bool { header.flags.contains(.cursor) }
+    public var isCall: Bool { header.flags.contains(.call) }
+    public var isCancel: Bool { header.flags.contains(.cancel) }
 
     public static func decode(from bytes: [UInt8]) throws -> Frame {
         guard bytes.count >= headerSize else {
@@ -51,9 +60,12 @@ public struct Frame: Sendable {
             var reader = BebopReader(data: UnsafeRawBufferPointer(buf))
             return try FrameHeader.decode(from: &reader)
         }
-        try validate(header.flags)
+        try validate(header)
         let payloadStart = headerSize
-        let payloadEnd = payloadStart + Int(header.length)
+        guard let payloadLength = Int(exactly: header.length) else {
+            throw BebopRpcError(code: .resourceExhausted, detail: "frame payload too large")
+        }
+        let payloadEnd = payloadStart + payloadLength
         let totalNeeded = header.flags.contains(.cursor) ? payloadEnd + 8 : payloadEnd
         guard bytes.count == totalNeeded else {
             throw BebopRpcError(
@@ -71,17 +83,53 @@ public struct Frame: Sendable {
                     ))
             }
         }
-        return Frame(header: header, payload: payload, cursor: cursor)
+        let normalizedHeader = FrameHeader(
+            length: header.length,
+            flags: header.flags.intersection(Self.knownFlags),
+            streamId: header.streamId
+        )
+        return Frame(header: normalizedHeader, payload: payload, cursor: cursor)
+    }
+
+    private static func assertValidFlags(_ flags: FrameFlags) {
+        precondition(
+            !flags.contains(.call) || flags == .call,
+            "CALL flag cannot be combined with other frame flags")
+        precondition(
+            !flags.contains(.cancel) || flags == .cancel,
+            "CANCEL flag cannot be combined with other frame flags")
+        precondition(!flags.contains(.error) || flags.contains(.endStream), "ERROR frame must end stream")
+        precondition(!flags.contains(.trailer) || flags.contains(.endStream), "TRAILER frame must end stream")
+        precondition(
+            !(flags.contains(.error) && flags.contains(.trailer)),
+            "ERROR and TRAILER cannot both be set")
+    }
+
+    static func validate(_ header: FrameHeader) throws {
+        try validate(header.flags)
+        if header.flags.contains(.cancel) && header.length != 0 {
+            throw BebopRpcError(
+                code: .invalidArgument, detail: "CANCEL frame must have an empty payload")
+        }
     }
 
     static func validate(_ flags: FrameFlags) throws {
-        if flags.contains(.error) && !flags.contains(.endStream) {
+        let known = flags.intersection(Self.knownFlags)
+        if known.contains(.call) && known != .call {
+            throw BebopRpcError(
+                code: .invalidArgument, detail: "CALL flag cannot be combined with other frame flags")
+        }
+        if known.contains(.cancel) && known != .cancel {
+            throw BebopRpcError(
+                code: .invalidArgument, detail: "CANCEL flag cannot be combined with other frame flags")
+        }
+        if known.contains(.error) && !known.contains(.endStream) {
             throw BebopRpcError(code: .invalidArgument, detail: "ERROR frame must end stream")
         }
-        if flags.contains(.trailer) && !flags.contains(.endStream) {
+        if known.contains(.trailer) && !known.contains(.endStream) {
             throw BebopRpcError(code: .invalidArgument, detail: "TRAILER frame must end stream")
         }
-        if flags.contains(.error) && flags.contains(.trailer) {
+        if known.contains(.error) && known.contains(.trailer) {
             throw BebopRpcError(
                 code: .invalidArgument, detail: "ERROR and TRAILER cannot both be set")
         }

@@ -34,8 +34,28 @@ private struct RpcConformance: Decodable, Sendable {
     }
 }
 
+private actor ConformanceByteStream {
+    private let data: [UInt8]
+    private var offset = 0
+
+    init(_ data: [UInt8]) { self.data = data }
+
+    func read(_ count: Int) -> [UInt8] {
+        guard offset < data.count else { return [] }
+        let end = min(offset + count, data.count)
+        let slice = Array(data[offset..<end])
+        offset = end
+        return slice
+    }
+}
+
+private func makeSingleByteReader(_ bytes: [UInt8]) -> FrameReader {
+    let stream = ConformanceByteStream(bytes)
+    return FrameReader { count in await stream.read(count) }
+}
+
 @Suite struct RpcConformanceTests {
-    @Test func framesMatchSharedFixtures() throws {
+    @Test func framesMatchSharedFixtures() async throws {
         for fixture in try RpcConformance.load().frames {
             let hex = Array(fixture.hex)
             let bytes = try stride(from: 0, to: hex.count, by: 2).map { index in
@@ -45,9 +65,20 @@ private struct RpcConformance: Decodable, Sendable {
                 let frame = try Frame.decode(from: bytes)
                 #expect(
                     frame.header.flags.rawValue == fixture.flags, Comment(rawValue: fixture.name))
+                if frame.isCall {
+                    _ = try CallHeader.decode(from: frame.payload)
+                }
+                let reader = makeSingleByteReader(bytes)
+                let streamed = try await reader.nextFrame()
+                #expect(
+                    streamed?.header.flags.rawValue == fixture.flags, Comment(rawValue: fixture.name))
             } else {
                 #expect(throws: BebopRpcError.self, Comment(rawValue: fixture.name)) {
                     try Frame.decode(from: bytes)
+                }
+                let reader = makeSingleByteReader(bytes)
+                await #expect(throws: BebopRpcError.self, Comment(rawValue: fixture.name)) {
+                    _ = try await reader.nextFrame()
                 }
             }
         }

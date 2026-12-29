@@ -62,6 +62,9 @@ import Testing
         #expect(FrameFlags.error.rawValue == 2)
         #expect(FrameFlags.compressed.rawValue == 4)
         #expect(FrameFlags.trailer.rawValue == 8)
+        #expect(FrameFlags.cursor.rawValue == 16)
+        #expect(FrameFlags.call.rawValue == 32)
+        #expect(FrameFlags.cancel.rawValue == 64)
     }
 
     @Test func frameFlagsCombine() {

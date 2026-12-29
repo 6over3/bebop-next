@@ -1,6 +1,6 @@
-import { decode, encode } from "../codec.js";
+import { type BebopInput, decode, encode } from "../codec.js";
 import { BebopReader, BebopWriter } from "../wire.js";
-import { FrameFlags, FrameHeader, RpcError, StatusCode, TrailingMetadata } from "../rpc.bb.js";
+import { CallHeader, FrameFlags, FrameHeader, RpcError, StatusCode, TrailingMetadata } from "../rpc.bb.js";
 import { BebopRpcError, type RpcMetadata } from "./error.js";
 
 const cursorSize = 8;
@@ -8,7 +8,9 @@ const knownFrameFlags = FrameFlags.END_STREAM
   | FrameFlags.ERROR
   | FrameFlags.COMPRESSED
   | FrameFlags.TRAILER
-  | FrameFlags.CURSOR;
+  | FrameFlags.CURSOR
+  | FrameFlags.CALL
+  | FrameFlags.CANCEL;
 const emptyBytes: Uint8Array<ArrayBufferLike> = new Uint8Array();
 export const defaultMaxFramePayloadSize = 16 * 1024 * 1024;
 
@@ -28,6 +30,9 @@ export class Frame {
     }
     const resolvedFlags = cursor === undefined ? flags : flags | FrameFlags.CURSOR;
     Frame.validateFlags(resolvedFlags);
+    if ((resolvedFlags & FrameFlags.CANCEL) !== 0 && payload.length !== 0) {
+      throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CANCEL frame must have an empty payload");
+    }
     validateStreamId(streamId);
     validateCursor(cursor);
     this.header = { length: payload.length, flags: resolvedFlags, streamId };
@@ -38,6 +43,9 @@ export class Frame {
   get isEndStream(): boolean { return (this.header.flags & FrameFlags.END_STREAM) !== 0; }
   get isError(): boolean { return (this.header.flags & FrameFlags.ERROR) !== 0; }
   get isTrailer(): boolean { return (this.header.flags & FrameFlags.TRAILER) !== 0; }
+  get isCursor(): boolean { return (this.header.flags & FrameFlags.CURSOR) !== 0; }
+  get isCall(): boolean { return (this.header.flags & FrameFlags.CALL) !== 0; }
+  get isCancel(): boolean { return (this.header.flags & FrameFlags.CANCEL) !== 0; }
 
   encode(): Uint8Array {
     const writer = new BebopWriter(Frame.headerSize + this.payload.length + (this.cursor === undefined ? 0 : cursorSize));
@@ -53,6 +61,9 @@ export class Frame {
     }
     const header = FrameHeader.readFrom(new BebopReader(bytes, { copyArrays: false }));
     Frame.validateFlags(header.flags, true);
+    if ((header.flags & FrameFlags.CANCEL) !== 0 && header.length !== 0) {
+      throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CANCEL frame must have an empty payload");
+    }
     const expected = encodedFrameSize(header);
     if (bytes.length !== expected) {
       throw new BebopRpcError(
@@ -73,9 +84,18 @@ export class Frame {
     if (!Number.isInteger(flags) || flags < 0 || flags > 0xff || (!allowUnknown && (flags & ~knownFrameFlags) !== 0)) {
       throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, `invalid frame flags: ${flags}`);
     }
-    const endStream = (flags & FrameFlags.END_STREAM) !== 0;
-    const error = (flags & FrameFlags.ERROR) !== 0;
-    const trailer = (flags & FrameFlags.TRAILER) !== 0;
+    const known = flags & knownFrameFlags;
+    const endStream = (known & FrameFlags.END_STREAM) !== 0;
+    const error = (known & FrameFlags.ERROR) !== 0;
+    const trailer = (known & FrameFlags.TRAILER) !== 0;
+    const call = (known & FrameFlags.CALL) !== 0;
+    const cancel = (known & FrameFlags.CANCEL) !== 0;
+    if (call && known !== FrameFlags.CALL) {
+      throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CALL flag cannot be combined with other frame flags");
+    }
+    if (cancel && known !== FrameFlags.CANCEL) {
+      throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CANCEL flag cannot be combined with other frame flags");
+    }
     if (error && !endStream) {
       throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "ERROR frame must end the stream");
     }
@@ -113,6 +133,38 @@ export class FrameWriter implements AsyncDisposable {
     return this.writeFrame(frame.payload, frame.header.flags, frame.header.streamId, frame.cursor);
   }
 
+  call(header: BebopInput<CallHeader> | Uint8Array, streamId = 0): Promise<void> {
+    if (this.state !== "open") {
+      return Promise.reject(new BebopRpcError(StatusCode.INVALID_ARGUMENT, "frame writer is closed"));
+    }
+    let payload: Uint8Array;
+    if (isUint8Array(header)) {
+      if (header.byteLength === 0) {
+        return Promise.reject(new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CALL frame payload must not be empty"));
+      }
+      payload = header;
+    } else if (ArrayBuffer.isView(header)) {
+      return Promise.reject(
+        new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CALL frame payload must be a CallHeader or Uint8Array"),
+      );
+    } else {
+      try {
+        const size = CallHeader.encodedSize(header);
+        if (size > this.maxPayloadSize) {
+          return Promise.reject(new BebopRpcError(StatusCode.RESOURCE_EXHAUSTED, "frame payload too large"));
+        }
+        payload = encode(CallHeader, header);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
+    return this.writeFrame(payload, FrameFlags.CALL, streamId);
+  }
+
+  cancel(streamId = 0): Promise<void> {
+    return this.writeFrame(emptyBytes, FrameFlags.CANCEL, streamId);
+  }
+
   data(payload: Uint8Array, streamId = 0, cursor?: bigint): Promise<void> {
     return this.writeFrame(payload, FrameFlags.NONE, streamId, cursor);
   }
@@ -122,19 +174,37 @@ export class FrameWriter implements AsyncDisposable {
   }
 
   error(error: BebopRpcError, streamId = 0): Promise<void> {
-    return this.writeFrame(
-      encode(RpcError, error.toWire()),
-      FrameFlags.END_STREAM | FrameFlags.ERROR,
-      streamId,
-    );
+    if (this.state !== "open") {
+      return Promise.reject(new BebopRpcError(StatusCode.INVALID_ARGUMENT, "frame writer is closed"));
+    }
+    let payload: Uint8Array;
+    try {
+      const wire = error.toWire();
+      if (RpcError.encodedSize(wire) > this.maxPayloadSize) {
+        return Promise.reject(new BebopRpcError(StatusCode.RESOURCE_EXHAUSTED, "frame payload too large"));
+      }
+      payload = encode(RpcError, wire);
+    } catch (caught) {
+      return Promise.reject(caught);
+    }
+    return this.writeFrame(payload, FrameFlags.END_STREAM | FrameFlags.ERROR, streamId);
   }
 
   trailer(metadata: RpcMetadata, streamId = 0): Promise<void> {
-    return this.writeFrame(
-      encode(TrailingMetadata, { metadata }),
-      FrameFlags.END_STREAM | FrameFlags.TRAILER,
-      streamId,
-    );
+    if (this.state !== "open") {
+      return Promise.reject(new BebopRpcError(StatusCode.INVALID_ARGUMENT, "frame writer is closed"));
+    }
+    let payload: Uint8Array;
+    try {
+      const wire = { metadata };
+      if (TrailingMetadata.encodedSize(wire) > this.maxPayloadSize) {
+        return Promise.reject(new BebopRpcError(StatusCode.RESOURCE_EXHAUSTED, "frame payload too large"));
+      }
+      payload = encode(TrailingMetadata, wire);
+    } catch (caught) {
+      return Promise.reject(caught);
+    }
+    return this.writeFrame(payload, FrameFlags.END_STREAM | FrameFlags.TRAILER, streamId);
   }
 
   async writeUnary(
@@ -232,6 +302,9 @@ export class FrameWriter implements AsyncDisposable {
     const resolvedFlags = cursor === undefined ? flags : flags | FrameFlags.CURSOR;
     try {
       Frame.validateFlags(resolvedFlags);
+      if ((resolvedFlags & FrameFlags.CANCEL) !== 0 && byteLength !== 0) {
+        throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CANCEL frame must have an empty payload");
+      }
       validateStreamId(streamId);
       validateCursor(cursor);
     } catch (error) {
@@ -324,6 +397,15 @@ export async function writeFrames(
 
 export function decodeFrameError(frame: Frame): BebopRpcError | undefined {
   return frame.isError ? BebopRpcError.fromWire(decode(RpcError, frame.payload)) : undefined;
+}
+
+export function decodeFrameCall(frame: Frame): CallHeader | undefined {
+  return frame.isCall ? decode(CallHeader, frame.payload) : undefined;
+}
+
+function isUint8Array(value: unknown): value is Uint8Array {
+  return value instanceof Uint8Array
+    || (ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === "[object Uint8Array]");
 }
 
 function encodedFrameSize(header: FrameHeader): number {
@@ -426,13 +508,17 @@ class FrameDecoder {
   read(): Frame | undefined {
     if (this.pendingHeader === undefined) {
       if (this.queue.length < Frame.headerSize) return undefined;
-      this.pendingHeader = FrameHeader.readFrom(
+      const header = FrameHeader.readFrom(
         new BebopReader(this.queue.read(Frame.headerSize), { copyArrays: false }),
       );
-      Frame.validateFlags(this.pendingHeader.flags, true);
-      if (this.pendingHeader.length > this.maxPayloadSize) {
+      Frame.validateFlags(header.flags, true);
+      if ((header.flags & FrameFlags.CANCEL) !== 0 && header.length !== 0) {
+        throw new BebopRpcError(StatusCode.INVALID_ARGUMENT, "CANCEL frame must have an empty payload");
+      }
+      if (header.length > this.maxPayloadSize) {
         throw new BebopRpcError(StatusCode.RESOURCE_EXHAUSTED, "frame payload too large");
       }
+      this.pendingHeader = header;
     }
     const cursorLength = (this.pendingHeader.flags & FrameFlags.CURSOR) === 0 ? 0 : cursorSize;
     if (this.queue.length < this.pendingHeader.length + cursorLength) return undefined;

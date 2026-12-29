@@ -12,6 +12,29 @@ public struct FrameWriter: Sendable {
 
     // MARK: - Frame-level writes
 
+    public func call(_ header: CallHeader, streamId: UInt32 = 0) async throws {
+        guard header.encodedSize <= maxPayloadSize else {
+            throw BebopRpcError(code: .resourceExhausted, detail: "frame payload too large")
+        }
+        let payload = header.encode()
+        let flags: FrameFlags = .call
+        try await write(Frame(payload: payload, flags: flags, streamId: streamId).encode(), flags)
+    }
+
+    public func call(_ payload: [UInt8], streamId: UInt32 = 0) async throws {
+        guard !payload.isEmpty else {
+            throw BebopRpcError(code: .invalidArgument, detail: "CALL frame payload must not be empty")
+        }
+        try validatePayload(payload)
+        let flags: FrameFlags = .call
+        try await write(Frame(payload: payload, flags: flags, streamId: streamId).encode(), flags)
+    }
+
+    public func cancel(streamId: UInt32 = 0) async throws {
+        let flags: FrameFlags = .cancel
+        try await write(Frame(payload: [], flags: flags, streamId: streamId).encode(), flags)
+    }
+
     public func data(_ payload: [UInt8], streamId: UInt32 = 0, cursor: UInt64? = nil) async throws {
         try validatePayload(payload)
         let frame = Frame(payload: payload, flags: [], streamId: streamId, cursor: cursor)

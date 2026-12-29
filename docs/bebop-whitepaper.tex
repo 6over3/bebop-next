@@ -1634,7 +1634,7 @@ A Bebop RPC frame has a fixed 9-byte header:
 \end{center}
 \vspace{4pt}
 
-\noindent The \texttt{length} field is the payload byte count. \texttt{flags} is a bitfield combining \texttt{END\_STREAM}, \texttt{ERROR}, \texttt{COMPRESSED}, \texttt{TRAILER}, and \texttt{CURSOR}. \texttt{stream\_id} provides multiplexing on transports that require it. A complete unary RPC uses 18 bytes of framing overhead: 9 bytes in each direction.
+\noindent The \texttt{length} field is the payload byte count. \texttt{flags} is a bitfield combining \texttt{END\_STREAM}, \texttt{ERROR}, \texttt{COMPRESSED}, \texttt{TRAILER}, \texttt{CURSOR}, \texttt{CALL}, and \texttt{CANCEL}. \texttt{stream\_id} provides multiplexing on transports that require it. A complete binary unary RPC uses 27 bytes of framing overhead: 9 bytes each for the \texttt{CALL}, request, and response frame headers.
 
 The protocol supports four method types: unary (single request, single response), server streaming (one request, multiple responses), client streaming (multiple requests, one response), and duplex streaming (both directions). These match gRPC's taxonomy, and status codes 0--16 align with gRPC's definitions, so bridging between the two protocols requires no code remapping.
 

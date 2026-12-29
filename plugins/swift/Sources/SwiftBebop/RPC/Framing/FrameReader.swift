@@ -22,9 +22,8 @@ public struct FrameReader: Sendable {
             var reader = BebopReader(data: UnsafeRawBufferPointer(buf))
             return try FrameHeader.decode(from: &reader)
         }
-        try Frame.validate(header.flags)
-        let payloadLength = Int(header.length)
-        guard UInt(payloadLength) <= maxPayloadSize else {
+        try Frame.validate(header)
+        guard UInt(header.length) <= maxPayloadSize, let payloadLength = Int(exactly: header.length) else {
             throw BebopRpcError(code: .resourceExhausted, detail: "frame payload too large")
         }
         let payload: [UInt8]
@@ -48,6 +47,11 @@ public struct FrameReader: Sendable {
                 )
             }
         }
-        return Frame(header: header, payload: payload, cursor: cursor)
+        let normalizedHeader = FrameHeader(
+            length: header.length,
+            flags: header.flags.intersection(Frame.knownFlags),
+            streamId: header.streamId
+        )
+        return Frame(header: normalizedHeader, payload: payload, cursor: cursor)
     }
 }

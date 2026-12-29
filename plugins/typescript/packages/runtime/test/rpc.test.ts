@@ -20,8 +20,8 @@ import { InMemoryFutureStorage } from "../src/rpc/future-storage.js";
 import type { BebopUUID } from "../src/uuid.js";
 import type { BebopViewCodec } from "../src/reflection.js";
 import { defineService } from "../src/rpc/service.js";
-import { Frame, FrameWriter, readFrames } from "../src/rpc/frame.js";
-import { BatchOutcome, BatchRequest, BatchResponse, FrameFlags, FutureCancelRequest, MethodType, StatusCode } from "../src/rpc.bb.js";
+import { decodeFrameCall, Frame, FrameWriter, readFrames } from "../src/rpc/frame.js";
+import { BatchOutcome, BatchRequest, BatchResponse, CallHeader, FrameFlags, FutureCancelRequest, MethodType, StatusCode } from "../src/rpc.bb.js";
 import { BebopViewReader } from "../src/view.js";
 import type { BebopReader, BebopReaderOptions, BebopWriter } from "../src/wire.js";
 
@@ -137,8 +137,88 @@ describe("Bebop RPC frames", () => {
   test("rejects unknown flags and values that would truncate on the wire", () => {
     expect(() => new Frame(new Uint8Array(), 0x80)).toThrow("invalid frame flags");
     expect(() => new Frame(new Uint8Array(), 0x10)).toThrow("CURSOR flag requires a cursor");
+    expect(() => new Frame(new Uint8Array(), FrameFlags.CALL | FrameFlags.END_STREAM)).toThrow(
+      "CALL flag cannot be combined",
+    );
+    expect(() => new Frame(new Uint8Array(), FrameFlags.CALL | FrameFlags.CANCEL)).toThrow(
+      "CALL flag cannot be combined",
+    );
+    expect(() => new Frame(new Uint8Array(), FrameFlags.CANCEL | FrameFlags.END_STREAM)).toThrow(
+      "CANCEL flag cannot be combined",
+    );
+    expect(() => new Frame(new Uint8Array([1]), FrameFlags.CANCEL)).toThrow(
+      "CANCEL frame must have an empty payload",
+    );
     expect(() => new Frame(new Uint8Array(), 0, 0x1_0000_0000)).toThrow("invalid frame stream ID");
     expect(() => new Frame(new Uint8Array(), 0, 0, -1n)).toThrow("invalid frame cursor");
+  });
+
+  test("round-trips CALL and CANCEL frames through FrameWriter, Frame.decode, and readFrames", async () => {
+    const chunks: Uint8Array[] = [];
+    const writer = new FrameWriter(new WritableStream({
+      write(chunk) { chunks.push(chunk); },
+    }));
+    const rawHeader = encode(CallHeader, { methodId: 0x1234, metadata: new Map([["x-k", "v"]]) });
+
+    await writer.call({ methodId: 0x1234, metadata: new Map([["x-k", "v"]]) }, 1);
+    await writer.call(rawHeader, 3);
+    await writer.cancel(1);
+    await writer.close();
+
+    const frames = await collect(readFrames(byteStream(chunks)));
+    expect(frames).toHaveLength(3);
+
+    expect(frames[0]?.isCall).toBe(true);
+    expect(frames[0]?.isCancel).toBe(false);
+    expect(frames[0]?.header.streamId).toBe(1);
+    expect(decodeFrameCall(frames[0]!)).toEqual({
+      methodId: 0x1234,
+      deadline: undefined,
+      metadata: new Map([["x-k", "v"]]),
+      cursor: undefined,
+    });
+
+    expect(frames[1]?.isCall).toBe(true);
+    expect(frames[1]?.header.streamId).toBe(3);
+    expect(decodeFrameCall(frames[1]!)).toEqual({
+      methodId: 0x1234,
+      deadline: undefined,
+      metadata: new Map([["x-k", "v"]]),
+      cursor: undefined,
+    });
+
+    expect(frames[2]?.isCancel).toBe(true);
+    expect(frames[2]?.isCall).toBe(false);
+    expect(frames[2]?.header.streamId).toBe(1);
+    expect(frames[2]?.payload.byteLength).toBe(0);
+    expect(decodeFrameCall(frames[2]!)).toBeUndefined();
+
+    const directDecodedCall = Frame.decode(new Frame(rawHeader, FrameFlags.CALL, 5).encode());
+    expect(directDecodedCall.isCall).toBe(true);
+    expect(directDecodedCall.isCursor).toBe(false);
+    expect(decodeFrameCall(directDecodedCall)?.methodId).toBe(0x1234);
+
+    const directDecodedCancel = Frame.decode(new Frame(new Uint8Array(), FrameFlags.CANCEL, 5).encode());
+    expect(directDecodedCancel.isCancel).toBe(true);
+    expect(directDecodedCancel.payload.byteLength).toBe(0);
+
+    // FrameWriter.call rejects synchronously-invalid headers, empty Uint8Arrays, wrong views, and oversized payloads via Promise
+    const limitedWriter = new FrameWriter(new WritableStream(), { maxPayloadSize: 16 });
+    await expect(limitedWriter.call({ methodId: -1 })).rejects.toThrow("uint32 value is out of range");
+    await expect(limitedWriter.call(new Uint8Array(0))).rejects.toThrow("CALL frame payload must not be empty");
+    await expect(limitedWriter.call(new Int32Array([1]) as unknown as Uint8Array)).rejects.toThrow(
+      "CALL frame payload must be a CallHeader or Uint8Array",
+    );
+    await expect(limitedWriter.call({ methodId: 1, metadata: new Map([["x", "toolong"]]) })).rejects.toThrow(
+      "frame payload too large",
+    );
+    await limitedWriter.close();
+    await expect(limitedWriter.call({ methodId: -1 })).rejects.toThrow("frame writer is closed");
+
+    // Non-empty CANCEL payload fails immediately on header read in FrameDecoder
+    const badCancelHeader = new Uint8Array([1, 0, 0, 0, FrameFlags.CANCEL, 1, 0, 0, 0]);
+    await expect(collect(readFrames(byteStream([badCancelHeader]))))
+      .rejects.toThrow("CANCEL frame must have an empty payload");
   });
 
   test("rejects invalid frame writes through the returned promise", async () => {
@@ -640,7 +720,11 @@ describe("shared RPC conformance", () => {
         })()))).rejects.toThrow();
         return;
       }
-      expect(Frame.decode(bytes).header.flags).toBe(fixture.flags);
+      const decoded = Frame.decode(bytes);
+      expect(decoded.header.flags).toBe(fixture.flags);
+      if (decoded.isCall) {
+        expect(decodeFrameCall(decoded)).toBeDefined();
+      }
       const frames = await collect(readFrames((async function* () {
         for (const byte of bytes) {
           yield Uint8Array.of(byte);

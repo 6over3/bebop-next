@@ -49,6 +49,7 @@ enum StatusCode : byte {
 }
 
 /// Combine with bitwise OR. ERROR and TRAILER each require END_STREAM.
+/// CALL and CANCEL cannot combine with any other known flag; CANCEL payload must be empty.
 @flags
 enum FrameFlags : byte {
     NONE = 0;
@@ -62,6 +63,10 @@ enum FrameFlags : byte {
     TRAILER = 8;
     /// 8-byte LE uint64 cursor follows the payload.
     CURSOR = 16;
+    /// Payload is a CallHeader initiating a call on stream_id.
+    CALL = 32;
+    /// Empty payload cancelling the call on stream_id.
+    CANCEL = 64;
 }
 
 enum MethodType : byte {
@@ -76,11 +81,11 @@ struct FrameHeader {
     /// Payload byte count.
     length: uint32;
     flags: FrameFlags;
-    /// 0 when the transport already isolates calls (HTTP/2, separate connections).
+    /// 0 when the transport already isolates calls (HTTP/2, HTTP/3, WebTransport, call-isolated connections).
     stream_id: uint32;
 }
 
-/// Sent once at the start of a binary transport call. On HTTP, these
+/// Payload of a CALL frame on binary transports. On HTTP, these
 /// fields map to URL path, headers, and the bebop-deadline header.
 message CallHeader {
     /// MurmurHash3 of /ServiceName/MethodName.

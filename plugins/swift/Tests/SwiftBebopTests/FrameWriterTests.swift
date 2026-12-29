@@ -12,6 +12,16 @@ private actor FrameLog {
     func all() -> [Frame] { frames }
 }
 
+private actor FlagLog {
+    var values: [FrameFlags] = []
+
+    func append(_ flags: FrameFlags) {
+        values.append(flags)
+    }
+
+    func all() -> [FrameFlags] { values }
+}
+
 private func collectingWriter() -> (FrameWriter, FrameLog) {
     let log = FrameLog()
     let writer = FrameWriter { bytes, _ in try await log.append(bytes) }
@@ -19,6 +29,45 @@ private func collectingWriter() -> (FrameWriter, FrameLog) {
 }
 
 @Suite struct FrameWriterTests {
+    @Test func callAndCancelFrames() async throws {
+        let log = FrameLog()
+        let recordedFlags = FlagLog()
+        let writer = FrameWriter(maxPayloadSize: 64) { bytes, flags in
+            await recordedFlags.append(flags)
+            try await log.append(bytes)
+        }
+        try await writer.call(CallHeader(methodId: 0x42, metadata: ["x-a": "b"]), streamId: 1)
+        try await writer.call(CallHeader(methodId: 0x99).encode(), streamId: 3)
+        try await writer.cancel(streamId: 1)
+
+        let frames = await log.all()
+        let flags = await recordedFlags.all()
+        #expect(frames.count == 3)
+        #expect(flags == [.call, .call, .cancel])
+        #expect(frames[0].isCall)
+        #expect(frames[0].header.streamId == 1)
+        let decodedHeader = try CallHeader.decode(from: frames[0].payload)
+        #expect(decodedHeader.methodId == 0x42)
+        #expect(decodedHeader.metadata?["x-a"] == "b")
+
+        #expect(frames[1].isCall)
+        #expect(frames[1].header.streamId == 3)
+        #expect(try CallHeader.decode(from: frames[1].payload).methodId == 0x99)
+
+        #expect(frames[2].isCancel)
+        #expect(frames[2].header.streamId == 1)
+        #expect(frames[2].payload.isEmpty)
+
+        await #expect(throws: BebopRpcError.self) {
+            try await writer.call([UInt8](), streamId: 5)
+        }
+        await #expect(throws: BebopRpcError.self) {
+            try await writer.call(
+                CallHeader(methodId: 1, metadata: ["big": String(repeating: "x", count: 80)]),
+                streamId: 5)
+        }
+    }
+
     @Test func dataFrame() async throws {
         let (writer, log) = collectingWriter()
         try await writer.data([0xAA, 0xBB], streamId: 3)
