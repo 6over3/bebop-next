@@ -29,43 +29,78 @@ ok()   { printf '\342\234\205\n'; }
 
 ring_bell() { [[ -t 1 ]] && printf "\a"; }
 
-# Semver comparison — cloudflare/semver_bash
-
-# shellcheck disable=SC2001
-semver_parse() {
-    local RE='[^0-9]*\([0-9]*\)[.]\([0-9]*\)[.]\([0-9]*\)\(.*\)'
-    eval "$2=$(echo "$1" | sed -e "s#$RE#\1#")"
-    eval "$3=$(echo "$1" | sed -e "s#$RE#\2#")"
-    eval "$4=$(echo "$1" | sed -e "s#$RE#\3#")"
-    eval "$5=$(echo "$1" | sed -e "s#$RE#\4#")"
+# SemVer 2.0.0 comparison (prints -1, 0, or 1)
+semver_cmp_num() {
+    local a="${1#"${1%%[!0]*}"}" b="${2#"${2%%[!0]*}"}"
+    a="${a:-0}"
+    b="${b:-0}"
+    if (( ${#a} != ${#b} )); then
+        (( ${#a} < ${#b} )) && echo -1 || echo 1
+        return
+    fi
+    if [[ "$a" == "$b" ]]; then
+        echo 0
+    elif LC_ALL=C eval '[[ "$a" < "$b" ]]'; then
+        echo -1
+    else
+        echo 1
+    fi
 }
 
-semver_eq() {
-    local MAJOR_A=0 MINOR_A=0 PATCH_A=0 PRE_A=0
-    local MAJOR_B=0 MINOR_B=0 PATCH_B=0 PRE_B=0
-    semver_parse "$1" MAJOR_A MINOR_A PATCH_A PRE_A
-    semver_parse "$2" MAJOR_B MINOR_B PATCH_B PRE_B
-    [[ $MAJOR_A -eq $MAJOR_B && $MINOR_A -eq $MINOR_B && $PATCH_A -eq $PATCH_B && "_$PRE_A" == "_$PRE_B" ]]
-}
+semver_cmp() {
+    local a="${1#v}" b="${2#v}"
+    a="${a%%+*}"
+    b="${b%%+*}"
 
-semver_lt() {
-    local MAJOR_A=0 MINOR_A=0 PATCH_A=0 PRE_A=0
-    local MAJOR_B=0 MINOR_B=0 PATCH_B=0 PRE_B=0
-    semver_parse "$1" MAJOR_A MINOR_A PATCH_A PRE_A
-    semver_parse "$2" MAJOR_B MINOR_B PATCH_B PRE_B
-    [[ $MAJOR_A -lt $MAJOR_B ]] && return 0
-    [[ $MAJOR_A -le $MAJOR_B && $MINOR_A -lt $MINOR_B ]] && return 0
-    [[ $MAJOR_A -le $MAJOR_B && $MINOR_A -le $MINOR_B && $PATCH_A -lt $PATCH_B ]] && return 0
-    [[ "_$PRE_A" == "_" && "_$PRE_B" == "_" ]] && return 1
-    [[ "_$PRE_A" == "_" ]] && return 1
-    [[ "_$PRE_B" == "_" ]] && return 0
-    [[ "_$PRE_A" < "_$PRE_B" ]]
-}
+    local core_a="${a%%-*}" core_b="${b%%-*}"
+    local pre_a="" pre_b=""
+    [[ "$a" == *-* ]] && pre_a="${a#*-}"
+    [[ "$b" == *-* ]] && pre_b="${b#*-}"
 
-semver_gt() {
-    semver_eq "$1" "$2" && return 1
-    semver_lt "$1" "$2" && return 1
-    return 0
+    local -a parts_a parts_b
+    IFS='.' read -ra parts_a <<< "$core_a"
+    IFS='.' read -ra parts_b <<< "$core_b"
+
+    local i cmp
+    for i in 0 1 2; do
+        cmp="$(semver_cmp_num "${parts_a[$i]:-0}" "${parts_b[$i]:-0}")"
+        if [[ "$cmp" != "0" ]]; then
+            echo "$cmp"
+            return
+        fi
+    done
+
+    if [[ -z "$pre_a" && -z "$pre_b" ]]; then echo 0; return; fi
+    if [[ -z "$pre_a" ]]; then echo 1; return; fi
+    if [[ -z "$pre_b" ]]; then echo -1; return; fi
+
+    local -a id_a id_b
+    IFS='.' read -ra id_a <<< "$pre_a"
+    IFS='.' read -ra id_b <<< "$pre_b"
+
+    local len_a=${#id_a[@]} len_b=${#id_b[@]}
+    local max=$(( len_a > len_b ? len_a : len_b ))
+    local num_re='^[0-9]+$' va vb
+    for (( i = 0; i < max; i++ )); do
+        if (( i >= len_a )); then echo -1; return; fi
+        if (( i >= len_b )); then echo 1; return; fi
+        va="${id_a[$i]}"
+        vb="${id_b[$i]}"
+        if [[ "$va" == "$vb" ]]; then continue; fi
+        if [[ "$va" =~ $num_re && "$vb" =~ $num_re ]]; then
+            semver_cmp_num "$va" "$vb"
+            return
+        elif [[ "$va" =~ $num_re ]]; then
+            echo -1; return
+        elif [[ "$vb" =~ $num_re ]]; then
+            echo 1; return
+        elif LC_ALL=C eval '[[ "$va" < "$vb" ]]'; then
+            echo -1; return
+        else
+            echo 1; return
+        fi
+    done
+    echo 0
 }
 
 usage() {
@@ -267,17 +302,18 @@ fi
 
 if command -v bebopc &>/dev/null; then
     installed="$(bebopc --version 2>/dev/null | awk '{print $NF}')"
+    cmp="$(semver_cmp "$installed" "$VERSION")"
 
-    if semver_eq "$installed" "$VERSION"; then
+    if [[ "$cmp" == "0" ]]; then
         info "bebopc ${installed} is already installed and up to date."
         exit 0
     fi
 
-    if semver_gt "$installed" "$VERSION"; then
+    if [[ "$cmp" == "1" ]]; then
         abort "bebopc ${installed} is newer than ${VERSION}. Uninstall first to downgrade."
     fi
 
-    if semver_lt "$installed" "$VERSION"; then
+    if [[ "$cmp" == "-1" ]]; then
         warn "Upgrading bebopc from ${installed} to ${VERSION}."
     fi
 else

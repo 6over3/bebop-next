@@ -132,23 +132,71 @@ if (-not $Version) {
 
 $ReleaseUrl = "https://github.com/$Repo/releases/download/$Version"
 
+function Compare-NumericString {
+    param([string]$A, [string]$B)
+    $na = $A.TrimStart('0')
+    if (-not $na) { $na = '0' }
+    $nb = $B.TrimStart('0')
+    if (-not $nb) { $nb = '0' }
+    if ($na.Length -ne $nb.Length) { return $na.Length.CompareTo($nb.Length) }
+    return [StringComparer]::Ordinal.Compare($na, $nb)
+}
+
+function Compare-SemVer {
+    param([string]$A, [string]$B)
+
+    $aClean = ($A -replace '^v', '') -replace '\+.*$', ''
+    $bClean = ($B -replace '^v', '') -replace '\+.*$', ''
+
+    $aBase, $aPre = $aClean -split '-', 2
+    $bBase, $bPre = $bClean -split '-', 2
+
+    $aParts = $aBase -split '\.'
+    $bParts = $bBase -split '\.'
+    for ($i = 0; $i -lt 3; $i++) {
+        $av = if ($i -lt $aParts.Length) { $aParts[$i] } else { '0' }
+        $bv = if ($i -lt $bParts.Length) { $bParts[$i] } else { '0' }
+        $c = Compare-NumericString $av $bv
+        if ($c -ne 0) { return $c }
+    }
+
+    if (-not $aPre -and -not $bPre) { return 0 }
+    if (-not $aPre) { return 1 }
+    if (-not $bPre) { return -1 }
+
+    $aIds = $aPre -split '\.'
+    $bIds = $bPre -split '\.'
+    $max = [Math]::Max($aIds.Length, $bIds.Length)
+    for ($i = 0; $i -lt $max; $i++) {
+        if ($i -ge $aIds.Length) { return -1 }
+        if ($i -ge $bIds.Length) { return 1 }
+        $ai = $aIds[$i]
+        $bi = $bIds[$i]
+        if ($ai -ceq $bi) { continue }
+        $aNum = $ai -match '^\d+$'
+        $bNum = $bi -match '^\d+$'
+        if ($aNum -and $bNum) {
+            return Compare-NumericString $ai $bi
+        }
+        if ($aNum) { return -1 }
+        if ($bNum) { return 1 }
+        return [StringComparer]::Ordinal.Compare($ai, $bi)
+    }
+    return 0
+}
+
 # Check existing installation
 $existing = Get-Command bebopc -ErrorAction SilentlyContinue
 if ($existing) {
     $installed = ((& bebopc --version 2>$null) -split ' ')[-1].Trim()
+    $cmp = Compare-SemVer $installed $Version
 
-    # Compare base version, then pre-release suffix
-    $instBase, $instPre = $installed -split '-', 2
-    $targetBase, $targetPre = $Version -split '-', 2
-    $instVer = [Version]$instBase
-    $targetVer = [Version]$targetBase
-
-    if ($instVer -eq $targetVer -and $instPre -eq $targetPre) {
+    if ($cmp -eq 0) {
         Write-Info "bebopc $installed is already installed and up to date."
         exit 0
     }
 
-    if ($instVer -gt $targetVer) {
+    if ($cmp -gt 0) {
         throw "bebopc $installed is newer than $Version. Uninstall first to downgrade."
     }
 
